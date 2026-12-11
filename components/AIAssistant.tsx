@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import { X, Sparkles, Send, Loader2 } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -7,135 +6,145 @@ interface AIAssistantProps {
   isOpen: boolean;
   onClose: () => void;
   onApply: (data: any) => void;
-  apiKey?: string;
 }
 
-const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply, apiKey }) => {
+const SAMPLE_PROMPTS = [
+  'Create a monthly budget table JSON array',
+  'Return a 5-row SaaS MRR tracker table',
+  'Formula to sum range B2:B10 if > 100',
+];
+
+const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) => {
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleGenerate = async () => {
-    if (!prompt.trim()) return;
-    
-    const key = apiKey || '';
-
-    if (!key) {
-        setResult("Error: API Key is missing.");
-        return;
-    }
+  const handleGenerate = async (overridePrompt?: string) => {
+    const query = (overridePrompt ?? prompt).trim();
+    if (!query) return;
+    if (overridePrompt) setPrompt(overridePrompt);
 
     setLoading(true);
     setResult(null);
 
     try {
-        // Dynamically import the SDK to avoid load-time dependency issues
-        const { GoogleGenAI } = await import("@google/genai");
-        
-        const ai = new GoogleGenAI({ apiKey: key });
-        
-        const response = await ai.models.generateContent({
-          model: 'gemini-2.5-flash',
-          contents: `You are an expert Excel assistant.
-          Task: ${prompt}
-          
-          If the user asks for data (e.g. "create a table of 5 planets"), respond ONLY with a JSON array of arrays (rows).
-          Example: [["Name", "Type"], ["Earth", "Planet"]]
-          
-          If the user asks for a formula (e.g. "sum of column A"), respond ONLY with the formula string.
-          Example: =SUM(A:A)
-          
-          If the user asks a question, just answer text.
-          
-          Do not include markdown formatting (like \`\`\`json). Just raw content.`,
-        });
+      const res = await fetch('/api/ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: query }),
+      });
 
-        const text = response.text ? response.text.trim() : "";
-        
-        let handled = false;
-        try {
-            const json = JSON.parse(text);
-            if (Array.isArray(json)) {
-                onApply({ type: 'data', data: json });
-                setResult("Data generated and applied to the sheet.");
-                handled = true;
-            }
-        } catch (e) {
-            // Not JSON
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload?.error || 'Failed to generate content');
+      }
+
+      const rawText = typeof payload?.text === 'string' ? payload.text.trim() : '';
+      const cleanJsonText = rawText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+
+      let handled = false;
+      try {
+        const json = JSON.parse(cleanJsonText);
+        if (Array.isArray(json)) {
+          onApply({ type: 'data', data: json });
+          setResult('Generated table applied to your active sheet.');
+          handled = true;
         }
+      } catch {
+        // Not a JSON array
+      }
 
-        if (!handled) {
-            if (text.startsWith('=')) {
-                onApply({ type: 'formula', formula: text });
-                setResult(`Formula generated: ${text}`);
-            } else {
-                setResult(text);
-            }
+      if (!handled) {
+        if (rawText.startsWith('=')) {
+          onApply({ type: 'formula', formula: rawText });
+          setResult(`Formula applied: ${rawText}`);
+        } else {
+          setResult(rawText);
         }
-
+      }
     } catch (e: any) {
-        console.error(e);
-        setResult(`Error: ${e.message || "Failed to generate content"}`);
+      console.error(e);
+      setResult(`Error: ${e.message || 'Failed to generate content'}`);
     } finally {
-        setLoading(false);
+      setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/20 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[80vh]">
+    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-            <div className="flex items-center gap-2 text-indigo-600 font-semibold">
-                <Sparkles size={18} />
-                <span>AI Copilot</span>
-            </div>
-            <Tooltip content="Close">
-                <button onClick={onClose} className="p-1 hover:bg-slate-200 rounded-full text-slate-500 transition-colors">
-                    <X size={16} />
-                </button>
-            </Tooltip>
+        <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+          <div className="flex items-center gap-2 text-blue-700 font-display font-semibold">
+            <Sparkles size={18} className="text-blue-600" />
+            <span>Lattice AI Studio</span>
+          </div>
+          <Tooltip content="Close">
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 hover:bg-slate-200/70 rounded-full text-slate-500 transition-colors"
+            >
+              <X size={16} />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Content */}
-        <div className="p-4 flex-1 overflow-y-auto min-h-[120px]">
-            {result ? (
-                <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 text-sm text-slate-700 whitespace-pre-wrap">
-                    {result}
-                </div>
-            ) : (
-                <div className="text-center text-slate-400 py-8 text-sm">
-                    <Sparkles size={32} className="mx-auto mb-3 opacity-20" />
-                    <p>Ask me to generate tables, formulas, or explain data.</p>
-                </div>
-            )}
+        <div className="p-4 flex-1 overflow-y-auto min-h-[140px] space-y-3">
+          {result ? (
+            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-sm text-slate-700 whitespace-pre-wrap">
+              {result}
+            </div>
+          ) : (
+            <div className="text-center text-slate-500 py-4 text-sm space-y-3">
+              <Sparkles size={28} className="mx-auto text-blue-600/30" />
+              <p className="text-xs text-slate-500">
+                Generate structured tables, spreadsheet formulas, or data insights.
+              </p>
+              <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                {SAMPLE_PROMPTS.map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => handleGenerate(sample)}
+                    disabled={loading}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-[11px] font-medium text-slate-600 transition-colors text-left"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Input */}
         <div className="p-3 border-t border-slate-100 bg-white">
-            <div className="relative">
-                <input 
-                    type="text" 
-                    value={prompt}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && !loading && handleGenerate()}
-                    placeholder="e.g. Create a budget for a startup..."
-                    className="w-full pl-4 pr-12 py-3 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                    autoFocus
-                    disabled={loading}
-                />
-                <Tooltip content="Send">
-                    <button 
-                        onClick={handleGenerate}
-                        disabled={loading || !prompt.trim()}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50 disabled:hover:bg-indigo-600 transition-colors"
-                    >
-                        {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
-                    </button>
-                </Tooltip>
-            </div>
+          <div className="relative">
+            <input
+              type="text"
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && !loading && handleGenerate()}
+              placeholder="Describe a table or formula to insert..."
+              className="w-full pl-3.5 pr-12 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all"
+              autoFocus
+              disabled={loading}
+            />
+            <Tooltip content="Send">
+              <button
+                type="button"
+                onClick={() => handleGenerate()}
+                disabled={loading || !prompt.trim()}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 transition-colors"
+              >
+                {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+              </button>
+            </Tooltip>
+          </div>
         </div>
       </div>
     </div>

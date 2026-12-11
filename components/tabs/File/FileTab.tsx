@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { RibbonGroup, RibbonButton, TabProps } from '../shared';
 
-const FileTab: React.FC<TabProps> = ({ onExport, onImportCSV, onToggleHistory, onSave, onToggleAutoSave, isAutoSave }) => {
+const FileTab: React.FC<TabProps> = ({ onExport, onImportCSV, onToggleHistory, onSave, onToggleAutoSave, isAutoSave, onNewWorkbook }) => {
   return (
     <motion.div 
         initial={{ opacity: 0 }}
@@ -19,14 +19,10 @@ const FileTab: React.FC<TabProps> = ({ onExport, onImportCSV, onToggleHistory, o
             <div className="flex items-center gap-1 h-full">
                 <RibbonButton 
                     variant="large" 
-                    icon={<FilePlus size={20} className="text-emerald-600" />} 
+                    icon={<FilePlus size={20} className="text-blue-600" />} 
                     label="New" 
                     subLabel="Blank" 
-                    onClick={() => {
-                        if (confirm('Create new blank workbook? Unsaved changes will be lost.')) {
-                            window.location.reload();
-                        }
-                    }} 
+                    onClick={() => onNewWorkbook?.()} 
                 />
                 <RibbonButton variant="large" icon={<FolderOpen size={20} className="text-blue-600" />} label="Open" onClick={onImportCSV} />
                 <RibbonButton 

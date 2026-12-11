@@ -102,6 +102,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
     const [delimiter, setDelimiter] = useState<',' | '\t' | ';' | 'auto'>('auto');
     const [insertPosition, setInsertPosition] = useState<'active' | 'A1'>('active');
     const [isDragging, setIsDragging] = useState(false);
+    const [importError, setImportError] = useState<string | null>(null);
 
     // Reset when modal opens/closes
     useEffect(() => {
@@ -114,6 +115,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
             setDelimiter('auto');
             setInsertPosition('active');
             setIsParsing(false);
+            setImportError(null);
         }
     }, [isOpen]);
 
@@ -128,6 +130,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
     }, [isOpen, onClose]);
 
     const handleFileLoad = async (selectedFile: File) => {
+        setImportError(null);
         setFile(selectedFile);
         setIsParsing(true);
         const name = selectedFile.name.toLowerCase();
@@ -143,7 +146,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                 }
             } catch (err) {
                 console.error("XLSX parsing failed:", err);
-                alert("Failed to parse Excel workbook. It might be corrupted or in an unsupported format.");
+                setImportError("Failed to parse spreadsheet workbook. Check that the file is a valid .xlsx, .xls, or .xlsm file.");
                 setFile(null);
             } finally {
                 setIsParsing(false);
@@ -160,7 +163,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
             };
             reader.onerror = () => {
                 setIsParsing(false);
-                alert("Failed to read text file.");
+                setImportError("Failed to read the selected text file.");
             };
             reader.readAsText(selectedFile);
         }
@@ -191,8 +194,8 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
 
     const parsedData = useMemo(() => {
         if (isXlsx) {
-            if (!xlsxWorkbook || !selectedXlsxSheet) return { rows: [], detectedDelimiter: 'Excel' };
-            return { rows: xlsxWorkbook[selectedXlsxSheet] || [], detectedDelimiter: 'Excel' };
+            if (!xlsxWorkbook || !selectedXlsxSheet) return { rows: [], detectedDelimiter: 'Workbook' };
+            return { rows: xlsxWorkbook[selectedXlsxSheet] || [], detectedDelimiter: 'Workbook' };
         } else {
             if (!fileText) return { rows: [], detectedDelimiter: '' };
             return parseCSVData(fileText, delimiter);
@@ -231,7 +234,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                 Import Spreadsheet File
                             </h2>
                             <p className="text-xs text-slate-500">
-                                Import CSV, Delimited Text, or Microsoft Excel files cleanly
+                                Import CSV, Delimited Text, or Spreadsheet Workbooks (.xlsx / .xls)
                             </p>
                         </div>
                     </div>
@@ -246,6 +249,11 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
 
                 {/* Body */}
                 <div className="flex-1 overflow-y-auto p-5 space-y-5 scrollbar-thin">
+                    {importError && (
+                        <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                            {importError}
+                        </div>
+                    )}
                     
                     {/* File Upload / Drop Area */}
                     {!file ? (
@@ -276,7 +284,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                     Drag and drop your file here, or <span className="text-blue-600 hover:underline">browse</span>
                                 </p>
                                 <p className="text-[10px] text-slate-400 mt-1">
-                                    Supports Excel (.xlsx, .xls, .xlsm) and text-delimited files (.csv, .txt, .tsv)
+                                    Supports Spreadsheet (.xlsx, .xls, .xlsm) and text-delimited files (.csv, .txt, .tsv)
                                 </p>
                             </div>
                         </div>
@@ -286,7 +294,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                             <div className="flex items-center gap-3 min-w-0">
                                 <div className={cn(
                                     "w-11 h-9 rounded-lg flex items-center justify-center flex-shrink-0 font-extrabold text-[11px] uppercase tracking-wider shadow-2xs text-white",
-                                    isXlsx ? "bg-emerald-600" : "bg-blue-600"
+                                    isXlsx ? "bg-blue-600" : "bg-blue-500"
                                 )}>
                                     {isXlsx ? (file.name.split('.').pop() || 'xlsx') : 'csv'}
                                 </div>
@@ -321,7 +329,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {isXlsx ? (
                                     <>
-                                        {/* Excel Worksheet Selector */}
+                                        {/* Workbook Worksheet Selector */}
                                         <div className="bg-slate-50/50 p-4 border border-slate-200/60 rounded-xl space-y-2">
                                             <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                                                 <Layers size={12} />
@@ -343,14 +351,14 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                             </p>
                                         </div>
 
-                                        {/* Excel Full-Import Banner Info */}
-                                        <div className="bg-emerald-50/40 p-4 border border-emerald-100 rounded-xl space-y-2 flex flex-col justify-center">
-                                            <label className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5">
-                                                <Check size={14} className="text-emerald-600" />
+                                        {/* Full-Import Banner Info */}
+                                        <div className="bg-blue-50/50 p-4 border border-blue-100 rounded-xl space-y-2 flex flex-col justify-center">
+                                            <label className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
+                                                <Check size={14} className="text-blue-600" />
                                                 Import Status: Ready
                                             </label>
                                             <p className="text-xs text-slate-600 leading-relaxed">
-                                                All <span className="font-bold text-slate-800">{xlsxWorkbook ? Object.keys(xlsxWorkbook).length : 0} sheets</span> in this workbook will be imported automatically, fully preserving your tabs!
+                                                All <span className="font-bold text-slate-800">{xlsxWorkbook ? Object.keys(xlsxWorkbook).length : 0} sheets</span> in this workbook will be imported automatically, preserving your sheet tabs.
                                             </p>
                                         </div>
                                     </>

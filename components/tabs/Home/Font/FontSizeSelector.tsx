@@ -33,7 +33,7 @@ const FontSizeSelector: React.FC<FontSizeSelectorProps> = ({ currentStyle, onTog
                             onToggleStyle('fontSize', s);
                             setOpen(false);
                         }}
-                        className={`px-2 py-1.5 hover:bg-primary-50 cursor-pointer text-center text-xs ${currentFontSize === s ? 'bg-primary-50 font-semibold text-primary-700' : 'text-slate-700'}`}
+                        className={`px-2 py-1.5 hover:bg-blue-50 cursor-pointer text-center text-xs rounded ${currentFontSize === s ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-700'}`}
                     >
                         {s}
                     </div>

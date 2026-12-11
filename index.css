@@ -1,55 +1,68 @@
-
 @import 'react-data-grid/lib/styles.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Excel Theme Variables */
+/* Lattice Workspace Theme Variables */
 :root {
-  --excel-green: #107c41;
-  --excel-green-light: #e0f2f1;
-  --excel-header-gray: #f8f9fa;
-  --excel-border-gray: #d4d4d4;
-  --excel-header-border: #d4d4d4;
+  --lattice-accent: #2563eb;
+  --lattice-accent-soft: #eff6ff;
+  --lattice-header-bg: #f8fafc;
+  --lattice-border: #e2e8f0;
+  --lattice-header-border: #cbd5e1;
 }
 
 body {
   overscroll-behavior: none;
-  background-color: #f3f3f3;
-  color: #000000;
+  background-color: #f8fafc;
+  color: #0f172a;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  font-family: "Segoe UI", "Inter", sans-serif;
+  font-family: "DM Sans", "Plus Jakarta Sans", system-ui, sans-serif;
   user-select: none;
   touch-action: pan-x pan-y;
   font-size: 13px;
-  /* Prevent native mobile callouts */
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
 }
 
 /* Selection Color */
 ::selection {
-  background-color: #c6efce; 
-  color: #006100;
+  background-color: #dbeafe;
+  color: #1e40af;
 }
 
-/* Scrollbar Styling to match Office UI */
+/* Tabular figures for numeric alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar Styling */
 ::-webkit-scrollbar {
-  width: 13px;
-  height: 13px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f1f1;
+  background: #f1f5f9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #c1c1c1;
-  border: 3px solid #f1f1f1;
-  border-radius: 8px;
+  background: #cbd5e1;
+  border: 2px solid #f1f5f9;
+  border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #a8a8a8;
+  background: #94a3b8;
+}
+
+@media (max-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
 }
 
 /* Utilities */
@@ -66,19 +79,24 @@ html, body, #root {
   overflow: hidden;
 }
 
-/* React Data Grid Overrides for Excel Look */
+/* React Data Grid Overrides for Lattice */
 .rdg {
   border: none;
   background-color: #ffffff;
-  --rdg-color: #000000;
-  --rdg-border-color: var(--excel-border-gray);
-  --rdg-summary-border-color: var(--excel-border-gray);
+  --rdg-color: #0f172a;
+  --rdg-border-color: var(--lattice-border);
+  --rdg-summary-border-color: var(--lattice-border);
   --rdg-background-color: #ffffff;
-  --rdg-header-background-color: var(--excel-header-gray);
+  --rdg-header-background-color: var(--lattice-header-bg);
   --rdg-row-hover-background-color: transparent;
-  --rdg-selection-color: transparent; /* We handle selection manually */
+  --rdg-selection-color: transparent;
   --rdg-font-size: 13px;
   block-size: 100%;
+}
+
+.rdg.lattice-no-gridlines .rdg-cell {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
 }
 
 .rdg-cell {
@@ -88,61 +106,83 @@ html, body, #root {
   display: flex;
   align-items: center;
   outline: none;
-  /* Critical: Allow overflow for selection borders to draw on top of adjacent cells */
   overflow: visible !important;
   contain: none !important;
   z-index: 1;
 }
 
-/* Active Cell Z-Index Boost - Level 50 */
+/* Active Cell Z-Index Boost */
 .rdg-cell[aria-selected="true"] {
   box-shadow: none !important;
   border-color: var(--rdg-border-color);
-  z-index: 50 !important; 
+  z-index: 50 !important;
+}
+.rdg-cell:has([data-grid-inline-editor="true"]) {
+  z-index: 80 !important;
 }
 
-/* Row Headers (1, 2, 3...) - Level 90 */
+/* Row Headers (1, 2, 3...) */
 .rdg-cell[aria-colindex="1"] {
-    background-color: #f8f9fa;
-    color: #444;
-    border-right: 1px solid var(--excel-header-border);
-    border-bottom: 1px solid var(--excel-header-border);
-    font-size: 11px;
-    font-weight: 600;
-    overflow: hidden !important; 
-    z-index: 90 !important;
-    text-align: center;
+  background-color: var(--lattice-header-bg);
+  color: #475569;
+  border-right: 1px solid var(--lattice-header-border);
+  border-bottom: 1px solid var(--lattice-border);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden !important;
+  z-index: 90 !important;
+  text-align: center;
 }
 
-/* Column Headers (A, B, C...) - Level 100 */
+/* Column Headers (A, B, C...) */
 .rdg-header-row {
-  background-color: #f8f9fa; 
-  color: #444;
+  background-color: var(--lattice-header-bg);
+  color: #475569;
   font-weight: 600;
   text-align: center;
-  border-bottom: 1px solid var(--excel-header-border);
+  border-bottom: 1px solid var(--lattice-header-border);
   z-index: 100 !important;
   position: sticky;
   top: 0;
 }
 
-/* Ensure individual header cells also respect the high z-index */
 .rdg-header-row .rdg-cell {
   justify-content: center;
-  border-right: 1px solid var(--excel-header-border);
-  border-bottom: 1px solid var(--excel-header-border);
-  background-color: #f8f9fa;
+  border-right: 1px solid var(--lattice-border);
+  border-bottom: 1px solid var(--lattice-header-border);
+  background-color: var(--lattice-header-bg);
   z-index: 100 !important;
 }
 
-/* Corner Header Fix (Top Left) - Level 110 (Topmost) */
+/* Corner Header Fix (Top Left) */
 .rdg-header-row .rdg-cell[aria-colindex="1"] {
   z-index: 110 !important;
 }
 
 .rdg-row {
-  background-color: #fff;
-  contain: none !important; 
+  background-color: #ffffff;
+  contain: none !important;
+}
+
+.rdg-cell:has(.lattice-merge-master) {
+  overflow: visible !important;
+  z-index: 15 !important;
+}
+
+.rdg-row:has(.lattice-merge-master) {
+  z-index: 15 !important;
+  position: relative;
+}
+
+.rdg-top-summary-row {
+  background-color: #ffffff;
+  z-index: 95 !important;
+}
+
+.rdg-top-summary-row .rdg-cell {
+  border-bottom: 2px solid #93c5fd !important;
+  background-color: #ffffff;
 }
 
 /* Editor Input Override */
@@ -150,11 +190,24 @@ html, body, #root {
   z-index: 1000 !important;
 }
 
+/* Safe area padding for mobile */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Loading Shimmer */
 @layer components {
   .skeleton-shine {
     @apply relative overflow-hidden bg-slate-100;
-    transform: translateZ(0); 
+    transform: translateZ(0);
   }
 
   .skeleton-shine::after {

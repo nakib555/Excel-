@@ -88,6 +88,31 @@ export interface TabProps {
   onFormatPainter?: () => void;
   isFormatPainterActive?: boolean;
   onPasteSpecial?: (mode: 'all' | 'formulas' | 'values' | 'formats' | 'transpose') => void;
+  onApplyBorder?: (placement: any, lineStyle: any, lineColor: string) => void;
+  onOpenShortcuts?: () => void;
+  onImportCSV?: () => void;
+
+  // Lattice Workspace Extensions
+  canUndo?: boolean;
+  canRedo?: boolean;
+  activeSheetName?: string;
+  saveStatusText?: string;
+  showGridlines?: boolean;
+  onToggleGridlines?: () => void;
+  showFormulas?: boolean;
+  onToggleShowFormulas?: () => void;
+  freezeHeaderRow?: boolean;
+  onToggleFreezeHeaderRow?: () => void;
+  zoom?: number;
+  onZoomChange?: (zoom: number) => void;
+  onNewWorkbook?: () => void;
+  onExportCSV?: () => void;
+  onConvertToRange?: (tableId: string) => void;
+  onInsertChart?: (chartType: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'scatter') => void;
+  onInsertSparkline?: (sparkType: 'line' | 'column' | 'winloss') => void;
+  onRemoveDuplicates?: () => void;
+  onTextToColumns?: () => void;
+  chartsCount?: number;
 }
 
 export const DraggableScrollContainer = memo(({ children, className = "" }: { children?: React.ReactNode, className?: string }) => {
@@ -268,7 +293,7 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
 }) => {
   const baseClass = `flex items-center justify-center rounded-md transition-all duration-150 select-none ${
     active 
-      ? 'bg-primary-50 text-primary-700 shadow-sm ring-1 ring-primary-200' 
+      ? 'bg-blue-50 text-blue-700 shadow-2xs ring-1 ring-blue-200' 
       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200'
   } ${disabled ? 'opacity-40 cursor-default pointer-events-none' : 'cursor-pointer'}`;
 
@@ -289,6 +314,7 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
   if (variant === 'large') {
     return (
       <button 
+        type="button"
         onClick={onClick} 
         onDoubleClick={onDoubleClick}
         title={title} 
@@ -308,6 +334,7 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
   if (variant === 'small') {
     return (
       <button 
+        type="button"
         onClick={onClick} 
         onDoubleClick={onDoubleClick}
         title={title} 
@@ -323,6 +350,7 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
 
   return (
     <button 
+        type="button"
         onClick={onClick} 
         onDoubleClick={onDoubleClick}
         title={title} 
@@ -370,10 +398,10 @@ export const SmartDropdown = ({
     const triggerRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
     
-    // Pass widthClass to allow CSS width or specific pixel width override
     const position = useSmartPosition(open, triggerRef, contentRef, { widthClass: contentWidth });
 
     useEffect(() => {
+        if (!open) return;
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
              const target = e.target as HTMLElement;
              if (
@@ -383,16 +411,21 @@ export const SmartDropdown = ({
                 !contentRef.current.contains(target) &&
                 !target.closest('[data-submenu-portal="true"]')
             ) {
-                if (open) onToggle();
+                onToggle();
             }
         };
-        if(open) {
-            document.addEventListener('mousedown', handleClickOutside);
-            document.addEventListener('touchstart', handleClickOutside, { passive: true });
-        }
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                onToggle();
+            }
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        document.addEventListener('touchstart', handleClickOutside, { passive: true });
+        window.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            window.removeEventListener('keydown', handleKeyDown);
         };
     }, [open, onToggle]);
 
@@ -404,8 +437,9 @@ export const SmartDropdown = ({
             {open && position && createPortal(
                 <div 
                     ref={contentRef}
+                    data-dropdown-portal="true"
                     className={cn(
-                        "fixed z-[2000] bg-white shadow-xl border border-slate-200 rounded-lg p-1 flex flex-col",
+                        "fixed z-[2000] bg-white shadow-xl border border-slate-200 rounded-xl p-1 flex flex-col max-w-[calc(100vw-16px)]",
                         contentWidth, 
                         className
                     )}
@@ -413,15 +447,12 @@ export const SmartDropdown = ({
                         top: position.top, 
                         bottom: position.bottom,
                         left: position.left, 
-                        // If width is calculated by smartPosition (auto), apply it. Otherwise let classes handle it.
                         width: position.width,
                         maxHeight: position.maxHeight,
+                        maxWidth: 'calc(100vw - 16px)',
                         transformOrigin: position.transformOrigin,
-                        // Opacity transition to prevent jumping
                         opacity: position.ready ? 1 : 0,
-                        // Only animate when ready
                         animation: position.ready ? 'fadeInScale 0.15s ease-out forwards' : 'none',
-                        // Disable pointer events while measuring to prevent accidental clicks
                         pointerEvents: position.ready ? 'auto' : 'none'
                     }}
                 >

@@ -60,7 +60,7 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                         onClick={() => setResizeMode('cell')}
                         className={cn(
                             "p-1.5 rounded-full transition-all",
-                            resizeMode === 'cell' ? "bg-white text-emerald-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
+                            resizeMode === 'cell' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
                         <BoxSelect size={16} />
@@ -72,7 +72,7 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                         onClick={() => setResizeMode('row')}
                         className={cn(
                             "p-1.5 rounded-full transition-all",
-                            resizeMode === 'row' ? "bg-white text-emerald-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
+                            resizeMode === 'row' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
                         <Rows size={16} />
@@ -84,7 +84,7 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                         onClick={() => setResizeMode('col')}
                         className={cn(
                             "p-1.5 rounded-full transition-all",
-                            resizeMode === 'col' ? "bg-white text-emerald-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
+                            resizeMode === 'col' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
                         <Columns size={16} />
@@ -98,10 +98,10 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                     <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
                         <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveHorizontal size={14} /></div>
                         <Tooltip content="Decrease Width">
-                            <button type="button" onClick={() => onResizeCol(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-emerald-400"><Minus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" onClick={() => onResizeCol(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Minus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                         <Tooltip content="Increase Width">
-                            <button type="button" onClick={() => onResizeCol(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-emerald-400"><Plus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" onClick={() => onResizeCol(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Plus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                     </div>
                 )}
@@ -110,10 +110,10 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                     <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
                         <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveVertical size={14} /></div>
                         <Tooltip content="Decrease Height">
-                            <button type="button" onClick={() => onResizeRow(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-emerald-400"><Minus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" onClick={() => onResizeRow(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Minus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                         <Tooltip content="Increase Height">
-                            <button type="button" onClick={() => onResizeRow(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-emerald-400"><Plus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" onClick={() => onResizeRow(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Plus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                     </div>
                 )}
@@ -141,7 +141,7 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                 <button
                     type="button"
                     onClick={onReset}
-                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors active:rotate-180 duration-500"
+                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors active:rotate-180 duration-500"
                 >
                     <RotateCcw size={16} />
                 </button>

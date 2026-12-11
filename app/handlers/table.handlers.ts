@@ -161,5 +161,37 @@ export const useTableHandlers = ({ setSheets, activeSheetId, setCreateTableState
         }));
     }, [activeSheetId, setSheets]);
 
-    return { handleFormatAsTable, handleCreateTableConfirm, handleTableOptionChange };
+    const handleConvertToRange = useCallback((tableId: string) => {
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const table = sheet.tables[tableId];
+            if (!table) return sheet;
+
+            const parts = table.range.split(':');
+            const s = parseCellId(parts[0]);
+            const e = parseCellId(parts[1] || parts[0]);
+            const nextCells = { ...sheet.cells };
+
+            if (s && e) {
+                const minCol = Math.min(s.col, e.col);
+                const maxCol = Math.max(s.col, e.col);
+                const minRow = Math.min(s.row, e.row);
+                const maxRow = Math.max(s.row, e.row);
+                for (let r = minRow; r <= maxRow; r++) {
+                    for (let c = minCol; c <= maxCol; c++) {
+                        const id = getCellId(c, r);
+                        if (nextCells[id]?.filterButton) {
+                            nextCells[id] = { ...nextCells[id], filterButton: undefined };
+                        }
+                    }
+                }
+            }
+
+            const nextTables = { ...sheet.tables };
+            delete nextTables[tableId];
+            return { ...sheet, cells: nextCells, tables: nextTables };
+        }));
+    }, [activeSheetId, setSheets]);
+
+    return { handleFormatAsTable, handleCreateTableConfirm, handleTableOptionChange, handleConvertToRange };
 };

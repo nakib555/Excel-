@@ -8,7 +8,21 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     sheets.find(s => s.id === activeSheetId) || sheets[0], 
   [sheets, activeSheetId]);
 
-  const { cells, styles, merges, tables, validations, activeCell, selectionRange, columnWidths, rowHeights } = activeSheet;
+  const {
+    cells,
+    styles,
+    merges,
+    tables,
+    validations,
+    activeCell,
+    selectionRange,
+    columnWidths,
+    rowHeights,
+    hiddenRows = [],
+    columnFilters = {},
+    sparklines = {},
+    charts = []
+  } = activeSheet;
 
   const activeStyle: CellStyle = useMemo(() => {
     if (!activeCell || !cells[activeCell]) return {};
@@ -44,6 +58,10 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     selectionRange,
     columnWidths,
     rowHeights,
+    hiddenRows,
+    columnFilters,
+    sparklines,
+    charts,
     activeStyle,
     activeTable
   };

@@ -83,14 +83,13 @@ const AutoSum: React.FC<AutoSumProps> = ({ onAutoSum }) => {
                     <span className="w-4"></span>
                     <span>Min</span>
                  </button>
-                 <div className="border-t border-slate-100 mt-1 pt-1">
-                     <button 
-                        className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100"
-                        onClick={() => { setOpen(false); alert("Function Library: More functions placeholder."); }}
-                     >
-                         More Functions...
-                     </button>
-                 </div>
+                 <button
+                    onClick={() => handleSelect('COUNTA')}
+                    className="flex items-center gap-3 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100 text-left transition-colors w-full group"
+                 >
+                    <span className="w-4"></span>
+                    <span>Count Non-Empty</span>
+                 </button>
             </div>
         </SmartDropdown>
     );

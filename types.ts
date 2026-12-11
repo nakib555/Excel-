@@ -102,6 +102,34 @@ export interface SheetState {
   rowHeights: Record<number, number>;
 }
 
+export type SheetChartType = 'column' | 'bar' | 'line' | 'area' | 'pie' | 'scatter';
+
+export interface SheetChart {
+  id: string;
+  type: SheetChartType;
+  title: string;
+  range: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type SparklineType = 'line' | 'column' | 'winloss';
+
+export interface SparklineConfig {
+  type: SparklineType;
+  sourceRange: string;
+}
+
+export interface ColumnFilterCriteria {
+  selectedValues: string[] | null; // null means all values visible
+  condition?: {
+    operator: 'equals' | 'notEquals' | 'contains' | 'greaterThan' | 'lessThan';
+    value: string;
+  };
+}
+
 export interface Sheet {
   id: string;
   name: string;
@@ -116,6 +144,10 @@ export interface Sheet {
   selectionRange: CellId[] | null;
   columnWidths: Record<string, number>;
   rowHeights: Record<number, number>;
+  hiddenRows?: number[];
+  columnFilters?: Record<number, ColumnFilterCriteria>;
+  sparklines?: Record<CellId, SparklineConfig>;
+  charts?: SheetChart[];
 }
 
 export interface Revision {

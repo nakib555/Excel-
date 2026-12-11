@@ -77,26 +77,16 @@ const TableStylesGallery: React.FC<TableStylesGalleryProps> = ({ onSelect }) => 
     };
 
     return (
-        <div className="flex flex-col bg-white max-h-[70vh] overflow-y-auto scrollbar-thin rounded-xl">
-            <div className="pt-2 pb-4">
+        <div className="flex flex-col bg-white max-h-[65vh] overflow-y-auto scrollbar-thin rounded-xl">
+            <div className="pt-2 pb-3">
                 {renderCategory('Light')}
                 {renderCategory('Medium')}
                 {renderCategory('Dark')}
             </div>
             
-            <div className="border-t border-slate-100 p-2 bg-slate-50/50 sticky bottom-0 z-20 backdrop-blur-sm flex flex-col gap-1">
-                <button className="w-full text-left px-4 py-2 text-[11px] font-bold text-slate-700 hover:bg-white hover:text-emerald-700 hover:shadow-sm border border-transparent hover:border-slate-200 rounded-lg transition-all flex items-center gap-3 group">
-                    <div className="w-5 h-5 flex items-center justify-center rounded-md bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100 transition-colors">
-                        <Plus size={14} />
-                    </div>
-                    New Table Style...
-                </button>
-                <button className="w-full text-left px-4 py-2 text-[11px] font-bold text-slate-700 hover:bg-white hover:text-blue-700 hover:shadow-sm border border-transparent hover:border-slate-200 rounded-lg transition-all flex items-center gap-3 group">
-                    <div className="w-5 h-5 flex items-center justify-center rounded-md bg-blue-50 text-blue-600 group-hover:bg-blue-100 transition-colors">
-                        <LayoutTemplate size={14} />
-                    </div>
-                    New PivotTable Style...
-                </button>
+            <div className="border-t border-slate-100 px-4 py-2 bg-slate-50/70 sticky bottom-0 z-20 backdrop-blur-sm flex items-center justify-between text-[11px] text-slate-500">
+                <span>Click any preset to apply table formatting</span>
+                <span className="font-mono text-blue-600 font-semibold">{TABLE_STYLES.length} presets</span>
             </div>
         </div>
     );

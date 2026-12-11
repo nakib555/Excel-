@@ -124,12 +124,14 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
   }, [activeSheetId]);
 
   return (
-    <div className="flex items-center h-10 bg-slate-100 border-t border-slate-300 select-none px-1 shadow-[inset_0_1px_2px_rgba(0,0,0,0.03)] z-40 relative">
+    <div className="hidden md:flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative">
       
-      {/* Scroll Controls (Persistent on Left like Excel, but with our logic) */}
+      {/* Scroll Controls */}
       <div className="flex items-center gap-0.5 mr-1 flex-shrink-0">
            <Tooltip content="Scroll Left">
                <button 
+                    type="button"
+                    aria-label="Scroll tabs left"
                     onClick={() => scrollTabs('left')}
                     className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors"
                     disabled={!showLeftArrow}
@@ -139,6 +141,8 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
            </Tooltip>
            <Tooltip content="Scroll Right">
                <button 
+                    type="button"
+                    aria-label="Scroll tabs right"
                     onClick={() => scrollTabs('right')}
                     className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors"
                     disabled={!showRightArrow}
@@ -201,13 +205,15 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
       </div>
 
       {/* Add Button */}
-      <div className="flex items-center pl-1 flex-shrink-0 border-l border-slate-300 ml-1 h-3/5 bg-slate-100 z-30">
+      <div className="flex items-center pl-1 flex-shrink-0 border-l border-slate-200 ml-1 h-3/5 bg-slate-100 z-30">
         <Tooltip content="New Sheet">
             <button 
+              type="button"
+              aria-label="Add new sheet"
               onClick={onAdd}
-              className="p-1.5 ml-1 bg-transparent hover:bg-slate-200 text-slate-600 hover:text-emerald-600 rounded-full transition-all"
+              className="p-1.5 ml-1 bg-transparent hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-md transition-all"
             >
-              <Plus size={18} />
+              <Plus size={16} />
             </button>
         </Tooltip>
       </div>

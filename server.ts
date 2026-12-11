@@ -1,0 +1,86 @@
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { GoogleGenAI } from '@google/genai';
+
+const PORT = 3000;
+const HOST = '0.0.0.0';
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '2mb' }));
+
+  app.post('/api/ai', async (req, res) => {
+    try {
+      const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+      if (!prompt) {
+        return res.status(400).json({ error: 'Prompt is required.' });
+      }
+
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `You are an expert Excel assistant.
+Task: ${prompt}
+
+If the user asks for data (e.g. "create a table of 5 planets"), respond ONLY with a JSON array of arrays (rows).
+Example: [["Name", "Type"], ["Earth", "Planet"]]
+
+If the user asks for a formula (e.g. "sum of column A"), respond ONLY with the formula string.
+Example: =SUM(A:A)
+
+If the user asks a question, just answer text.
+
+Do not include markdown formatting (like \`\`\`json). Just raw content.`,
+      });
+
+      const text = response.text ? response.text.trim() : '';
+      return res.json({ text });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Failed to generate content';
+      console.error('AI route error:', error);
+      return res.status(500).json({ error: message });
+    }
+  });
+
+  const distPath = path.resolve('dist');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.npm_lifecycle_event !== 'dev' && fs.existsSync(path.join(distPath, 'index.html')));
+
+  if (isProd) {
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, HOST, () => {
+    console.log(`Server listening on http://${HOST}:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

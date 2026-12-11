@@ -94,23 +94,23 @@ const StylePreviewBox: React.FC<{ preset: StylePreset; onClick: () => void }> = 
         borderLeft: s.borderLeft || s.border || '1px solid #e2e8f0',
         borderRight: s.borderRight || s.border || '1px solid #e2e8f0',
         fontSize: s.fontSize ? `${Math.max(11, s.fontSize * 0.85)}px` : '12px',
-        fontFamily: 'Inter, sans-serif',
+        fontFamily: '"DM Sans", "Plus Jakarta Sans", sans-serif',
     };
 
     return (
         <Tooltip content={preset.name} side="top" delayDuration={300}>
             <button 
+                type="button"
                 className="group w-full relative outline-none focus:outline-none"
                 onClick={onClick}
             >
                 <div 
-                    className="w-full h-10 flex items-center justify-center overflow-hidden transition-all duration-200 rounded-md group-hover:scale-[1.05] group-hover:shadow-lg group-hover:z-10 relative bg-white"
+                    className="w-full h-10 flex items-center justify-center overflow-hidden transition-all duration-200 rounded-md group-hover:scale-[1.03] group-hover:shadow-md group-hover:z-10 relative bg-white"
                     style={style}
                 >
                     <span className="truncate px-2 w-full text-center leading-none select-none">{preset.name}</span>
                 </div>
-                {/* Hover Outline */}
-                <div className="absolute inset-0 border-2 border-primary-500/0 group-hover:border-primary-500 rounded-md pointer-events-none transition-colors -m-[1px]" />
+                <div className="absolute inset-0 border-2 border-blue-600/0 group-hover:border-blue-600 rounded-md pointer-events-none transition-colors -m-[1px]" />
             </button>
         </Tooltip>
     );
@@ -118,14 +118,14 @@ const StylePreviewBox: React.FC<{ preset: StylePreset; onClick: () => void }> = 
 
 const CellStylesGallery: React.FC<CellStylesGalleryProps> = ({ onSelect, onMerge }) => {
     return (
-        <div className="flex flex-col p-4 bg-white gap-6">
+        <div className="flex flex-col p-3 md:p-4 bg-white gap-5">
             {PRESETS.map((cat) => (
                 <div key={cat.category} className="flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                         <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">{cat.category}</span>
                         <div className="h-[1px] flex-1 bg-slate-100"></div>
                     </div>
-                    <div className="grid grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                         {cat.styles.map((preset) => (
                             <StylePreviewBox 
                                 key={preset.name} 
@@ -137,34 +137,22 @@ const CellStylesGallery: React.FC<CellStylesGalleryProps> = ({ onSelect, onMerge
                 </div>
             ))}
             
-            <div className="border-t border-slate-100 pt-4 flex flex-col gap-3 pb-2">
-                <button className="group relative w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-white hover:border-emerald-200 hover:shadow-md hover:shadow-emerald-900/5 transition-all duration-200">
-                    <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 group-hover:bg-emerald-500 group-hover:text-white group-hover:border-emerald-600 transition-all duration-200 shadow-sm">
-                            <Plus size={18} strokeWidth={2.5} />
-                        </div>
-                        <div className="flex flex-col items-start">
-                            <span className="text-[13px] font-bold text-slate-700 group-hover:text-emerald-950 transition-colors">New Cell Style</span>
-                            <span className="text-[10px] font-medium text-slate-400 group-hover:text-emerald-600/70 transition-colors">Create from current selection</span>
-                        </div>
-                    </div>
-                    <ChevronRight size={16} className="text-slate-300 group-hover:text-emerald-500 group-hover:translate-x-0.5 transition-all" />
-                </button>
-
+            <div className="border-t border-slate-100 pt-3 flex flex-col gap-2 pb-1">
                 <button 
+                    type="button"
                     onClick={onMerge}
-                    className="group relative w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-white hover:border-indigo-200 hover:shadow-md hover:shadow-indigo-900/5 transition-all duration-200"
+                    className="group relative w-full flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-white hover:border-blue-200 hover:shadow-md hover:shadow-blue-900/5 transition-all duration-200"
                 >
                     <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 group-hover:bg-indigo-500 group-hover:text-white group-hover:border-indigo-600 transition-all duration-200 shadow-sm">
-                            <Layers size={18} strokeWidth={2.5} />
+                        <div className="w-9 h-9 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-all duration-200 shadow-sm">
+                            <Layers size={18} strokeWidth={2.2} />
                         </div>
                         <div className="flex flex-col items-start">
-                            <span className="text-[13px] font-bold text-slate-700 group-hover:text-indigo-950 transition-colors">Merge Styles</span>
-                            <span className="text-[10px] font-medium text-slate-400 group-hover:text-indigo-600/70 transition-colors">Copy from another workbook</span>
+                            <span className="text-[13px] font-bold text-slate-700 group-hover:text-blue-950 transition-colors">Merge Styles</span>
+                            <span className="text-[10px] font-medium text-slate-400 group-hover:text-blue-600/80 transition-colors">Copy named styles from workbook</span>
                         </div>
                     </div>
-                    <ChevronRight size={16} className="text-slate-300 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all" />
+                    <ChevronRight size={16} className="text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all" />
                 </button>
             </div>
         </div>

@@ -1,14 +1,24 @@
-
-import React, { lazy, Suspense, useCallback, useState, useEffect } from 'react';
+import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
+import { MotionConfig } from 'framer-motion';
+import { Eye, RotateCcw, X } from 'lucide-react';
 import { MAX_ROWS, MAX_COLS } from './constants/grid.constants';
-import { getApiKey } from './utils/apiKey';
-import { parseCellId, generateCsv, downloadCsv, updateCellInHF, exportToXlsx } from '../utils';
-import { CellData } from '../types';
-import { Eye } from 'lucide-react';
+import {
+  parseCellId,
+  generateCsv,
+  downloadCsv,
+  updateCellInHF,
+  getCellValueFromHF,
+  exportToXlsx,
+  formatCellRangeRef,
+  isFormulaPointContext,
+  applyPointedRangeToFormula,
+  FormulaPointSession
+} from '../utils';
+import { CellData, CellStyle, Revision, Sheet } from '../types';
 
 // State Management
-import { useSheetStore } from './store/useSheetStore';
+import { useSheetStore, WORKBOOK_STORAGE_KEY } from './store/useSheetStore';
 
 // Hooks
 import { useActiveSheet } from './hooks/useActiveSheet';
@@ -21,10 +31,15 @@ import { useClipboardHandlers } from './handlers/clipboard.handlers';
 import { useNavigationHandlers } from './handlers/navigation.handlers';
 import { useResizeHandlers } from './handlers/resize.handlers';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useWorkspaceFeedback } from '../components/ui/WorkspaceFeedback';
 
-// Component Imports
-import { 
-  ToolbarSkeleton, FormulaBarSkeleton, GridSkeleton, SheetTabsSkeleton, StatusBarSkeleton 
+// Components
+import {
+  ToolbarSkeleton,
+  FormulaBarSkeleton,
+  GridSkeleton,
+  SheetTabsSkeleton,
+  StatusBarSkeleton
 } from '../components/Skeletons';
 
 import Toolbar from '../components/Toolbar';
@@ -32,6 +47,9 @@ import FormulaBar from '../components/FormulaBar';
 import Grid from '../components/Grid';
 import SheetTabs from '../components/SheetTabs';
 import StatusBar from '../components/StatusBar';
+import MobileBottomBar from '../components/MobileBottomBar';
+import MobileCellEditorSheet from '../components/MobileCellEditorSheet';
+import MobileToolsDrawer, { MobileDrawerTab } from '../components/MobileToolsDrawer';
 
 import AIAssistant from '../components/AIAssistant';
 import MobileResizeTool from '../components/MobileResizeTool';
@@ -46,22 +64,126 @@ import GridContextMenu from '../components/menus/GridContextMenu';
 import KeyboardShortcutsDialog from '../components/dialogs/KeyboardShortcutsDialog';
 import CSVImportDialog from '../components/dialogs/CSVImportDialog';
 
+const REVISIONS_STORAGE_KEY = 'lattice_revisions_v1';
+const AUTOSAVE_STORAGE_KEY = 'lattice_autosave_v1';
+
+const loadStoredRevisions = (): Revision[] => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(REVISIONS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load revisions:', err);
+  }
+  return [];
+};
+
+const loadAutoSaveSetting = (): boolean => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const val = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      return val === null ? true : val === 'true';
+    }
+  } catch {
+    return true;
+  }
+  return true;
+};
+
+const syncSheetsToHyperFormula = (sheetList: Sheet[]) => {
+  sheetList.forEach((sheet) => {
+    Object.values(sheet.cells || {}).forEach((cell) => {
+      if (!cell.raw?.startsWith('=')) {
+        updateCellInHF(cell.id, cell.raw || '', sheet.name);
+      }
+    });
+    Object.values(sheet.cells || {}).forEach((cell) => {
+      if (cell.raw?.startsWith('=')) {
+        updateCellInHF(cell.id, cell.raw, sheet.name);
+      }
+    });
+  });
+};
+
 export const AppRoot: React.FC = () => {
+  const { notify, openConfirm, openPrompt } = useWorkspaceFeedback();
+
+  // Async Promise bridges over WorkspaceFeedback modals
+  const confirmAsync = useCallback(
+    (opts: { title: string; message: string; confirmLabel?: string; destructive?: boolean }) =>
+      new Promise<boolean>((resolve) => {
+        openConfirm({
+          title: opts.title,
+          description: opts.message,
+          confirmLabel: opts.confirmLabel,
+          danger: opts.destructive,
+          onConfirm: () => resolve(true),
+          onCancel: () => resolve(false)
+        });
+      }),
+    [openConfirm]
+  );
+
+  const promptAsync = useCallback(
+    (opts: { title: string; label?: string; defaultValue?: string; placeholder?: string; confirmLabel?: string }) =>
+      new Promise<string | null>((resolve) => {
+        openPrompt({
+          title: opts.title,
+          description: opts.label,
+          defaultValue: opts.defaultValue,
+          placeholder: opts.placeholder,
+          confirmLabel: opts.confirmLabel,
+          onConfirm: (val) => resolve(val),
+          onCancel: () => resolve(null)
+        });
+      }),
+    [openPrompt]
+  );
+
   // 1. Core State from Zustand
-  const { 
-    sheets, setSheets, activeSheetId, setActiveSheetId, 
-    gridSize, setGridSize, zoom, setZoom, updateCell, importCSV, importWorkbook
+  const {
+    sheets,
+    setSheets,
+    activeSheetId,
+    setActiveSheetId,
+    gridSize,
+    setGridSize,
+    zoom,
+    setZoom,
+    updateCell,
+    importCSV,
+    importWorkbook,
+    resetWorkbook
   } = useSheetStore();
 
-  const [gridContextMenu, setGridContextMenu] = useState<{ x: number, y: number, cellId: string } | null>(null);
+  const [gridContextMenu, setGridContextMenu] = useState<{ x: number; y: number; cellId: string } | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showImportCSV, setShowImportCSV] = useState(false);
-  
+  const [showGridlines, setShowGridlines] = useState(true);
+  const [showFormulas, setShowFormulas] = useState(false);
+  const [freezeHeaderRow, setFreezeHeaderRow] = useState(false);
+  const [isAutoSave, setIsAutoSave] = useState<boolean>(loadAutoSaveSetting);
+  const [saveStatusText, setSaveStatusText] = useState<string>('Saved');
+  const [revisions, setRevisions] = useState<Revision[]>(loadStoredRevisions);
+  const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
+  const [formatPainterStyle, setFormatPainterStyle] = useState<CellStyle | null>(null);
+  const [showMobileEditor, setShowMobileEditor] = useState(false);
+  const [mobileDrawerState, setMobileDrawerState] = useState<{ open: boolean; tab: MobileDrawerTab }>({
+    open: false,
+    tab: 'format'
+  });
+  const [formulaSession, setFormulaSession] = useState<FormulaPointSession | null>(null);
+  const formulaSessionRef = useRef<FormulaPointSession | null>(null);
+  const pointDragSpanRef = useRef<{ sessionKey: string; tokenStart: number; tokenEnd: number } | null>(null);
+
   // Zundo Undo/Redo - Reactive
-  // Cast useSheetStore to any to access temporal middleware store which is not typed on the hook
   const temporal = useStore((useSheetStore as any).temporal) as any;
   const { undo, redo, pastStates = [], futureStates = [] } = temporal || {};
-  
+
   const canUndo = (pastStates?.length || 0) > 0;
   const canRedo = (futureStates?.length || 0) > 0;
 
@@ -77,66 +199,111 @@ export const AppRoot: React.FC = () => {
     }
   }, [canRedo, redo]);
 
-  // Placeholder for advanced revision history (can be integrated with Zundo later or kept separate)
-  const revisions: any[] = []; 
-  const previewRevisionId = null;
+  // Support Revision Preview without mutating live workbook
+  const previewRevision = useMemo(
+    () => (previewRevisionId ? revisions.find((r) => r.id === previewRevisionId) || null : null),
+    [previewRevisionId, revisions]
+  );
 
-  const apiKey = getApiKey();
+  const displayedSheets = previewRevision ? previewRevision.data : sheets;
 
   // 2. Active Sheet Data
-  const { 
-    activeSheet, cells, styles, merges, tables, validations, activeCell, selectionRange, columnWidths, rowHeights, activeStyle, activeTable 
-  } = useActiveSheet(sheets, activeSheetId);
+  const {
+    activeSheet,
+    cells,
+    styles,
+    merges,
+    validations,
+    activeCell,
+    selectionRange,
+    columnWidths,
+    rowHeights,
+    hiddenRows,
+    columnFilters,
+    sparklines,
+    charts,
+    activeStyle,
+    activeTable
+  } = useActiveSheet(displayedSheets, activeSheetId);
 
   // 3. UI/Dialog State
   const dialogs = useDialogState();
 
   // 4. Handlers
-  const cellHandlers = useCellHandlers({ 
-      setSheets, 
-      activeSheetId, 
-      activeSheetName: activeSheet.name, 
-      validations, 
-      activeCell, 
-      selectionRange, 
-      cells, 
-      setActiveSheetId,
-      gridSize
+  const cellHandlers = useCellHandlers({
+    setSheets,
+    activeSheetId,
+    activeSheetName: activeSheet.name,
+    validations,
+    activeCell,
+    selectionRange,
+    cells,
+    setActiveSheetId,
+    gridSize,
+    onNotify: notify,
+    onConfirm: confirmAsync,
+    onPrompt: promptAsync
   });
+
   const styleHandlers = useStyleHandlers({ setSheets, activeSheetId });
-  const tableHandlers = useTableHandlers({ setSheets, activeSheetId, setCreateTableState: dialogs.setCreateTableState, selectionRange, createTableState: dialogs.createTableState });
-  const clipboardHandlers = useClipboardHandlers({ setSheets, activeSheetId, activeCell, selectionRange, cells });
-  
-  const navigationHandlers = useNavigationHandlers({ 
-      activeCell, 
-      selectionAnchor: activeSheet.selectionAnchor, 
-      selectionRange,
-      gridSize, 
-      handleCellClick: cellHandlers.handleCellClick, 
-      setGridSize 
+
+  const tableHandlers = useTableHandlers({
+    setSheets,
+    activeSheetId,
+    setCreateTableState: dialogs.setCreateTableState,
+    selectionRange,
+    createTableState: dialogs.createTableState
   });
-  
-  const resizeHandlers = useResizeHandlers({ setSheets, activeSheetId, activeSheet, activeCell });
+
+  const clipboardHandlers = useClipboardHandlers({
+    setSheets,
+    activeSheetId,
+    activeCell,
+    selectionRange,
+    cells
+  });
+
+  const navigationHandlers = useNavigationHandlers({
+    activeCell,
+    selectionAnchor: activeSheet.selectionAnchor,
+    selectionRange,
+    gridSize,
+    handleCellClick: cellHandlers.handleCellClick,
+    setGridSize,
+    onNotify: notify
+  });
+
+  const resizeHandlers = useResizeHandlers({
+    setSheets,
+    activeSheetId,
+    activeSheet,
+    activeCell,
+    onPrompt: promptAsync
+  });
 
   // 5. Derived Stats
   const selectionStats = useSelectionStats(selectionRange, cells);
 
-  // 6. Keyboard Shortcuts (Refactored to use react-hotkeys-hook inside the hook)
+  // 6. Keyboard Shortcuts
   useKeyboardShortcuts({
-      selectionRange,
-      activeCell,
-      cells,
-      onCellChange: updateCell, // Use store direct update
-      onNavigate: navigationHandlers.handleNavigate,
-      onUndo: handleUndo,
-      onRedo: handleRedo,
-      onCopy: clipboardHandlers.handleCopy,
-      onCut: clipboardHandlers.handleCut,
-      onPaste: clipboardHandlers.handlePaste,
-      onOpenShortcuts: () => setShowShortcuts(true)
+    selectionRange,
+    activeCell,
+    cells,
+    onCellChange: updateCell,
+    onNavigate: navigationHandlers.handleNavigate,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    onCopy: clipboardHandlers.handleCopy,
+    onCut: clipboardHandlers.handleCut,
+    onPaste: clipboardHandlers.handlePaste,
+    onOpenShortcuts: () => setShowShortcuts(true),
+    onFindReplace: (mode) => dialogs.setFindReplaceState({ open: true, mode }),
+    onOpenFormatDialog: () => dialogs.handleOpenFormatDialog(),
+    onToggleStyle: styleHandlers.handleStyleChange,
+    onFillDirection: cellHandlers.handleDirectionalFill
   });
 
-  // Synchronize HyperFormula whenever sheets change (covers undo, redo, import, etc.)
+  // Synchronize HyperFormula whenever live sheets change
   useEffect(() => {
     let lastSheetsString = JSON.stringify(sheets);
 
@@ -146,245 +313,708 @@ export const AppRoot: React.FC = () => {
       if (currentSheetsString === lastSheetsString) return;
       lastSheetsString = currentSheetsString;
 
-      // Sync all sheets with HyperFormula!
-      state.sheets.forEach(sheet => {
-        Object.keys(sheet.cells).forEach(cellId => {
-          const cell = sheet.cells[cellId];
-          updateCellInHF(cellId, cell?.raw || '', sheet.name);
-        });
-      });
+      syncSheetsToHyperFormula(state.sheets);
     });
 
     return () => unsubscribe();
   }, [sheets]);
 
+  // Persist workbook locally (debounced when AutoSave is enabled)
+  useEffect(() => {
+    if (!isAutoSave) return;
+    setSaveStatusText('Saving...');
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(WORKBOOK_STORAGE_KEY, JSON.stringify({ sheets, activeSheetId }));
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setSaveStatusText(`Saved ${timeStr}`);
+      } catch (err) {
+        console.warn('Auto-save failed:', err);
+        setSaveStatusText('Local');
+      }
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [sheets, activeSheetId, isAutoSave]);
+
+  // Persist revisions list
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(REVISIONS_STORAGE_KEY, JSON.stringify(revisions));
+    } catch (err) {
+      console.warn('Failed to store revisions:', err);
+    }
+  }, [revisions]);
+
+  // Revision actions
+  const createRevision = useCallback(
+    (name: string, source: 'Manual' | 'Auto' = 'Manual') => {
+      const snapshot: Revision = {
+        id: `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: name.trim() || `Snapshot ${revisions.length + 1}`,
+        timestamp: Date.now(),
+        data: JSON.parse(JSON.stringify(sheets)),
+        source
+      };
+      setRevisions((prev) => [snapshot, ...prev].slice(0, 25));
+      notify(`Snapshot "${snapshot.name}" saved.`, 'success');
+    },
+    [sheets, revisions.length, notify]
+  );
+
+  const restoreRevision = useCallback(
+    async (id: string) => {
+      const rev = revisions.find((r) => r.id === id);
+      if (!rev) return;
+      const confirmed = await confirmAsync({
+        title: `Restore "${rev.name}"?`,
+        message: 'Your current workbook state will be replaced by this saved snapshot.',
+        confirmLabel: 'Restore Version'
+      });
+      if (!confirmed) return;
+
+      const cloned: Sheet[] = JSON.parse(JSON.stringify(rev.data));
+      syncSheetsToHyperFormula(cloned);
+      setSheets(cloned);
+      if (cloned.length > 0 && !cloned.some((s) => s.id === activeSheetId)) {
+        setActiveSheetId(cloned[0].id);
+      }
+      setPreviewRevisionId(null);
+      notify(`Restored "${rev.name}".`, 'success');
+    },
+    [revisions, confirmAsync, setSheets, activeSheetId, setActiveSheetId, notify]
+  );
+
+  const deleteRevision = useCallback(
+    (id: string) => {
+      setRevisions((prev) => prev.filter((r) => r.id !== id));
+      if (previewRevisionId === id) setPreviewRevisionId(null);
+      notify('Snapshot deleted.', 'info');
+    },
+    [previewRevisionId, notify]
+  );
+
   // 7. Aux Handlers
-  const handleExpandGrid = useCallback((d: 'row' | 'col') => setGridSize({ ...gridSize, rows: d==='row'?Math.min(gridSize.rows+300,MAX_ROWS):gridSize.rows, cols: d==='col'?Math.min(gridSize.cols+100,MAX_COLS):gridSize.cols }), [setGridSize, gridSize]);
-  const handleZoomWheel = useCallback((d: number) => setZoom(p => Math.max(0.1, Math.min(4, p+d))), [setZoom]);
-  const handleFormulaChange = useCallback((v: string) => activeCell && updateCell(activeCell, v), [activeCell, updateCell]);
-  
-  // ... (Rest of existing dialog handlers mostly same, using cellHandlers)
-  
+  const handleExpandGrid = useCallback(
+    (d: 'row' | 'col') =>
+      setGridSize({
+        ...gridSize,
+        rows: d === 'row' ? Math.min(gridSize.rows + 300, MAX_ROWS) : gridSize.rows,
+        cols: d === 'col' ? Math.min(gridSize.cols + 100, MAX_COLS) : gridSize.cols
+      }),
+    [setGridSize, gridSize]
+  );
+
+  const handleZoomWheel = useCallback((d: number) => setZoom((p) => Math.max(0.25, Math.min(4, p + d))), [setZoom]);
+
+  const handleFormulaSessionChange = useCallback((next: FormulaPointSession | null) => {
+    formulaSessionRef.current = next;
+    pointDragSpanRef.current = null;
+    setFormulaSession(next);
+  }, []);
+
+  const handleFormulaPointRange = useCallback(
+    (startId: string, endId: string, isFinal: boolean) => {
+      const session = formulaSessionRef.current;
+      if (!session || !session.draft.startsWith('=')) return;
+
+      const sessionKey = `${session.source}:${session.cellId}`;
+      const rangeRef = formatCellRangeRef(startId, endId);
+
+      let replaceStart: number;
+      let replaceEnd: number;
+
+      if (pointDragSpanRef.current && pointDragSpanRef.current.sessionKey === sessionKey) {
+        replaceStart = pointDragSpanRef.current.tokenStart;
+        replaceEnd = pointDragSpanRef.current.tokenEnd;
+      } else {
+        const ctx = isFormulaPointContext(session.draft, session.cursor);
+        if (!ctx.canPoint) return;
+        replaceStart = ctx.replaceStart;
+        replaceEnd = ctx.replaceEnd;
+      }
+
+      const applied = applyPointedRangeToFormula(session.draft, replaceStart, replaceEnd, rangeRef);
+      const nextSession: FormulaPointSession = {
+        ...session,
+        draft: applied.nextFormula,
+        cursor: applied.nextCursor,
+        pointStart: applied.tokenStart,
+        pointEnd: applied.tokenEnd
+      };
+
+      formulaSessionRef.current = nextSession;
+      if (isFinal) {
+        pointDragSpanRef.current = null;
+      } else {
+        pointDragSpanRef.current = {
+          sessionKey,
+          tokenStart: applied.tokenStart,
+          tokenEnd: applied.tokenEnd
+        };
+      }
+      setFormulaSession(nextSession);
+
+      if (isFinal && session.source === 'formulabar' && !previewRevisionId) {
+        updateCell(session.cellId, applied.nextFormula);
+      }
+    },
+    [previewRevisionId, updateCell]
+  );
+
+  // Clear stale formula session when activeCell changes
+  useEffect(() => {
+    const activeSession = formulaSessionRef.current;
+    if (activeSession && activeSession.cellId !== activeCell) {
+      formulaSessionRef.current = null;
+      pointDragSpanRef.current = null;
+      setFormulaSession(null);
+    }
+  }, [activeCell]);
+
+  // Clear formula session on sheet switch
+  useEffect(() => {
+    formulaSessionRef.current = null;
+    pointDragSpanRef.current = null;
+    setFormulaSession(null);
+  }, [activeSheetId]);
+
+  const handleFormulaChange = useCallback(
+    (v: string) => {
+      if (previewRevisionId) {
+        notify('Exit preview mode to edit cells.', 'warning');
+        return;
+      }
+      if (activeCell) updateCell(activeCell, v);
+    },
+    [activeCell, updateCell, previewRevisionId, notify]
+  );
+
+  const handleGridCellChange = useCallback(
+    (id: string, val: string) => {
+      if (previewRevisionId) {
+        notify('Exit preview mode to edit cells.', 'warning');
+        return;
+      }
+      updateCell(id, val);
+    },
+    [updateCell, previewRevisionId, notify]
+  );
+
+  // Format Painter click integration
+  const handleToggleFormatPainter = useCallback(() => {
+    if (formatPainterStyle) {
+      setFormatPainterStyle(null);
+      notify('Format Painter turned off.', 'info');
+      return;
+    }
+    setFormatPainterStyle({ ...activeStyle });
+    notify('Format copied — select a target cell to apply.', 'info');
+  }, [formatPainterStyle, activeStyle, notify]);
+
+  const handleGridCellClick = useCallback(
+    (id: string, isShift: boolean) => {
+      cellHandlers.handleCellClick(id, isShift);
+      if (formatPainterStyle && !isShift) {
+        // Defer style application one microtask so activeSheet selection updates to clicked cell
+        setTimeout(() => {
+          styleHandlers.handleApplyFullStyle(formatPainterStyle);
+          setFormatPainterStyle(null);
+        }, 0);
+      }
+    },
+    [cellHandlers, formatPainterStyle, styleHandlers]
+  );
+
+  const handleGridCellDoubleClick = useCallback(
+    (id: string) => {
+      cellHandlers.handleCellDoubleClick(id);
+      if (typeof window !== 'undefined' && (window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches)) {
+        setShowMobileEditor(true);
+      }
+    },
+    [cellHandlers]
+  );
+
   // Force Center State for Search/Goto
   const [forceCenter, setForceCenter] = useState(false);
 
-  // Search Handlers
-  const handleSearchAll = useCallback((query: string, matchCase: boolean) => {
+  // Search & Replace Handlers
+  const handleSearchAll = useCallback(
+    (query: string, matchCase: boolean) => {
       if (!query) return [];
       const lowerQuery = query.toLowerCase();
       return (Object.values(cells) as CellData[])
-          .filter(cell => {
-              if (cell.value === undefined || cell.value === null) return false;
-              const val = String(cell.value);
-              return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
-          })
-          .map(cell => ({ id: cell.id, content: String(cell.value) }));
-  }, [cells]);
+        .filter((cell) => {
+          if (cell.value === undefined || cell.value === null || cell.value === '') return false;
+          const val = String(cell.value);
+          return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
+        })
+        .slice(0, 50)
+        .map((cell) => ({ id: cell.id, content: String(cell.value) }));
+    },
+    [cells]
+  );
 
-  const handleFind = useCallback((query: string, matchCase: boolean, matchEntire: boolean) => {
-      // ... (Existing Find logic)
+  const handleFind = useCallback(
+    (query: string, matchCase: boolean, matchEntire: boolean) => {
       if (!query) return;
       const lowerQuery = query.toLowerCase();
-      
-      const matches = (Object.values(cells) as CellData[]).filter(cell => {
-          if (cell.value === undefined || cell.value === null) return false;
-          const val = String(cell.value);
-          if (matchEntire) {
-              return matchCase ? val === query : val.toLowerCase() === lowerQuery;
-          }
-          return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
+
+      const matches = (Object.values(cells) as CellData[]).filter((cell) => {
+        if (cell.value === undefined || cell.value === null || cell.value === '') return false;
+        const val = String(cell.value);
+        if (matchEntire) {
+          return matchCase ? val === query : val.toLowerCase() === lowerQuery;
+        }
+        return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
       });
 
       if (matches.length === 0) {
-          alert("No matches found.");
-          return;
+        notify(`No matches found for "${query}".`, 'info');
+        return;
       }
 
-      // Sort matches
       matches.sort((a, b) => {
-          const pa = parseCellId(a.id);
-          const pb = parseCellId(b.id);
-          if (!pa || !pb) return 0;
-          if (pa.row !== pb.row) return pa.row - pb.row;
-          return pa.col - pb.col;
+        const pa = parseCellId(a.id);
+        const pb = parseCellId(b.id);
+        if (!pa || !pb) return 0;
+        if (pa.row !== pb.row) return pa.row - pb.row;
+        return pa.col - pb.col;
       });
 
       let nextIndex = 0;
       if (activeCell) {
-          const currentIndex = matches.findIndex(m => m.id === activeCell);
-          if (currentIndex !== -1) {
-              nextIndex = (currentIndex + 1) % matches.length;
-          }
+        const currentIndex = matches.findIndex((m) => m.id === activeCell);
+        if (currentIndex !== -1) {
+          nextIndex = (currentIndex + 1) % matches.length;
+        }
       }
 
       const target = matches[nextIndex];
       setForceCenter(true);
       cellHandlers.handleCellClick(target.id, false);
-  }, [cells, activeCell, cellHandlers]);
+    },
+    [cells, activeCell, cellHandlers, notify]
+  );
 
-  const handleGoTo = useCallback((ref: string) => {
+  const handleReplace = useCallback(
+    (query: string, replaceWith: string, matchCase: boolean, matchEntire: boolean, replaceAll: boolean) => {
+      if (!query) return;
+      if (previewRevisionId) {
+        notify('Exit preview mode to replace values.', 'warning');
+        return;
+      }
+
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, matchCase ? 'g' : 'gi');
+      const lowerQuery = query.toLowerCase();
+
+      const matchingIds = (Object.values(cells) as CellData[])
+        .filter((cell) => {
+          const val = String(cell.value ?? cell.raw ?? '');
+          if (!val) return false;
+          if (matchEntire) {
+            return matchCase ? val === query : val.toLowerCase() === lowerQuery;
+          }
+          return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
+        })
+        .map((c) => c.id)
+        .sort((idA, idB) => {
+          const pa = parseCellId(idA);
+          const pb = parseCellId(idB);
+          if (!pa || !pb) return 0;
+          return pa.row !== pb.row ? pa.row - pb.row : pa.col - pb.col;
+        });
+
+      if (matchingIds.length === 0) {
+        notify(`No matches found for "${query}".`, 'info');
+        return;
+      }
+
+      const targetIds = replaceAll
+        ? matchingIds
+        : [activeCell && matchingIds.includes(activeCell) ? activeCell : matchingIds[0]];
+
+      setSheets((prev) =>
+        prev.map((sheet) => {
+          if (sheet.id !== activeSheetId) return sheet;
+          const nextCells = { ...sheet.cells };
+          targetIds.forEach((id) => {
+            const cell = nextCells[id];
+            if (!cell) return;
+            const sourceText = String(cell.raw ?? cell.value ?? '');
+            const nextRaw = matchEntire ? replaceWith : sourceText.replace(regex, replaceWith);
+            updateCellInHF(id, nextRaw, sheet.name);
+            const nextVal = nextRaw.startsWith('=') ? getCellValueFromHF(id, sheet.name) : nextRaw;
+            nextCells[id] = { ...cell, raw: nextRaw, value: nextVal };
+          });
+          Object.keys(nextCells).forEach((cid) => {
+            if (nextCells[cid].raw?.startsWith('=')) {
+              nextCells[cid].value = getCellValueFromHF(cid, sheet.name);
+            }
+          });
+          return { ...sheet, cells: nextCells };
+        })
+      );
+
+      notify(
+        `Replaced ${targetIds.length} occurrence${targetIds.length === 1 ? '' : 's'}.`,
+        'success'
+      );
+    },
+    [cells, activeCell, activeSheetId, previewRevisionId, setSheets, notify]
+  );
+
+  const handleGoTo = useCallback(
+    (ref: string) => {
       setForceCenter(true);
       navigationHandlers.handleNameBoxSubmit(ref);
-  }, [navigationHandlers]);
-
-  // Passthroughs
-  const noOp = useCallback(() => {}, []);
+    },
+    [navigationHandlers]
+  );
 
   // AI Apply
-  const handleAIApply = useCallback((r: any) => { dialogs.setShowAI(false); }, [dialogs]);
+  const handleAIApply = useCallback(
+    (payload: any) => {
+      if (!payload) return;
+      if (payload.type === 'data' && Array.isArray(payload.data) && payload.data.length > 0) {
+        let rows: string[][] = [];
+        const first = payload.data[0];
+        if (Array.isArray(first)) {
+          rows = payload.data.map((row: any[]) => row.map((v) => String(v ?? '')));
+        } else if (first && typeof first === 'object') {
+          const headers = Object.keys(first);
+          rows.push(headers);
+          payload.data.forEach((obj: Record<string, any>) => {
+            rows.push(headers.map((h) => String(obj?.[h] ?? '')));
+          });
+        }
+        if (rows.length > 0) {
+          importCSV(rows, activeCell || 'A1', false);
+          notify(`Inserted ${rows.length} rows starting at ${activeCell || 'A1'}.`, 'success');
+        }
+      } else if (payload.type === 'formula' && typeof payload.formula === 'string') {
+        updateCell(activeCell || 'A1', payload.formula);
+        notify(`Applied formula to ${activeCell || 'A1'}.`, 'success');
+      }
+      dialogs.setShowAI(false);
+    },
+    [activeCell, importCSV, updateCell, dialogs, notify]
+  );
 
   // Data Validation
   const handleDataValidation = useCallback(() => {
-      if (!activeCell) return;
-      const currentRule = validations[activeCell];
-      dialogs.setDataValidationState({ isOpen: true, rule: currentRule || null, cellId: activeCell });
+    if (!activeCell) return;
+    const currentRule = validations[activeCell];
+    dialogs.setDataValidationState({ isOpen: true, rule: currentRule || null, cellId: activeCell });
   }, [activeCell, validations, dialogs]);
 
   // Comments
   const handleOpenCommentDialog = useCallback(() => {
-      if (!activeCell) return;
-      const currentComment = cells[activeCell]?.comment || '';
-      dialogs.setCommentDialogState({ isOpen: true, cellId: activeCell, initialText: currentComment });
+    if (!activeCell) return;
+    const currentComment = cells[activeCell]?.comment || '';
+    dialogs.setCommentDialogState({ isOpen: true, cellId: activeCell, initialText: currentComment });
   }, [activeCell, cells, dialogs]);
 
-  const handleSaveComment = useCallback((text: string) => {
+  const handleSaveComment = useCallback(
+    (text: string) => {
       if (dialogs.commentDialogState.cellId) {
-          cellHandlers.handleSaveComment(dialogs.commentDialogState.cellId, text);
+        cellHandlers.handleSaveComment(dialogs.commentDialogState.cellId, text);
       }
-  }, [dialogs.commentDialogState.cellId, cellHandlers]);
+    },
+    [dialogs.commentDialogState.cellId, cellHandlers]
+  );
 
-  const handleSelectSpecial = useCallback((type: any) => {
-      // ... (Existing implementation)
-  }, []);
+  // Rename sheet via clean modal prompt
+  const handleRenameSheetPrompt = useCallback(async () => {
+    const newName = await promptAsync({
+      title: 'Rename Sheet',
+      label: 'Enter a unique name for this worksheet',
+      defaultValue: activeSheet.name,
+      placeholder: 'Sheet Name',
+      confirmLabel: 'Rename'
+    });
+    if (newName && newName.trim()) {
+      cellHandlers.handleRenameSheet(activeSheetId, newName.trim());
+    }
+  }, [promptAsync, activeSheet.name, activeSheetId, cellHandlers]);
 
+  // New blank workbook confirmation
+  const handleNewWorkbook = useCallback(async () => {
+    const confirmed = await confirmAsync({
+      title: 'Create New Blank Workbook?',
+      message: 'This replaces the current workspace sheets with a fresh blank sheet. You can export or save a snapshot first if needed.',
+      confirmLabel: 'Create Blank Workbook',
+      destructive: true
+    });
+    if (!confirmed) return;
+    resetWorkbook();
+    try {
+      window.localStorage.removeItem(WORKBOOK_STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+    notify('Started a new blank workbook.', 'success');
+  }, [confirmAsync, resetWorkbook, notify]);
+
+  // Export & Save
   const handleExport = useCallback(() => {
-      exportToXlsx(sheets, 'workbook.xlsx');
-  }, [sheets]);
+    const ok = exportToXlsx(sheets, 'lattice-workbook.xlsx');
+    if (ok) {
+      notify('Exported workbook (.xlsx).', 'success');
+    } else {
+      notify('Export failed. Please try again.', 'error');
+    }
+  }, [sheets, notify]);
+
+  const handleExportCSV = useCallback(() => {
+    const csv = generateCsv(cells);
+    if (!csv) {
+      notify('Active sheet has no data to export.', 'info');
+      return;
+    }
+    const safeName = activeSheet.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    downloadCsv(csv, `${safeName || 'sheet'}.csv`);
+    notify(`Exported "${activeSheet.name}" as CSV.`, 'success');
+  }, [cells, activeSheet.name, notify]);
 
   const handleSave = useCallback(() => {
-      // Implement persistence logic
-      alert("Save functionality");
-  }, []);
+    try {
+      window.localStorage.setItem(WORKBOOK_STORAGE_KEY, JSON.stringify({ sheets, activeSheetId }));
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setSaveStatusText(`Saved ${timeStr}`);
+      createRevision(`Manual Save (${timeStr})`, 'Manual');
+    } catch {
+      notify('Unable to persist workbook in local storage.', 'error');
+    }
+  }, [sheets, activeSheetId, createRevision, notify]);
+
+  const handleToggleAutoSave = useCallback(() => {
+    setIsAutoSave((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      notify(next ? 'Local auto-save enabled.' : 'Local auto-save paused.', 'info');
+      return next;
+    });
+  }, [notify]);
+
+  const handleResetLayout = useCallback(() => {
+    resizeHandlers.handleResetActiveResize();
+    setZoom(1);
+    setShowGridlines(true);
+    notify('Reset zoom, gridlines, and active cell dimensions.', 'info');
+  }, [resizeHandlers, setZoom, notify]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="flex flex-col h-[100dvh] w-screen bg-slate-50 overflow-hidden font-sans text-slate-900 relative">
+      {/* Preview Mode Banner */}
+      {previewRevision && (
+        <div className="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900 z-[70]">
+          <div className="flex items-center gap-2 min-w-0">
+            <Eye size={14} className="text-amber-700 shrink-0" />
+            <span className="font-semibold truncate">Previewing snapshot: "{previewRevision.name}"</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => restoreRevision(previewRevision.id)}
+              className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold inline-flex items-center gap-1 transition-colors"
+            >
+              <RotateCcw size={12} />
+              Restore
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewRevisionId(null)}
+              className="px-2 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-medium inline-flex items-center gap-1 transition-colors"
+            >
+              <X size={12} />
+              Exit
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Workspace Header & Contextual Strip */}
       <div className="flex-shrink-0 z-[60]">
         <Suspense fallback={<ToolbarSkeleton />}>
-          <Toolbar 
+          <Toolbar
             currentStyle={activeStyle}
             onToggleStyle={styleHandlers.handleStyleChange}
             onApplyStyle={styleHandlers.handleApplyFullStyle}
             onExport={handleExport}
+            onExportCSV={handleExportCSV}
             onClear={cellHandlers.handleClear}
-            onResetLayout={noOp}
+            onResetLayout={handleResetLayout}
             onCopy={clipboardHandlers.handleCopy}
             onCut={clipboardHandlers.handleCut}
             onPaste={clipboardHandlers.handlePaste}
+            onPasteSpecial={clipboardHandlers.handlePasteSpecial}
+            onFormatPainter={handleToggleFormatPainter}
+            isFormatPainterActive={!!formatPainterStyle}
             onAutoSum={cellHandlers.handleAutoSum}
-            onInsertRow={noOp}
-            onInsertColumn={noOp}
+            onInsertRow={cellHandlers.handleInsertRow}
+            onInsertColumn={cellHandlers.handleInsertColumn}
             onInsertSheet={cellHandlers.handleAddSheet}
-            onInsertCells={noOp}
-            onDeleteRow={noOp}
-            onDeleteColumn={noOp}
+            onInsertCells={cellHandlers.handleInsertCells}
+            onDeleteRow={cellHandlers.handleDeleteRow}
+            onDeleteColumn={cellHandlers.handleDeleteColumn}
             onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheetId)}
-            onDeleteCells={noOp}
-            onFormatRowHeight={noOp}
-            onFormatColWidth={noOp}
+            onDeleteCells={cellHandlers.handleDeleteCells}
+            onFormatRowHeight={resizeHandlers.handleFormatRowHeight}
+            onFormatColWidth={resizeHandlers.handleFormatColWidth}
             onAutoFitRowHeight={resizeHandlers.autoFitSelectionRows}
             onAutoFitColWidth={resizeHandlers.autoFitSelectionCols}
-            onHideRow={noOp}
-            onHideCol={noOp}
-            onUnhideRow={noOp}
-            onUnhideCol={noOp}
-            onRenameSheet={() => {
-                const newName = window.prompt('Enter new sheet name:', activeSheet.name);
-                if (newName) cellHandlers.handleRenameSheet(activeSheetId, newName);
-            }}
+            onHideRow={resizeHandlers.handleHideRow}
+            onHideCol={resizeHandlers.handleHideCol}
+            onUnhideRow={resizeHandlers.handleUnhideRow}
+            onUnhideCol={resizeHandlers.handleUnhideCol}
+            onRenameSheet={handleRenameSheetPrompt}
             onMoveCopySheet={() => cellHandlers.handleDuplicateSheet(activeSheetId)}
-            onProtectSheet={noOp}
-            onLockCell={noOp}
             onResetSize={resizeHandlers.handleResetActiveResize}
             onOpenFormatDialog={dialogs.handleOpenFormatDialog}
-            onSort={noOp}
+            onSort={cellHandlers.handleSort}
+            onToggleFilter={cellHandlers.handleToggleFilter}
             onMerge={cellHandlers.handleMerge}
             onDataValidation={handleDataValidation}
             onToggleAI={() => dialogs.setShowAI(true)}
-            onToggleHistory={() => dialogs.setShowHistory(prev => !prev)}
-            onInsertTable={() => tableHandlers.handleFormatAsTable({ name: 'TableStyleMedium2', headerBg: '#3b82f6', headerColor: '#ffffff', rowOddBg: '#eff6ff', rowEvenBg: '#ffffff', category: 'Medium' })}
-            onInsertCheckbox={noOp}
-            onInsertLink={noOp}
+            onToggleHistory={() => dialogs.setShowHistory((prev) => !prev)}
+            onInsertTable={() =>
+              tableHandlers.handleFormatAsTable({
+                name: 'TableStyleMedium2',
+                headerBg: '#2563eb',
+                headerColor: '#ffffff',
+                rowOddBg: '#eff6ff',
+                rowEvenBg: '#ffffff',
+                category: 'Medium'
+              })
+            }
+            onInsertCheckbox={cellHandlers.handleInsertCheckbox}
+            onInsertLink={cellHandlers.handleInsertLink}
             onInsertComment={handleOpenCommentDialog}
             onDeleteComment={cellHandlers.handleDeleteComment}
             onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
-            onSelectSpecial={handleSelectSpecial}
+            onSelectSpecial={cellHandlers.handleSelectSpecial}
             onMergeStyles={() => dialogs.setShowMergeStyles(true)}
             onFormatAsTable={tableHandlers.handleFormatAsTable}
             activeTable={activeTable}
             onTableOptionChange={tableHandlers.handleTableOptionChange}
+            onConvertToRange={tableHandlers.handleConvertToRange}
             onSave={handleSave}
-            onToggleAutoSave={() => {}}
-            isAutoSave={false}
+            onToggleAutoSave={handleToggleAutoSave}
+            isAutoSave={isAutoSave}
             onUndo={handleUndo}
             onRedo={handleRedo}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            activeSheetName={activeSheet.name}
+            saveStatusText={saveStatusText}
+            showGridlines={showGridlines}
+            onToggleGridlines={() => setShowGridlines((prev) => !prev)}
+            showFormulas={showFormulas}
+            onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
+            freezeHeaderRow={freezeHeaderRow}
+            onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+            zoom={zoom}
+            onZoomChange={setZoom}
+            onNewWorkbook={handleNewWorkbook}
             onApplyBorder={styleHandlers.handleApplyBorder}
             onOpenShortcuts={() => setShowShortcuts(true)}
             onImportCSV={() => setShowImportCSV(true)}
-          />
-        </Suspense>
-      </div>
-      
-      <div className="flex-shrink-0 z-50">
-        <Suspense fallback={<FormulaBarSkeleton />}>
-          <FormulaBar 
-            value={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
-            onChange={handleFormulaChange}
-            onSubmit={noOp}
-            selectedCell={activeCell}
-            onNameBoxSubmit={handleGoTo}
+            onApplyCFRule={cellHandlers.handleApplyCFRule}
+            onClearRules={cellHandlers.handleClearRules}
+            onFillDirection={cellHandlers.handleDirectionalFill}
+            onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
+            onTextToColumns={cellHandlers.handleTextToColumns}
+            onInsertChart={cellHandlers.handleInsertChart}
+            onInsertSparkline={cellHandlers.handleInsertSparkline}
+            chartsCount={charts.length}
           />
         </Suspense>
       </div>
 
+      {/* Formula Bar */}
+      <div className="flex-shrink-0 z-50">
+        <Suspense fallback={<FormulaBarSkeleton />}>
+          <FormulaBar
+            value={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+            onChange={handleFormulaChange}
+            onSubmit={(finalVal) => {
+              if (finalVal !== undefined && activeCell && !previewRevisionId) {
+                updateCell(activeCell, finalVal);
+              }
+              navigationHandlers.handleNavigate('down', false);
+            }}
+            selectedCell={activeCell}
+            onNameBoxSubmit={handleGoTo}
+            onOpenMobileEditor={() => setShowMobileEditor(true)}
+            activeSheetName={activeSheet.name}
+            formulaSession={formulaSession}
+            onFormulaSessionChange={handleFormulaSessionChange}
+          />
+        </Suspense>
+      </div>
+
+      {/* Main Grid Surface */}
       <main className="flex-1 overflow-hidden relative z-0">
         <Suspense fallback={<GridSkeleton />}>
-            <Grid
-              size={gridSize}
-              cells={cells}
-              styles={styles}
-              merges={merges}
-              validations={validations}
-              activeCell={activeCell}
-              selectionRange={selectionRange}
-              columnWidths={columnWidths}
-              rowHeights={rowHeights}
-              scale={zoom}
-              centerActiveCell={forceCenter}
-              onCellClick={cellHandlers.handleCellClick}
-              onSelectAll={cellHandlers.handleSelectAll}
-              onSelectionDrag={cellHandlers.handleSelectionDrag}
-              onCellDoubleClick={cellHandlers.handleCellDoubleClick}
-              onCellChange={updateCell} // Use Store Update directly
-              onNavigate={navigationHandlers.handleNavigate}
-              onColumnResize={resizeHandlers.handleColumnResize}
-              onRowResize={resizeHandlers.handleRowResize}
-              onExpandGrid={handleExpandGrid}
-              onZoom={handleZoomWheel}
-              onFill={cellHandlers.handleFill}
-              onAutoFit={resizeHandlers.handleAutoFitColumn}
-              onAutoFitRow={resizeHandlers.handleAutoFitRow}
-              onScrollToActiveCell={() => setForceCenter(false)}
-              onMoveCells={cellHandlers.handleMoveCells}
-              onContextMenu={(e, cellId) => setGridContextMenu({ x: e.clientX, y: e.clientY, cellId })}
-            />
+          <Grid
+            size={gridSize}
+            cells={cells}
+            styles={styles}
+            merges={merges}
+            validations={validations}
+            activeCell={activeCell}
+            selectionRange={selectionRange}
+            columnWidths={columnWidths}
+            rowHeights={rowHeights}
+            hiddenRows={hiddenRows}
+            columnFilters={columnFilters}
+            sparklines={sparklines}
+            charts={charts}
+            scale={zoom}
+            centerActiveCell={forceCenter}
+            showGridlines={showGridlines}
+            showFormulas={showFormulas}
+            freezeHeaderRow={freezeHeaderRow}
+            onCellClick={handleGridCellClick}
+            onSelectAll={cellHandlers.handleSelectAll}
+            onSelectionDrag={cellHandlers.handleSelectionDrag}
+            onCellDoubleClick={handleGridCellDoubleClick}
+            onCellChange={handleGridCellChange}
+            onNavigate={navigationHandlers.handleNavigate}
+            onColumnResize={resizeHandlers.handleColumnResize}
+            onRowResize={resizeHandlers.handleRowResize}
+            onExpandGrid={handleExpandGrid}
+            onZoom={handleZoomWheel}
+            onFill={cellHandlers.handleFill}
+            onAutoFit={resizeHandlers.handleAutoFitColumn}
+            onAutoFitRow={resizeHandlers.handleAutoFitRow}
+            onScrollToActiveCell={() => setForceCenter(false)}
+            onMoveCells={cellHandlers.handleMoveCells}
+            onContextMenu={(e, cellId) => setGridContextMenu({ x: e.clientX, y: e.clientY, cellId })}
+            onApplyColumnFilter={cellHandlers.handleApplyColumnFilter}
+            onSortColumn={cellHandlers.handleSortColumn}
+            onUpdateChart={cellHandlers.handleUpdateChart}
+            onDeleteChart={cellHandlers.handleDeleteChart}
+            formulaSession={formulaSession}
+            onFormulaSessionChange={handleFormulaSessionChange}
+            onFormulaPointRange={handleFormulaPointRange}
+          />
         </Suspense>
       </main>
 
+      {/* Desktop/Tablet Sheet Tabs */}
       <div className="flex-shrink-0 z-40">
         <Suspense fallback={<SheetTabsSkeleton />}>
-          <SheetTabs 
-            sheets={sheets}
-            activeSheetId={activeSheetId}
+          <SheetTabs
+            sheets={displayedSheets}
+            activeSheetId={activeSheet.id}
             onSwitch={setActiveSheetId}
             onAdd={cellHandlers.handleAddSheet}
             onRename={cellHandlers.handleRenameSheet}
@@ -394,13 +1024,16 @@ export const AppRoot: React.FC = () => {
         </Suspense>
       </div>
 
+      {/* Desktop/Tablet Status Bar */}
       <div className="flex-shrink-0 z-40">
         <Suspense fallback={<StatusBarSkeleton />}>
-          <StatusBar 
+          <StatusBar
             selectionCount={selectionRange ? selectionRange.length : 0}
             stats={selectionStats}
             zoom={zoom}
             onZoomChange={setZoom}
+            showGridlines={showGridlines}
+            onToggleGridlines={() => setShowGridlines((prev) => !prev)}
             onToggleMobileResize={() => dialogs.setShowMobileResize(!dialogs.showMobileResize)}
             onUndo={handleUndo}
             onRedo={handleRedo}
@@ -411,98 +1044,217 @@ export const AppRoot: React.FC = () => {
         </Suspense>
       </div>
 
+      {/* Mobile Thumb-Zone Bottom Bar (< 768px) */}
+      <MobileBottomBar
+        activeSheetName={activeSheet.name}
+        activeCell={activeCell}
+        onOpenSheets={() => setMobileDrawerState({ open: true, tab: 'sheets' })}
+        onOpenEditor={() => setShowMobileEditor(true)}
+        onOpenTools={() => setMobileDrawerState({ open: true, tab: 'format' })}
+        onOpenFind={() => dialogs.setFindReplaceState({ open: true, mode: 'find' })}
+      />
+
+      {/* Mobile Touch Cell & Formula Editor Sheet */}
+      <MobileCellEditorSheet
+        isOpen={showMobileEditor}
+        onClose={() => setShowMobileEditor(false)}
+        cellId={activeCell}
+        rawValue={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+        calculatedValue={activeCell && cells[activeCell] ? cells[activeCell].value : undefined}
+        activeSheetName={activeSheet.name}
+        formulaSession={formulaSession}
+        onFormulaSessionChange={handleFormulaSessionChange}
+        onSave={(cellId, newValue) => {
+          if (previewRevisionId) {
+            notify('Exit preview mode to edit cells.', 'warning');
+            return;
+          }
+          updateCell(cellId, newValue);
+        }}
+        onNavigate={(dir) => navigationHandlers.handleNavigate(dir, false)}
+      />
+
+      {/* Mobile Touch Workspace Tools Drawer */}
+      <MobileToolsDrawer
+        isOpen={mobileDrawerState.open}
+        initialTab={mobileDrawerState.tab}
+        onClose={() => setMobileDrawerState((prev) => ({ ...prev, open: false }))}
+        activeCell={activeCell}
+        currentStyle={activeStyle}
+        sheets={displayedSheets}
+        activeSheetId={activeSheet.id}
+        zoom={zoom}
+        showGridlines={showGridlines}
+        onToggleStyle={styleHandlers.handleStyleChange}
+        onOpenFormatDialog={dialogs.handleOpenFormatDialog}
+        onClear={cellHandlers.handleClear}
+        onSort={cellHandlers.handleSort}
+        onToggleFilter={cellHandlers.handleToggleFilter}
+        onAutoSum={cellHandlers.handleAutoSum}
+        onDataValidation={handleDataValidation}
+        onInsertComment={handleOpenCommentDialog}
+        onInsertCheckbox={cellHandlers.handleInsertCheckbox}
+        onToggleAI={() => dialogs.setShowAI(true)}
+        onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
+        onInsertRow={cellHandlers.handleInsertRow}
+        onInsertColumn={cellHandlers.handleInsertColumn}
+        onDeleteRow={cellHandlers.handleDeleteRow}
+        onDeleteColumn={cellHandlers.handleDeleteColumn}
+        onAutoFitCol={resizeHandlers.autoFitSelectionCols}
+        onAutoFitRow={resizeHandlers.autoFitSelectionRows}
+        onResizeRow={resizeHandlers.resizeActiveRow}
+        onResizeCol={resizeHandlers.resizeActiveCol}
+        onResetSize={resizeHandlers.handleResetActiveResize}
+        onSwitchSheet={setActiveSheetId}
+        onAddSheet={cellHandlers.handleAddSheet}
+        onRenameSheet={handleRenameSheetPrompt}
+        onDuplicateSheet={() => cellHandlers.handleDuplicateSheet(activeSheet.id)}
+        onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheet.id)}
+        onImportCSV={() => setShowImportCSV(true)}
+        onExport={handleExport}
+        onExportCSV={handleExportCSV}
+        onSave={handleSave}
+        onToggleHistory={() => dialogs.setShowHistory(true)}
+        onOpenShortcuts={() => setShowShortcuts(true)}
+        onZoomChange={setZoom}
+        onToggleGridlines={() => setShowGridlines((prev) => !prev)}
+        onCopy={clipboardHandlers.handleCopy}
+        onCut={clipboardHandlers.handleCut}
+        onPaste={clipboardHandlers.handlePaste}
+        onApplyCFRule={cellHandlers.handleApplyCFRule}
+        onFillDirection={cellHandlers.handleDirectionalFill}
+        onInsertChart={cellHandlers.handleInsertChart}
+        onInsertSparkline={cellHandlers.handleInsertSparkline}
+        onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
+        showFormulas={showFormulas}
+        onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
+        freezeHeaderRow={freezeHeaderRow}
+        onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+      />
+
+      {/* History Sidebar */}
+      <HistorySidebar
+        isOpen={dialogs.showHistory}
+        onClose={() => dialogs.setShowHistory(false)}
+        revisions={revisions}
+        onCreateRevision={(name) => createRevision(name, 'Manual')}
+        onRestoreRevision={restoreRevision}
+        onDeleteRevision={deleteRevision}
+        onPreviewRevision={(id) => setPreviewRevisionId(id)}
+        activePreviewId={previewRevisionId}
+      />
+
       {/* Dialogs */}
       <Suspense fallback={null}>
-          <MobileResizeTool 
-            isOpen={dialogs.showMobileResize} 
-            onClose={() => dialogs.setShowMobileResize(false)} 
-            activeCell={activeCell} 
-            onResizeRow={resizeHandlers.resizeActiveRow} 
-            onResizeCol={resizeHandlers.resizeActiveCol} 
-            onReset={resizeHandlers.handleResetActiveResize} 
-            onEditComment={handleOpenCommentDialog} 
-          />
+        <MobileResizeTool
+          isOpen={dialogs.showMobileResize}
+          onClose={() => dialogs.setShowMobileResize(false)}
+          activeCell={activeCell}
+          onResizeRow={resizeHandlers.resizeActiveRow}
+          onResizeCol={resizeHandlers.resizeActiveCol}
+          onReset={resizeHandlers.handleResetActiveResize}
+          onEditComment={handleOpenCommentDialog}
+        />
       </Suspense>
       <Suspense fallback={null}>
-          <AIAssistant isOpen={dialogs.showAI} onClose={() => dialogs.setShowAI(false)} onApply={handleAIApply} apiKey={apiKey} />
+        <AIAssistant isOpen={dialogs.showAI} onClose={() => dialogs.setShowAI(false)} onApply={handleAIApply} />
       </Suspense>
       <Suspense fallback={null}>
-          <FormatCellsDialog isOpen={dialogs.showFormatCells} onClose={() => dialogs.setShowFormatCells(false)} initialStyle={activeStyle} onApply={styleHandlers.handleApplyFullStyle} initialTab={dialogs.formatDialogTab} />
+        <FormatCellsDialog
+          isOpen={dialogs.showFormatCells}
+          onClose={() => dialogs.setShowFormatCells(false)}
+          initialStyle={activeStyle}
+          onApply={styleHandlers.handleApplyFullStyle}
+          initialTab={dialogs.formatDialogTab}
+        />
       </Suspense>
       <Suspense fallback={null}>
-          <FindReplaceDialog 
-            isOpen={dialogs.findReplaceState.open} 
-            initialMode={dialogs.findReplaceState.mode} 
-            onClose={() => dialogs.setFindReplaceState(p => ({ ...p, open: false }))} 
-            onFind={handleFind} 
-            onReplace={() => {}} 
-            onGoTo={handleGoTo}
-            onSearchAll={handleSearchAll}
-            onGetCellData={(id) => cells[id] || null}
-            onHighlight={(id) => cellHandlers.handleCellClick(id, false)}
-          />
+        <FindReplaceDialog
+          isOpen={dialogs.findReplaceState.open}
+          initialMode={dialogs.findReplaceState.mode}
+          onClose={() => dialogs.setFindReplaceState((p) => ({ ...p, open: false }))}
+          onFind={handleFind}
+          onReplace={handleReplace}
+          onGoTo={handleGoTo}
+          onSearchAll={handleSearchAll}
+          onGetCellData={(id) => cells[id] || null}
+          onHighlight={(id) => {
+            setForceCenter(true);
+            cellHandlers.handleCellClick(id, false);
+          }}
+        />
       </Suspense>
       <Suspense fallback={null}>
-          <MergeStylesDialog isOpen={dialogs.showMergeStyles} onClose={() => dialogs.setShowMergeStyles(false)} />
+        <MergeStylesDialog isOpen={dialogs.showMergeStyles} onClose={() => dialogs.setShowMergeStyles(false)} />
       </Suspense>
       <Suspense fallback={null}>
-          <CreateTableDialog isOpen={dialogs.createTableState.isOpen} initialRange={dialogs.createTableState.range} onClose={() => dialogs.setCreateTableState(p => ({ ...p, isOpen: false }))} onConfirm={tableHandlers.handleCreateTableConfirm} />
+        <CreateTableDialog
+          isOpen={dialogs.createTableState.isOpen}
+          initialRange={dialogs.createTableState.range}
+          onClose={() => dialogs.setCreateTableState((p) => ({ ...p, isOpen: false }))}
+          onConfirm={tableHandlers.handleCreateTableConfirm}
+        />
       </Suspense>
       <Suspense fallback={null}>
-          <DataValidationDialog isOpen={dialogs.dataValidationState.isOpen} initialRule={dialogs.dataValidationState.rule} onClose={() => dialogs.setDataValidationState(p => ({ ...p, isOpen: false }))} onSave={cellHandlers.handleDataValidationSave} />
+        <DataValidationDialog
+          isOpen={dialogs.dataValidationState.isOpen}
+          initialRule={dialogs.dataValidationState.rule}
+          onClose={() => dialogs.setDataValidationState((p) => ({ ...p, isOpen: false }))}
+          onSave={cellHandlers.handleDataValidationSave}
+        />
       </Suspense>
       <Suspense fallback={null}>
-          <CommentDialog 
-              isOpen={dialogs.commentDialogState.isOpen} 
-              initialComment={dialogs.commentDialogState.initialText} 
-              cellId={dialogs.commentDialogState.cellId}
-              onClose={() => dialogs.setCommentDialogState(p => ({ ...p, isOpen: false }))} 
-              onSave={handleSaveComment}
-              onDelete={() => {
-                  cellHandlers.handleDeleteComment();
-                  dialogs.setCommentDialogState(p => ({ ...p, isOpen: false }));
-              }}
-          />
+        <CommentDialog
+          isOpen={dialogs.commentDialogState.isOpen}
+          initialComment={dialogs.commentDialogState.initialText}
+          cellId={dialogs.commentDialogState.cellId}
+          onClose={() => dialogs.setCommentDialogState((p) => ({ ...p, isOpen: false }))}
+          onSave={handleSaveComment}
+          onDelete={() => {
+            cellHandlers.handleDeleteComment();
+            dialogs.setCommentDialogState((p) => ({ ...p, isOpen: false }));
+          }}
+        />
       </Suspense>
 
       {/* Grid Context Menu */}
       {gridContextMenu && (
-          <Suspense fallback={null}>
-              <GridContextMenu 
-                  x={gridContextMenu.x}
-                  y={gridContextMenu.y}
-                  cellId={gridContextMenu.cellId}
-                  onClose={() => setGridContextMenu(null)}
-                  onFormatNumber={(format) => styleHandlers.handleStyleChange('format', format)}
-                  onFormatAlignment={(key, val) => styleHandlers.handleStyleChange(key, val)}
-                  onCut={clipboardHandlers.handleCut}
-                  onCopy={clipboardHandlers.handleCopy}
-                  onPaste={clipboardHandlers.handlePaste}
-                  onClear={cellHandlers.handleClear}
-                  onOpenFormatCells={dialogs.handleOpenFormatDialog}
-                  onInsertComment={handleOpenCommentDialog}
-              />
-          </Suspense>
+        <Suspense fallback={null}>
+          <GridContextMenu
+            x={gridContextMenu.x}
+            y={gridContextMenu.y}
+            cellId={gridContextMenu.cellId}
+            onClose={() => setGridContextMenu(null)}
+            onFormatNumber={(format) => styleHandlers.handleStyleChange('format', format)}
+            onFormatAlignment={(key, val) => styleHandlers.handleStyleChange(key, val)}
+            onCut={clipboardHandlers.handleCut}
+            onCopy={clipboardHandlers.handleCopy}
+            onPaste={clipboardHandlers.handlePaste}
+            onClear={cellHandlers.handleClear}
+            onOpenFormatCells={dialogs.handleOpenFormatDialog}
+            onInsertComment={handleOpenCommentDialog}
+          />
+        </Suspense>
       )}
 
       {/* Keyboard Shortcuts Dialog */}
       <Suspense fallback={null}>
-          <KeyboardShortcutsDialog 
-              isOpen={showShortcuts} 
-              onClose={() => setShowShortcuts(false)} 
-          />
+        <KeyboardShortcutsDialog isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       </Suspense>
 
-      {/* CSV Import Dialog */}
+      {/* CSV / XLSX Import Dialog */}
       <Suspense fallback={null}>
-          <CSVImportDialog 
-              isOpen={showImportCSV} 
-              onClose={() => setShowImportCSV(false)} 
-              activeCell={activeCell}
-              onImport={importCSV}
-              onImportWorkbook={importWorkbook}
-          />
+        <CSVImportDialog
+          isOpen={showImportCSV}
+          onClose={() => setShowImportCSV(false)}
+          activeCell={activeCell}
+          onImport={importCSV}
+          onImportWorkbook={importWorkbook}
+        />
       </Suspense>
     </div>
+    </MotionConfig>
   );
 };
+
+export default AppRoot;

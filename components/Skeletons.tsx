@@ -58,43 +58,53 @@ export const RibbonSkeleton = () => {
 };
 
 export const ToolbarSkeleton = () => (
-  <div className="flex flex-col w-full bg-[#f8fafc] border-b border-slate-200 shadow-sm z-40">
-    <div className="h-[37px] bg-[#0f172a] px-4 flex items-end gap-1 pt-1 overflow-hidden">
-        {[...Array(6)].map((_, i) => (
-            <div key={i} className={cn("w-16 h-8 rounded-t-md mb-1", i === 0 ? "bg-slate-100" : "bg-white/10")} />
-        ))}
+  <div className="flex flex-col w-full bg-white border-b border-slate-200 z-40">
+    <div className="h-11 md:h-12 bg-white px-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-blue-600/20" />
+            <Skel className="w-16 h-4" />
+        </div>
+        <div className="hidden md:flex items-center gap-3">
+            {[...Array(5)].map((_, i) => (
+                <Skel key={i} className="w-12 h-4" />
+            ))}
+        </div>
+        <div className="flex items-center gap-2">
+            <Skel className="w-20 h-7 rounded-lg" />
+            <Skel className="w-20 h-7 rounded-lg" />
+        </div>
     </div>
-    <div className="h-[100px] bg-[#f8fafc] border-b border-slate-200 flex items-center px-4 py-2 gap-2 overflow-hidden">
+    <div className="hidden md:flex h-12 bg-slate-50 border-t border-slate-200 items-center px-4 gap-3 overflow-hidden">
          <RibbonSkeleton />
     </div>
   </div>
 );
 
 export const FormulaBarSkeleton = () => (
-  <div className="flex items-center h-12 px-4 border-b border-slate-200 bg-white gap-3 shadow-sm z-30">
-    <Skel className="w-14 h-8 bg-slate-100 border border-slate-200" />
-    <div className="w-[1px] h-5 bg-slate-300 hidden md:block" />
-    <div className="flex-1 h-8 bg-slate-50 border border-transparent rounded-sm" />
+  <div className="flex items-center h-10 px-3 border-b border-slate-200 bg-white gap-3 z-30">
+    <Skel className="w-14 h-7 bg-slate-100 border border-slate-200" />
+    <div className="w-[1px] h-5 bg-slate-200" />
+    <div className="flex-1 h-7 bg-slate-50 rounded-sm" />
   </div>
 );
 
 export const SheetTabsSkeleton = () => (
-    <div className="flex items-center h-10 bg-slate-100 border-t border-slate-300 px-2 gap-1 z-40">
+    <div className="hidden md:flex items-center h-9 bg-slate-100 border-t border-slate-200 px-2 gap-1 z-40">
         <div className="flex gap-1 mr-2">
              <div className="w-5 h-5 bg-slate-200 rounded-sm" />
              <div className="w-5 h-5 bg-slate-200 rounded-sm" />
         </div>
         <div className="flex items-end gap-1 h-full pt-1">
-            <div className="w-24 h-full bg-white border-t-2 border-emerald-500 rounded-t-md" />
+            <div className="w-24 h-full bg-white border-t-2 border-blue-600 rounded-t-md" />
             <div className="w-24 h-full bg-slate-200/50 rounded-t-md" />
         </div>
     </div>
 );
 
 export const StatusBarSkeleton = () => (
-    <div className="h-9 bg-[#0f172a] border-t border-slate-700 flex items-center justify-between px-4 z-50">
-        <div className="w-24 h-3 bg-white/10 rounded-full" />
-        <div className="w-48 h-3 bg-white/10 rounded-full" />
+    <div className="hidden md:flex h-8 bg-white border-t border-slate-200 items-center justify-between px-4 z-50">
+        <div className="w-24 h-3 bg-slate-200 rounded" />
+        <div className="w-40 h-3 bg-slate-200 rounded" />
     </div>
 );
 

@@ -3,10 +3,10 @@ import { Sheet, CellData } from '../types';
 import { parseCellId, getCellId } from './helpers';
 
 /**
- * Exports the application sheets into a native multi-sheet Excel (.xlsx) file.
- * Automatically preserves plain-values and maps live formulas natively so they are editable in MS Excel/Google Sheets.
+ * Exports the application sheets into a native multi-sheet .xlsx workbook file.
+ * Preserves plain values and live formulas so they stay editable across spreadsheet apps.
  */
-export const exportToXlsx = (sheets: Sheet[], filename: string = 'workbook.xlsx') => {
+export const exportToXlsx = (sheets: Sheet[], filename: string = 'lattice-workbook.xlsx'): boolean => {
     try {
         const wb = XLSX.utils.book_new();
 
@@ -24,7 +24,6 @@ export const exportToXlsx = (sheets: Sheet[], filename: string = 'workbook.xlsx'
                 }
             });
 
-            // Initialize sheet 2D array matrix with empty values
             const matrix: any[][] = [];
             for (let r = 0; r <= maxRow; r++) {
                 matrix[r] = [];
@@ -35,11 +34,9 @@ export const exportToXlsx = (sheets: Sheet[], filename: string = 'workbook.xlsx'
                     if (cell) {
                         const rawStr = String(cell.raw || '');
                         if (rawStr.startsWith('=')) {
-                            // Extract formula without leading '=' for SheetJS native support
                             const formulaExpr = rawStr.substring(1).toUpperCase();
                             matrix[r][c] = { f: formulaExpr, v: cell.value };
                         } else {
-                            // Automatically convert to numbers to match natural Excel datatypes
                             const numValue = Number(rawStr);
                             if (rawStr !== '' && !isNaN(numValue)) {
                                 matrix[r][c] = numValue;
@@ -57,7 +54,6 @@ export const exportToXlsx = (sheets: Sheet[], filename: string = 'workbook.xlsx'
                 }
             }
 
-            // Fallback for completely empty sheets
             const ws = hasData && matrix.length > 0 
                 ? XLSX.utils.aoa_to_sheet(matrix)
                 : XLSX.utils.aoa_to_sheet([['']]);
@@ -66,15 +62,16 @@ export const exportToXlsx = (sheets: Sheet[], filename: string = 'workbook.xlsx'
         });
 
         XLSX.writeFile(wb, filename);
+        return true;
     } catch (err) {
         console.error("XLSX Export Error:", err);
-        alert("Failed to export workbook. Make sure SheetJS is loaded properly.");
+        return false;
     }
 };
 
 /**
- * Reads a native Excel workbook and converts all sheets into structured 2D matrices.
- * Native Excel formulas are accurately mapped with leading '=' so our local engine processes and evaluates them.
+ * Reads a native .xlsx workbook and converts all sheets into structured 2D matrices.
+ * Formulas are mapped with leading '=' so the local engine evaluates them.
  */
 export const importXlsx = (file: File): Promise<Record<string, string[][]>> => {
     return new Promise((resolve, reject) => {
@@ -98,7 +95,6 @@ export const importXlsx = (file: File): Promise<Record<string, string[][]>> => {
                             const cell = worksheet[cellAddress];
                             if (cell) {
                                 if (cell.f) {
-                                    // Append formula prefix so our parser handles recalculations
                                     row.push('=' + cell.f);
                                 } else if (cell.v !== undefined && cell.v !== null) {
                                     row.push(String(cell.v));

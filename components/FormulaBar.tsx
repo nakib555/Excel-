@@ -1,521 +1,847 @@
-
-import React, { useRef, memo, useState, useEffect, useMemo } from 'react';
-import { FunctionSquare, X, Check, ChevronDown, ChevronRight, Search, Calculator, Type, Calendar, Binary, Database, Clock } from 'lucide-react';
+import React, { useRef, memo, useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  X,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  FunctionSquare,
+  Crosshair,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
-import { useSmartPosition, cn } from '../utils';
+import {
+  useSmartPosition,
+  cn,
+  previewFormulaInHF,
+  getActiveFunctionContext,
+  isFormulaPointContext,
+  autoCloseFormulaParens,
+  extractFormulaReferences,
+  FormulaPointSession,
+} from '../utils';
 import { Tooltip } from './shared';
 import AutocompleteList from './AutocompleteList';
-import { FUNCTION_NAMES, FUNCTION_DEFINITIONS, FunctionDefinition } from '../app/constants/functionDefinitions';
+import FunctionBrowserPanel from './FunctionBrowserPanel';
+import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 
 interface FormulaBarProps {
   value: string;
   onChange: (val: string) => void;
-  onSubmit: () => void;
+  onSubmit: (finalValue?: string) => void;
   selectedCell: string | null;
   onNameBoxSubmit: (cellId: string) => void;
+  onOpenMobileEditor?: () => void;
+  activeSheetName?: string;
+  formulaSession?: FormulaPointSession | null;
+  onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
 }
 
-interface ActiveFunctionHelp {
-  name: string;
-  definition: FunctionDefinition;
-  activeParamIndex: number;
-}
-
-const getActiveFunctionHelp = (text: string, cursor: number): ActiveFunctionHelp | null => {
-  if (!text || !text.startsWith('=')) return null;
-  const upToCursor = text.slice(0, cursor);
-
-  let parenDepth = 0;
-  let commaCount = 0;
-  let openParenIdx = -1;
-
-  for (let i = upToCursor.length - 1; i >= 0; i--) {
-      const char = upToCursor[i];
-      if (char === ')') {
-          parenDepth++;
-      } else if (char === '(') {
-          if (parenDepth > 0) {
-              parenDepth--;
-          } else {
-              openParenIdx = i;
-              break;
-          }
-      } else if (char === ',' && parenDepth === 0) {
-          commaCount++;
-      }
-  }
-
-  if (openParenIdx === -1) return null;
-
-  let fnStart = openParenIdx - 1;
-  while (fnStart >= 0 && /[a-zA-Z0-9_]/.test(upToCursor[fnStart])) {
-      fnStart--;
-  }
-  const fnName = upToCursor.slice(fnStart + 1, openParenIdx).toUpperCase();
-  const definition = FUNCTION_DEFINITIONS[fnName];
-  if (!definition) return null;
-
-  return {
-      name: fnName,
-      definition,
-      activeParamIndex: commaCount
-  };
-};
-
-const FUNCTION_CATEGORIES = {
-  "Recent": { icon: Clock, fns: ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN', 'IF', 'VLOOKUP', 'CONCATENATE', 'TODAY', 'ROUND'] },
-  "Math": { icon: Calculator, fns: ['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT', 'ROUND', 'ABS', 'POWER', 'SQRT', 'SUMIF', 'RAND'] },
-  "Text": { icon: Type, fns: ['CONCATENATE', 'LEFT', 'RIGHT', 'MID', 'LEN', 'UPPER', 'LOWER', 'TRIM', 'TEXT', 'PROPER'] },
-  "Logical": { icon: Binary, fns: ['IF', 'IFS', 'AND', 'OR', 'NOT', 'TRUE', 'FALSE', 'IFERROR'] },
-  "Date": { icon: Calendar, fns: ['TODAY', 'NOW', 'DATE', 'YEAR', 'MONTH', 'DAY'] },
-  "Lookup": { icon: Database, fns: ['VLOOKUP', 'HLOOKUP', 'XLOOKUP', 'MATCH', 'INDEX', 'UNIQUE', 'SORT', 'FILTER'] }
-};
+const OPERATOR_KEYS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
 
 const TooltipBtn = ({ onClick, children, title, className, ...props }: any) => (
-    <Tooltip content={title} delayDuration={500}>
-        <button 
-            onClick={onClick}
-            className={className}
-            {...props}
-        >
-            {children}
-        </button>
-    </Tooltip>
+  <Tooltip content={title} delayDuration={500}>
+    <button onClick={onClick} className={className} {...props}>
+      {children}
+    </button>
+  </Tooltip>
 );
 
-const FormulaBar: React.FC<FormulaBarProps> = ({ value, onChange, onSubmit, selectedCell, onNameBoxSubmit }) => {
+const FormulaBar: React.FC<FormulaBarProps> = ({
+  value,
+  onChange,
+  onSubmit,
+  selectedCell,
+  onNameBoxSubmit,
+  onOpenMobileEditor,
+  activeSheetName = 'Budget 2024',
+  formulaSession,
+  onFormulaSessionChange,
+}) => {
   const inputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const nameBoxRef = useRef<HTMLInputElement>(null);
-  const [nameBoxValue, setNameBoxValue] = useState(selectedCell || '');
-  const [showFunctionMenu, setShowFunctionMenu] = useState(false);
   const functionButtonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const lastExternalCursorSyncRef = useRef<string>('');
+
+  const [nameBoxValue, setNameBoxValue] = useState(selectedCell || '');
+  const [initialCellValue, setInitialCellValue] = useState(value);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [showExpandedFunctions, setShowExpandedFunctions] = useState(true);
+  const [showFunctionMenu, setShowFunctionMenu] = useState(false);
 
   // Autocomplete State
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [triggerToken, setTriggerToken] = useState<{ start: number, end: number, text: string } | null>(null);
-  const [acPosition, setAcPosition] = useState<{ top: number, left: number } | null>(null);
-  const [activeFunctionHelp, setActiveFunctionHelp] = useState<ActiveFunctionHelp | null>(null);
+  const [triggerToken, setTriggerToken] = useState<{ start: number; end: number; text: string } | null>(null);
+  const [acPosition, setAcPosition] = useState<{ top: number; left: number } | null>(null);
+  const [cursorPos, setCursorPos] = useState<number>(value.length);
 
-  // Function Menu State
-  const [activeCategory, setActiveCategory] = useState<keyof typeof FUNCTION_CATEGORIES>('Recent');
-  const [searchTerm, setSearchTerm] = useState('');
+  // Use smart positioning for the collapsed fx function popover
+  const menuPosition = useSmartPosition(showFunctionMenu, functionButtonRef, dropdownRef, {
+    fixedWidth: 440,
+    maxHeightCap: 400,
+  });
 
-  // Use smart positioning for the function menu
-  const menuPosition = useSmartPosition(showFunctionMenu, functionButtonRef, dropdownRef, { fixedWidth: 384 });
+  // Display draft from active grid/formulabar formula session if active for the same cell, otherwise stored cell value
+  const displayedValue =
+    formulaSession &&
+    (formulaSession.source === 'grid' || formulaSession.source === 'formulabar') &&
+    formulaSession.cellId === selectedCell
+      ? formulaSession.draft
+      : value;
 
-  // Sync name box with selected cell when selection changes externally
+  const getActiveField = useCallback((): HTMLInputElement | HTMLTextAreaElement | null => {
+    return isExpanded ? textareaRef.current : inputRef.current;
+  }, [isExpanded]);
+
+  // Sync name box and initial cancel snapshot when selected cell changes
   useEffect(() => {
     if (selectedCell) {
-        setNameBoxValue(selectedCell);
+      setNameBoxValue(selectedCell);
+      setInitialCellValue(value);
+      setCursorPos(value.length);
     }
   }, [selectedCell]);
 
-  // Autocomplete & Parameter Assistant Logic
+  // Keep cursor & focus synchronized when FormulaPointSession updates externally (e.g. clicking/dragging cells on Grid)
   useEffect(() => {
-      const input = inputRef.current;
-      if (!input || !value) {
-          setSuggestions([]);
-          setActiveFunctionHelp(null);
-          return;
+    if (!formulaSession || formulaSession.source !== 'formulabar' || formulaSession.cellId !== selectedCell) {
+      return;
+    }
+    const syncKey = `${formulaSession.cellId}:${formulaSession.draft}:${formulaSession.cursor}`;
+    if (lastExternalCursorSyncRef.current === syncKey) return;
+    lastExternalCursorSyncRef.current = syncKey;
+
+    const field = getActiveField();
+    if (field && document.activeElement !== field) {
+      field.focus();
+    }
+    if (field) {
+      const targetPos = Math.max(0, Math.min(formulaSession.cursor, formulaSession.draft.length));
+      requestAnimationFrame(() => {
+        try {
+          field.setSelectionRange(targetPos, targetPos);
+          setCursorPos(targetPos);
+        } catch {
+          // ignore selection error on detached input
+        }
+      });
+    }
+  }, [formulaSession, selectedCell, getActiveField]);
+
+  const publishSession = useCallback(
+    (nextDraft: string, nextCursor: number) => {
+      if (!selectedCell || !onFormulaSessionChange) return;
+      if (nextDraft.startsWith('=')) {
+        const key = `${selectedCell}:${nextDraft}:${nextCursor}`;
+        lastExternalCursorSyncRef.current = key;
+        onFormulaSessionChange({
+          cellId: selectedCell,
+          draft: nextDraft,
+          cursor: nextCursor,
+          source: 'formulabar',
+        });
+      } else if (formulaSession?.source === 'formulabar') {
+        onFormulaSessionChange(null);
+      }
+    },
+    [selectedCell, onFormulaSessionChange, formulaSession?.source]
+  );
+
+  const activeFunctionHelp = useMemo(
+    () => getActiveFunctionContext(displayedValue, cursorPos),
+    [displayedValue, cursorPos]
+  );
+
+  const pointContext = useMemo(
+    () => isFormulaPointContext(displayedValue, cursorPos),
+    [displayedValue, cursorPos]
+  );
+
+  const formulaReferences = useMemo(
+    () => extractFormulaReferences(displayedValue),
+    [displayedValue]
+  );
+
+  const livePreview = useMemo(() => {
+    if (!displayedValue || !displayedValue.startsWith('=')) return null;
+    return previewFormulaInHF(displayedValue, activeSheetName);
+  }, [displayedValue, activeSheetName]);
+
+  // Autocomplete Detection
+  const refreshAutocomplete = useCallback(
+    (nextValue: string, caret: number) => {
+      const field = getActiveField();
+      if (!field || !nextValue || document.activeElement !== field || !nextValue.startsWith('=')) {
+        setSuggestions([]);
+        return;
       }
 
-      const cursor = input.selectionStart || 0;
-
-      // Check parameter help if inside function
-      const paramHelp = getActiveFunctionHelp(value, cursor);
-      setActiveFunctionHelp(paramHelp);
-
-      // Check active element to ensure we only show when focused
-      if (document.activeElement !== input || !value.startsWith('=')) {
-          setSuggestions([]);
-          return;
-      }
-
-      // Find token backwards from cursor
-      let start = cursor;
+      let start = caret;
       while (start > 0) {
-          const char = value[start - 1];
-          // Stop at separators: =, +, -, *, /, (, ,, whitespace
-          if (/[\s=+\-*/(),]/.test(char)) break;
-          start--;
+        const char = nextValue[start - 1];
+        if (/[\s=+\-*/(),]/.test(char)) break;
+        start--;
       }
 
-      const token = value.slice(start, cursor);
+      const token = nextValue.slice(start, caret);
       if (token.length < 1 || !/^[a-zA-Z]+$/.test(token)) {
-          setSuggestions([]);
-          setTriggerToken(null);
-          return;
+        setSuggestions([]);
+        setTriggerToken(null);
+        return;
       }
 
-      const matches = FUNCTION_NAMES.filter(fn => fn.startsWith(token.toUpperCase()));
+      const matches = FUNCTION_NAMES.filter((fn) => fn.startsWith(token.toUpperCase()));
       if (matches.length > 0) {
-          setSuggestions(matches);
-          setTriggerToken({ start, end: cursor, text: token });
-          setSelectedIndex(0);
-          
-          // Calculate position
-          const rect = input.getBoundingClientRect();
-          // Approximate char width 8.5px
-          const leftOffset = Math.min(rect.width - 40, Math.max(0, start * 8.5)); 
-          setAcPosition({ 
-              top: rect.bottom + 4, 
-              left: rect.left + leftOffset + 8
-          });
+        setSuggestions(matches);
+        setTriggerToken({ start, end: caret, text: token });
+        setSelectedIndex(0);
+
+        const rect = field.getBoundingClientRect();
+        const leftOffset = Math.min(rect.width - 40, Math.max(0, start * 8));
+        setAcPosition({
+          top: rect.bottom + 4,
+          left: rect.left + leftOffset + 8,
+        });
       } else {
-          setSuggestions([]);
+        setSuggestions([]);
       }
+    },
+    [getActiveField]
+  );
 
-  }, [value]);
-
-  const applySuggestion = (suggestion: string) => {
-      if (!triggerToken || !inputRef.current) return;
-      const inserted = `${suggestion}(`;
-      const before = value.slice(0, triggerToken.start);
-      const after = value.slice(triggerToken.end);
-      const newValue = before + inserted + after;
-      onChange(newValue);
-      setSuggestions([]);
-      
-      // Restore focus and cursor inside the parenthesis
-      setTimeout(() => {
-          if (inputRef.current) {
-              inputRef.current.focus();
-              const newCursorPos = triggerToken.start + inserted.length;
-              inputRef.current.setSelectionRange(newCursorPos, newCursorPos);
-              setActiveFunctionHelp(getActiveFunctionHelp(newValue, newCursorPos));
-          }
-      }, 0);
+  const handleFieldValueChange = (nextVal: string, targetEl: HTMLInputElement | HTMLTextAreaElement) => {
+    const caret = targetEl.selectionStart ?? nextVal.length;
+    setCursorPos(caret);
+    onChange(nextVal);
+    publishSession(nextVal, caret);
+    refreshAutocomplete(nextVal, caret);
   };
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-      const handleClickOutside = (e: MouseEvent) => {
-          if (functionButtonRef.current && !functionButtonRef.current.contains(e.target as Node) &&
-              dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-              setShowFunctionMenu(false);
-          }
-          // Also close autocomplete on click outside (handled implicitly by blur, but safer here)
-      };
-      if(showFunctionMenu) window.addEventListener('click', handleClickOutside);
-      return () => window.removeEventListener('click', handleClickOutside);
-  }, [showFunctionMenu]);
+  const handleCaretSync = (targetEl: HTMLInputElement | HTMLTextAreaElement) => {
+    const caret = targetEl.selectionStart ?? displayedValue.length;
+    setCursorPos(caret);
+    if (displayedValue.startsWith('=') && document.activeElement === targetEl) {
+      publishSession(displayedValue, caret);
+    }
+  };
 
-  // Reset menu state on open
-  useEffect(() => {
-      if (showFunctionMenu) {
-          setSearchTerm('');
-          setActiveCategory('Recent');
+  const applySuggestion = (suggestion: string) => {
+    if (!triggerToken) return;
+    const inserted = `${suggestion}(`;
+    const before = displayedValue.slice(0, triggerToken.start);
+    const after = displayedValue.slice(triggerToken.end);
+    const newValue = before + inserted + after;
+    const newCursorPos = triggerToken.start + inserted.length;
+
+    onChange(newValue);
+    setSuggestions([]);
+    setCursorPos(newCursorPos);
+    publishSession(newValue, newCursorPos);
+
+    setTimeout(() => {
+      const field = getActiveField();
+      if (field) {
+        field.focus();
+        field.setSelectionRange(newCursorPos, newCursorPos);
       }
+    }, 0);
+  };
+
+  // Close fx popover when clicking outside or pressing Escape
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (
+        functionButtonRef.current &&
+        !functionButtonRef.current.contains(e.target as Node) &&
+        dropdownRef.current &&
+        !dropdownRef.current.contains(e.target as Node)
+      ) {
+        setShowFunctionMenu(false);
+      }
+    };
+    const handleKeyDownMenu = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFunctionMenu(false);
+    };
+    if (showFunctionMenu) {
+      window.addEventListener('mousedown', handleClickOutside);
+      window.addEventListener('touchstart', handleClickOutside, { passive: true });
+      window.addEventListener('keydown', handleKeyDownMenu);
+    }
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDownMenu);
+    };
   }, [showFunctionMenu]);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const commitFormulaEdit = () => {
+    const normalized = displayedValue.startsWith('=')
+      ? autoCloseFormulaParens(displayedValue)
+      : displayedValue;
+    if (normalized !== displayedValue) {
+      onChange(normalized);
+    }
+    setSuggestions([]);
+    onFormulaSessionChange?.(null);
+    getActiveField()?.blur();
+    onSubmit(normalized);
+  };
+
+  const handleCancelEdit = () => {
+    onChange(initialCellValue);
+    setSuggestions([]);
+    onFormulaSessionChange?.(null);
+    getActiveField()?.blur();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (suggestions.length > 0) {
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setSelectedIndex(i => (i + 1) % suggestions.length);
-            return;
-        }
-        if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setSelectedIndex(i => (i - 1 + suggestions.length) % suggestions.length);
-            return;
-        }
-        if (e.key === 'Tab' || e.key === 'Enter') {
-            e.preventDefault();
-            applySuggestion(suggestions[selectedIndex]);
-            return;
-        }
-        if (e.key === 'Escape') {
-            e.preventDefault();
-            setSuggestions([]);
-            return;
-        }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((i) => (i + 1) % suggestions.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((i) => (i - 1 + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault();
+        applySuggestion(suggestions[selectedIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSuggestions([]);
+        return;
+      }
     }
 
-    if (e.key === 'Enter') {
-      inputRef.current?.blur(); 
-      onSubmit();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleCancelEdit();
+      return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      commitFormulaEdit();
     }
   };
 
   const handleNameBoxKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
-        e.preventDefault();
-        submitNameBox();
+      e.preventDefault();
+      submitNameBox();
     }
   };
 
   const submitNameBox = () => {
-      if (nameBoxValue.trim()) {
-          onNameBoxSubmit(nameBoxValue.toUpperCase());
-          nameBoxRef.current?.blur();
-      }
+    if (nameBoxValue.trim()) {
+      onNameBoxSubmit(nameBoxValue.toUpperCase());
+      nameBoxRef.current?.blur();
+    }
   };
 
-  const handleFunctionClick = (e: React.MouseEvent, fn: string) => {
-      e.stopPropagation();
-      let newValue = value;
-      const fnStr = `${fn}()`;
-      
-      if (!newValue || newValue === '=') {
-          newValue = `=${fnStr}`;
-      } else {
-          newValue = newValue + fnStr;
+  const insertFunctionTemplate = (fnName: string) => {
+    const field = getActiveField();
+    const current = displayedValue || '';
+    const fnCall = `${fnName}(`;
+
+    let nextValue: string;
+    let nextCaret: number;
+
+    if (!current || current.trim() === '') {
+      nextValue = `=${fnCall})`;
+      nextCaret = nextValue.length - 1;
+    } else if (!current.startsWith('=')) {
+      nextValue = `=${fnCall}${current})`;
+      nextCaret = `=${fnCall}`.length;
+    } else {
+      const start = field?.selectionStart ?? current.length;
+      const end = field?.selectionEnd ?? current.length;
+      const prefix = current.slice(0, start);
+      const suffix = current.slice(end);
+      const needsClosing = suffix.startsWith(')') ? '' : ')';
+      nextValue = `${prefix}${fnCall}${needsClosing}${suffix}`;
+      nextCaret = start + fnCall.length;
+    }
+
+    onChange(nextValue);
+    setCursorPos(nextCaret);
+    setShowFunctionMenu(false);
+    setSuggestions([]);
+    publishSession(nextValue, nextCaret);
+
+    setTimeout(() => {
+      const target = getActiveField();
+      if (target) {
+        target.focus();
+        target.setSelectionRange(nextCaret, nextCaret);
       }
-      
-      onChange(newValue);
-      setShowFunctionMenu(false);
-      
-      // Focus input
-      setTimeout(() => {
-          if (inputRef.current) {
-              inputRef.current.focus();
-              // Try to place cursor inside parentheses
-              const len = inputRef.current.value.length;
-              inputRef.current.setSelectionRange(len - 1, len - 1);
-          }
-      }, 0);
+    }, 0);
+  };
+
+  const insertOperatorToken = (token: string) => {
+    const field = getActiveField();
+    const current = displayedValue || '';
+    let nextValue: string;
+    let nextCaret: number;
+
+    if (token === '=' && !current.startsWith('=')) {
+      nextValue = `=${current}`;
+      nextCaret = 1;
+    } else {
+      const start = field?.selectionStart ?? current.length;
+      const end = field?.selectionEnd ?? current.length;
+      const base = current || (token === '=' ? '' : '=');
+      const safeStart = Math.min(start, base.length);
+      const safeEnd = Math.min(end, base.length);
+      nextValue = base.slice(0, safeStart) + token + base.slice(safeEnd);
+      nextCaret = safeStart + token.length;
+    }
+
+    onChange(nextValue);
+    setCursorPos(nextCaret);
+    publishSession(nextValue, nextCaret);
+
+    setTimeout(() => {
+      const target = getActiveField();
+      if (target) {
+        target.focus();
+        target.setSelectionRange(nextCaret, nextCaret);
+      }
+    }, 0);
   };
 
   const toggleMenu = (e: React.MouseEvent) => {
-      e.stopPropagation();
-      setShowFunctionMenu(!showFunctionMenu);
+    e.stopPropagation();
+    setShowFunctionMenu((prev) => !prev);
   };
 
-  const displayedFunctions = useMemo(() => {
-      if (searchTerm) {
-          // Search across all categories
-          const allFns = new Set<string>();
-          Object.values(FUNCTION_CATEGORIES).forEach(cat => cat.fns.forEach(fn => allFns.add(fn)));
-          return Array.from(allFns).filter(fn => fn.toLowerCase().includes(searchTerm.toLowerCase())).sort();
-      }
-      return FUNCTION_CATEGORIES[activeCategory].fns;
-  }, [searchTerm, activeCategory]);
+  const helpAnchorEl = getActiveField();
+  const helpRect = helpAnchorEl?.getBoundingClientRect();
+  const helpVw = typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1024;
+  const helpVh = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 768;
+  const helpTop = helpRect
+    ? helpRect.bottom + 44 > helpVh - 8
+      ? Math.max(8, helpRect.top - 40)
+      : helpRect.bottom + 4
+    : 48;
+  const helpLeft = helpRect
+    ? Math.max(8, Math.min(helpVw - Math.min(320, helpVw - 16) - 8, helpRect.left + 8))
+    : 8;
 
   return (
-    <div className="flex items-center h-12 px-2 md:px-4 border-b border-slate-200 bg-white gap-2 md:gap-3 shadow-sm z-30">
-      {/* Name Box (Interactive Cell Indicator) */}
-      <Tooltip content="Name Box: Enter cell (e.g. A500) and press Enter to jump">
-          <div className="relative group flex items-center">
-            <input 
-                ref={nameBoxRef}
-                type="text"
-                className="w-24 md:w-32 h-8 bg-white border border-slate-300 rounded-md text-base md:text-xs font-semibold text-slate-700 font-mono shadow-sm hover:border-slate-400 focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all pl-2 pr-7 text-center uppercase placeholder:text-slate-300"
-                value={nameBoxValue}
-                onChange={(e) => setNameBoxValue(e.target.value)}
-                onKeyDown={handleNameBoxKeyDown}
-                onFocus={(e) => e.target.select()}
-                placeholder={selectedCell || "A1"}
+    <div className="border-b border-slate-200 bg-white z-30 transition-all">
+      {/* Compact Primary Formula Bar Row */}
+      <div className="flex items-center px-2 md:px-4 h-10 gap-1.5 md:gap-3">
+        {/* Name Box */}
+        <Tooltip content="Cell Address — type any coordinate (e.g. D25) and press Enter">
+          <div className="relative group flex items-center flex-shrink-0">
+            <input
+              ref={nameBoxRef}
+              type="text"
+              aria-label="Cell reference"
+              className="w-[74px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-2 pr-6 text-center uppercase placeholder:text-slate-400"
+              value={nameBoxValue}
+              onChange={(e) => setNameBoxValue(e.target.value)}
+              onKeyDown={handleNameBoxKeyDown}
+              onFocus={(e) => e.target.select()}
+              placeholder={selectedCell || 'A1'}
             />
             <TooltipBtn
-                onClick={submitNameBox}
-                className="absolute right-1 top-1 bottom-1 w-6 flex items-center justify-center text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded transition-colors z-10"
-                title="Go to Cell"
+              onClick={submitNameBox}
+              aria-label="Jump to cell"
+              className="absolute right-0.5 top-0.5 bottom-0.5 w-5 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors z-10 cursor-pointer"
+              title="Jump to cell"
             >
-                <ChevronRight size={14} strokeWidth={2.5} />
+              <ChevronRight size={13} strokeWidth={2.5} />
             </TooltipBtn>
-            <div className="absolute top-1/2 -right-3 -translate-y-1/2 w-[1px] h-5 bg-slate-300 hidden md:block"></div>
           </div>
-      </Tooltip>
+        </Tooltip>
+        <div className="hidden md:block w-[1px] h-5 bg-slate-200 flex-shrink-0" />
 
-      {/* Function Icons & Controls */}
-      <div className="flex items-center gap-1 text-slate-400 pl-1 md:pl-2 flex-shrink-0">
-        <div className="hidden md:flex items-center gap-1">
-            <TooltipBtn className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500 transition-colors" title="Cancel">
-                <X size={14} />
-            </TooltipBtn>
-            <TooltipBtn 
-                className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-green-600 transition-colors" 
-                title="Enter"
-                onClick={onSubmit}
+        {/* Function & Edit Controls */}
+        <div className="flex items-center gap-0.5 text-slate-400 flex-shrink-0">
+          <div className="hidden md:flex items-center gap-0.5">
+            <TooltipBtn
+              onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              onClick={handleCancelEdit}
+              aria-label="Revert edit"
+              className="p-1.5 hover:bg-slate-100 rounded text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+              title="Revert edit (Esc)"
             >
-                <Check size={14} />
+              <X size={14} />
             </TooltipBtn>
-        </div>
-        
-        {/* Function Dropdown */}
-        <div className="relative">
-            <TooltipBtn 
-                ref={functionButtonRef}
-                onClick={toggleMenu}
-                className={cn(
-                    "p-1 hover:bg-slate-100 rounded transition-colors ml-1 flex items-center gap-0.5",
-                    showFunctionMenu ? 'bg-slate-100 text-slate-700' : 'text-slate-500'
-                )} 
-                title="Insert Function"
+            <TooltipBtn
+              onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              aria-label="Commit formula"
+              className="p-1.5 hover:bg-slate-100 rounded text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
+              title="Commit formula (Enter)"
+              onClick={commitFormulaEdit}
             >
-                <span className="font-serif italic font-bold text-sm px-0.5">fx</span>
-                <ChevronDown size={10} className="opacity-50 hidden md:block" />
+              <Check size={14} />
+            </TooltipBtn>
+          </div>
+
+          {/* Function Picker Popover Trigger */}
+          <div className="relative">
+            <TooltipBtn
+              ref={functionButtonRef}
+              onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              onClick={toggleMenu}
+              aria-label="Insert formula function"
+              className={cn(
+                'px-2 py-1 hover:bg-blue-50 hover:text-blue-700 rounded transition-colors flex items-center gap-0.5 min-h-[32px] md:min-h-[28px] cursor-pointer',
+                showFunctionMenu ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200' : 'text-slate-600'
+              )}
+              title="Insert Formula Function"
+            >
+              <span className="font-serif italic font-bold text-sm px-0.5">fx</span>
+              <ChevronDown size={10} className="opacity-60 hidden md:block" />
             </TooltipBtn>
 
-            {/* Portal for menu */}
-            {showFunctionMenu && menuPosition && createPortal(
+            {showFunctionMenu &&
+              menuPosition &&
+              createPortal(
                 <AnimatePresence>
-                    <motion.div 
-                        ref={dropdownRef}
-                        initial={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.95 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.95 }}
-                        transition={{ duration: 0.1 }}
-                        className="fixed bg-white border border-slate-200 shadow-xl rounded-lg z-[2000] flex flex-col overflow-hidden ring-1 ring-black/5"
-                        style={{
-                            top: menuPosition.top,
-                            bottom: menuPosition.bottom,
-                            left: menuPosition.left,
-                            maxHeight: 400,
-                            transformOrigin: menuPosition.transformOrigin,
-                            width: menuPosition.width 
-                        }}
-                    >
-                        {/* Search Bar */}
-                        <div className="p-2 border-b border-slate-100 bg-slate-50/50">
-                            <div className="relative">
-                                <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                                <input 
-                                    type="text" 
-                                    placeholder="Search functions..."
-                                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100 transition-all"
-                                    value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value)}
-                                    autoFocus
-                                    onClick={(e) => e.stopPropagation()}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="flex flex-1 min-h-0">
-                            {/* Categories Sidebar */}
-                            <div className="w-1/3 bg-slate-50 border-r border-slate-200 flex flex-col overflow-y-auto scrollbar-thin">
-                                {Object.keys(FUNCTION_CATEGORIES).map((cat) => {
-                                    const category = cat as keyof typeof FUNCTION_CATEGORIES;
-                                    const Icon = FUNCTION_CATEGORIES[category].icon;
-                                    const isActive = activeCategory === category;
-                                    return (
-                                        <button
-                                            key={cat}
-                                            onClick={(e) => { e.stopPropagation(); setActiveCategory(category); setSearchTerm(''); }}
-                                            className={cn(
-                                                "px-3 py-2 text-[11px] font-medium text-left flex items-center gap-2 transition-colors",
-                                                isActive ? "bg-white text-emerald-700 shadow-sm border-r-2 border-r-emerald-500" : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
-                                            )}
-                                        >
-                                            <Icon size={12} className={isActive ? "text-emerald-500" : "text-slate-400"} />
-                                            {/* Hide label on very small screens? Maybe just clip it. */}
-                                            <span className="truncate">{cat}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Functions List */}
-                            <div className="w-2/3 flex flex-col overflow-hidden bg-white">
-                                <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider bg-white border-b border-slate-50 flex-shrink-0">
-                                    {searchTerm ? 'Search Results' : activeCategory}
-                                </div>
-                                <div className="overflow-y-auto scrollbar-thin flex-1 p-1">
-                                    {displayedFunctions.length > 0 ? (
-                                        displayedFunctions.map(fn => (
-                                            <button
-                                                key={fn}
-                                                className="w-full text-left px-3 py-1.5 hover:bg-emerald-50 text-xs text-slate-700 hover:text-emerald-800 font-medium font-mono flex items-center gap-2 group transition-colors rounded-md"
-                                                onClick={(e) => handleFunctionClick(e, fn)}
-                                            >
-                                                <FunctionSquare size={12} className="opacity-30 group-hover:opacity-100 group-hover:text-emerald-500 transition-opacity" />
-                                                {fn}
-                                            </button>
-                                        ))
-                                    ) : (
-                                        <div className="p-4 text-center text-xs text-slate-400 italic">
-                                            No functions found.
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <div className="border-t border-slate-100 p-2 bg-slate-50/30 flex justify-end">
-                            <button 
-                                className="text-[10px] text-blue-600 hover:underline flex items-center gap-1"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                More functions <ChevronRight size={10} />
-                            </button>
-                        </div>
-                    </motion.div>
+                  <motion.div
+                    ref={dropdownRef}
+                    data-dropdown-portal="true"
+                    initial={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
+                    transition={{ duration: 0.12 }}
+                    className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2000] flex flex-col overflow-hidden ring-1 ring-black/5 max-w-[calc(100vw-16px)]"
+                    style={{
+                      top: menuPosition.top,
+                      bottom: menuPosition.bottom,
+                      left: menuPosition.left,
+                      maxHeight: Math.min(400, menuPosition.maxHeight),
+                      transformOrigin: menuPosition.transformOrigin,
+                      width: menuPosition.width,
+                      opacity: menuPosition.ready ? 1 : 0,
+                    }}
+                  >
+                    <FunctionBrowserPanel
+                      layout="split"
+                      maxHeightClass="h-[320px]"
+                      autoFocusSearch
+                      className="border-none rounded-none"
+                      onSelectFunction={insertFunctionTemplate}
+                    />
+                  </motion.div>
                 </AnimatePresence>,
                 document.body
-            )}
+              )}
+          </div>
         </div>
-      </div>
 
-      {/* Input Field */}
-      <div className="flex-1 relative group h-8">
+        {/* Single-line Input (shown when collapsed or on mobile) */}
+        <div className={cn('flex-1 relative group h-8', isExpanded && 'md:hidden')}>
           <input
             ref={inputRef}
             type="text"
-            className="w-full h-full px-2 md:px-3 text-base md:text-sm text-slate-800 bg-white border-none outline-none focus:ring-0 font-mono placeholder:text-slate-300"
-            style={{ fontSize: 'max(16px, 0.875rem)' }} /* Prevent iOS zoom */
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
+            aria-label="Formula or cell value"
+            className="w-full h-full px-2 md:px-2.5 text-base md:text-[13px] text-slate-800 bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400"
+            style={{ fontSize: 'max(16px, 0.8125rem)' }}
+            value={displayedValue}
+            onFocus={() => {
+              setInitialCellValue(displayedValue);
+              const caret = inputRef.current?.selectionStart ?? displayedValue.length;
+              setCursorPos(caret);
+              publishSession(displayedValue, caret);
+            }}
+            onClick={(e) => handleCaretSync(e.currentTarget)}
+            onKeyUp={(e) => handleCaretSync(e.currentTarget)}
+            onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
             onKeyDown={handleKeyDown}
             onBlur={() => {
-                // Short delay to allow click on suggestion to fire first
-                setTimeout(() => setSuggestions([]), 200);
+              setTimeout(() => setSuggestions([]), 180);
             }}
-            placeholder={selectedCell ? "Enter value or formula..." : ""}
+            placeholder={selectedCell ? 'Enter value or =formula (e.g. =SUM(B2:B4))...' : ''}
             disabled={!selectedCell}
             spellCheck={false}
             autoComplete="off"
           />
-          {/* Bottom active indicator */}
-          <div className="absolute bottom-0 left-0 right-0 h-[1px] bg-transparent group-focus-within:bg-primary-500 transition-colors" />
-          
-          <AutocompleteList 
-                suggestions={suggestions} 
-                selectedIndex={selectedIndex} 
-                onSelect={applySuggestion} 
-                position={acPosition}
-          />
+          <div className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-transparent group-focus-within:bg-blue-600 transition-colors" />
+        </div>
 
-          {/* Floating Parameter Signature Assistant */}
-          {activeFunctionHelp && suggestions.length === 0 && createPortal(
-              <div 
-                  className="fixed z-[9998] bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/70 shadow-2xl rounded-lg px-3 py-1.5 text-xs font-mono flex items-center gap-1.5 pointer-events-none animate-in fade-in zoom-in-95 duration-100"
-                  style={{
-                      top: (inputRef.current?.getBoundingClientRect().bottom ?? 0) + 4,
-                      left: Math.max(8, Math.min(window.innerWidth - 300, (inputRef.current?.getBoundingClientRect().left ?? 0) + 8))
-                  }}
-              >
-                  <span className="w-4 h-4 rounded bg-emerald-600/90 text-white font-serif italic text-[10px] flex items-center justify-center font-bold">fx</span>
-                  <span className="font-bold text-slate-100">{activeFunctionHelp.name}(</span>
-                  {activeFunctionHelp.definition.params.length > 0 ? (
-                      activeFunctionHelp.definition.params.map((param, idx) => {
-                          const isActive = idx === Math.min(activeFunctionHelp.activeParamIndex, activeFunctionHelp.definition.params.length - 1);
-                          return (
-                              <span key={idx} className={isActive ? "text-emerald-400 font-bold underline px-0.5" : "text-slate-400 font-normal px-0.5"}>
-                                  {param}{idx < activeFunctionHelp.definition.params.length - 1 ? ', ' : ''}
-                              </span>
-                          );
-                      })
-                  ) : (
-                      <span className="text-slate-400 font-normal">no arguments</span>
+        {/* Expanded Summary Status Strip in header row when expanded on md+ */}
+        {isExpanded && (
+          <div className="hidden md:flex flex-1 items-center justify-between gap-3 px-2 min-w-0">
+            <div className="flex items-center gap-2 text-xs text-slate-600 min-w-0">
+              <span className="font-semibold text-slate-900 font-mono">
+                {selectedCell || 'A1'}
+              </span>
+              <span className="text-slate-300">·</span>
+              {pointContext.canPoint ? (
+                <span className="inline-flex items-center gap-1 text-blue-700 font-medium truncate">
+                  <Crosshair size={13} className="text-blue-600 flex-shrink-0" />
+                  Click or drag cells on sheet to insert range
+                </span>
+              ) : (
+                <span className="text-slate-500 truncate">
+                  Expanded Formula Workbench
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 flex-shrink-0">
+              {livePreview && (
+                <span
+                  className={cn(
+                    'text-xs font-mono tabular-nums',
+                    livePreview.isError ? 'text-rose-600 font-semibold' : 'text-emerald-700 font-semibold'
                   )}
-                  <span className="font-bold text-slate-100">)</span>
-              </div>,
-              document.body
-          )}
-      </div>
-      
-      {/* Expand button */}
-      <Tooltip content="Expand Formula Bar">
-          <button className="p-1 hover:bg-slate-100 rounded text-slate-400 md:block hidden">
-              <div className="w-4 h-1 bg-slate-300 rounded-full mb-0.5"></div>
-              <div className="w-4 h-1 bg-slate-300 rounded-full"></div>
+                >
+                  Result: {livePreview.value || '0'}
+                </span>
+              )}
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowExpandedFunctions((prev) => !prev)}
+                className={cn(
+                  'h-7 px-2.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 border transition-colors cursor-pointer',
+                  showExpandedFunctions
+                    ? 'bg-blue-50 border-blue-200 text-blue-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                )}
+              >
+                {showExpandedFunctions ? <EyeOff size={13} /> : <Eye size={13} />}
+                <span>Functions</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Quick Open Full Expanded Editor */}
+        {onOpenMobileEditor && (
+          <button
+            type="button"
+            onClick={onOpenMobileEditor}
+            className="md:hidden px-2.5 h-7 rounded-md bg-blue-50 text-blue-700 font-semibold text-xs flex-shrink-0 active:bg-blue-100 cursor-pointer"
+          >
+            Expand
           </button>
-      </Tooltip>
+        )}
+
+        {/* Desktop & Tablet Expand Toggle */}
+        <Tooltip content={isExpanded ? 'Collapse Formula Bar' : 'Expand Formula & Function Editor'}>
+          <button
+            type="button"
+            aria-label={isExpanded ? 'Collapse formula bar' : 'Expand formula bar'}
+            aria-expanded={isExpanded}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const next = !isExpanded;
+              setIsExpanded(next);
+              if (next) {
+                const len = displayedValue.length;
+                publishSession(displayedValue, len);
+                setTimeout(() => {
+                  textareaRef.current?.focus();
+                  textareaRef.current?.setSelectionRange(len, len);
+                }, 20);
+              }
+            }}
+            className={cn(
+              'p-1.5 hover:bg-slate-100 rounded-md text-slate-500 hover:text-slate-800 md:inline-flex hidden items-center gap-1 transition-colors cursor-pointer flex-shrink-0',
+              isExpanded && 'bg-blue-50 text-blue-700'
+            )}
+          >
+            <ChevronDown size={14} className={cn('transition-transform', isExpanded && 'rotate-180')} />
+          </button>
+        </Tooltip>
+      </div>
+
+      {/* Expanded Desktop & Tablet Workbench (Multiline Editor + Integrated Function List) */}
+      {isExpanded && (
+        <div
+          data-expanded-formula-panel="true"
+          className="hidden md:flex flex-col lg:flex-row gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/70 max-h-[42vh] overflow-hidden"
+        >
+          {/* Left: Expanded Multiline Editing Box */}
+          <div className="flex-1 flex flex-col gap-2 min-w-0">
+            {/* Quick Operators & Reference Summary */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {OPERATOR_KEYS.map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertOperatorToken(op)}
+                    className={cn(
+                      'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold transition-colors cursor-pointer',
+                      op === '='
+                        ? 'bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    )}
+                    title={`Insert "${op}"`}
+                  >
+                    {op}
+                  </button>
+                ))}
+              </div>
+
+              {formulaReferences.length > 0 && (
+                <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 overflow-x-auto no-scrollbar">
+                  <span className="text-slate-400 font-sans">Refs:</span>
+                  {formulaReferences.slice(0, 4).map((span, idx) => (
+                    <span key={`${span.ref}-${idx}`} className="inline-flex items-center gap-1 font-semibold" style={{ color: span.color }}>
+                      {span.ref}
+                    </span>
+                  ))}
+                  {formulaReferences.length > 4 && (
+                    <span className="text-slate-400">+{formulaReferences.length - 4}</span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Multiline Editing Textarea */}
+            <div className="relative flex-1 min-h-[84px]">
+              <textarea
+                ref={textareaRef}
+                rows={3}
+                aria-label="Expanded formula editor"
+                value={displayedValue}
+                disabled={!selectedCell}
+                spellCheck={false}
+                autoComplete="off"
+                placeholder={selectedCell ? 'Type value, =SUM(B2:B4), or pick a function on the right...' : ''}
+                onFocus={() => {
+                  setInitialCellValue(displayedValue);
+                  const caret = textareaRef.current?.selectionStart ?? displayedValue.length;
+                  setCursorPos(caret);
+                  publishSession(displayedValue, caret);
+                }}
+                onClick={(e) => handleCaretSync(e.currentTarget)}
+                onKeyUp={(e) => handleCaretSync(e.currentTarget)}
+                onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
+                onKeyDown={handleKeyDown}
+                onBlur={() => {
+                  setTimeout(() => setSuggestions([]), 180);
+                }}
+                className="w-full h-full min-h-[84px] max-h-[150px] p-2.5 bg-white border border-slate-200 rounded-xl font-mono text-[13px] leading-relaxed text-slate-900 tabular-nums focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none shadow-2xs"
+              />
+            </div>
+
+            {/* Footer Actions + Active Parameter Syntax */}
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-[11px] text-slate-500 truncate flex items-center gap-2 min-w-0">
+                {activeFunctionHelp ? (
+                  <span className="font-mono text-slate-700 truncate">
+                    <strong className="text-blue-700">{activeFunctionHelp.name}(</strong>
+                    {activeFunctionHelp.definition.params.map((param, idx) => {
+                      const isActive =
+                        idx === Math.min(activeFunctionHelp.activeParamIndex, activeFunctionHelp.definition.params.length - 1);
+                      return (
+                        <span key={idx} className={isActive ? 'text-blue-700 font-bold underline' : 'text-slate-500'}>
+                          {param}
+                          {idx < activeFunctionHelp.definition.params.length - 1 ? ', ' : ''}
+                        </span>
+                      );
+                    })}
+                    <strong className="text-blue-700">)</strong>
+                    <span className="font-sans text-slate-500 ml-2">— {activeFunctionHelp.definition.description}</span>
+                  </span>
+                ) : (
+                  <span>Enter to apply · Shift+Enter for new line · Esc to revert</span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-shrink-0">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleCancelEdit}
+                  className="h-7 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-medium transition-colors cursor-pointer"
+                >
+                  Revert
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={commitFormulaEdit}
+                  className="h-7 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Check size={13} />
+                  Apply
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Integrated Function List Panel */}
+          {showExpandedFunctions && (
+            <div className="w-full lg:w-[430px] xl:w-[480px] flex-shrink-0 flex flex-col min-h-0">
+              <FunctionBrowserPanel
+                layout="split"
+                maxHeightClass="h-[195px]"
+                searchPlaceholder="Filter functions (SUM, IF, VLOOKUP...)"
+                onSelectFunction={insertFunctionTemplate}
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Autocomplete Dropdown (shared across single-line & expanded textarea) */}
+      <AutocompleteList
+        suggestions={suggestions}
+        selectedIndex={selectedIndex}
+        onSelect={applySuggestion}
+        position={acPosition}
+      />
+
+      {/* Inline Signature Tooltip when collapsed */}
+      {!isExpanded &&
+        activeFunctionHelp &&
+        suggestions.length === 0 &&
+        createPortal(
+          <div
+            className="fixed z-[9998] bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/70 shadow-2xl rounded-lg px-3 py-1.5 text-xs font-mono flex items-center flex-wrap gap-1 pointer-events-none animate-in fade-in zoom-in-95 duration-100 max-w-[calc(100vw-16px)]"
+            style={{
+              top: helpTop,
+              left: helpLeft,
+            }}
+          >
+            <span className="w-4 h-4 rounded bg-blue-600 text-white font-serif italic text-[10px] flex items-center justify-center font-bold">
+              fx
+            </span>
+            <span className="font-bold text-slate-100">{activeFunctionHelp.name}(</span>
+            {activeFunctionHelp.definition.params.length > 0 ? (
+              activeFunctionHelp.definition.params.map((param, idx) => {
+                const isActive =
+                  idx === Math.min(activeFunctionHelp.activeParamIndex, activeFunctionHelp.definition.params.length - 1);
+                return (
+                  <span
+                    key={idx}
+                    className={
+                      isActive ? 'text-blue-300 font-bold underline px-0.5' : 'text-slate-400 font-normal px-0.5'
+                    }
+                  >
+                    {param}
+                    {idx < activeFunctionHelp.definition.params.length - 1 ? ', ' : ''}
+                  </span>
+                );
+              })
+            ) : (
+              <span className="text-slate-400 font-normal">no arguments</span>
+            )}
+            <span className="font-bold text-slate-100">)</span>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

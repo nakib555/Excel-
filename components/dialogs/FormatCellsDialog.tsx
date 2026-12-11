@@ -27,7 +27,7 @@ const TABS = [
     { id: 'Number', label: 'Number', icon: Hash, color: 'text-cyan-600', bg: 'bg-cyan-50' },
     { id: 'Alignment', label: 'Alignment', icon: AlignLeft, color: 'text-orange-500', bg: 'bg-orange-50' },
     { id: 'Font', label: 'Font', icon: Type, color: 'text-rose-500', bg: 'bg-rose-50' },
-    { id: 'Border', label: 'Border', icon: Grid3X3, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+    { id: 'Border', label: 'Border', icon: Grid3X3, color: 'text-blue-600', bg: 'bg-blue-50' },
     { id: 'Fill', label: 'Fill', icon: PaintBucket, color: 'text-violet-500', bg: 'bg-violet-50' },
     { id: 'Protection', label: 'Protection', icon: Shield, color: 'text-amber-500', bg: 'bg-amber-50' },
 ];
@@ -50,13 +50,23 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
   useEffect(() => {
       if (isOpen) {
           setStyle(JSON.parse(JSON.stringify(initialStyle)));
-          // Validate initialTab exists, fallback if not
           const tabExists = TABS.find(t => t.id === initialTab);
           setActiveTab(tabExists ? initialTab : 'Number');
-          // Reset position when opening
           setPosition({ x: 0, y: 0 });
       }
   }, [isOpen, initialStyle, initialTab]);
+
+  useEffect(() => {
+      if (!isOpen) return;
+      const handleKeyDown = (e: KeyboardEvent) => {
+          if (e.key === 'Escape') {
+              e.stopPropagation();
+              onClose();
+          }
+      };
+      document.addEventListener('keydown', handleKeyDown);
+      return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
       const handleMouseMove = (e: MouseEvent) => {
@@ -86,8 +96,8 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
   if (!isOpen) return null;
 
   const floatingClass = isMobile 
-    ? "fixed bottom-4 left-4 right-4 z-[2001] bg-white flex flex-col overflow-hidden rounded-[32px] shadow-2xl border border-slate-200 max-h-[85vh]" 
-    : "relative w-[720px] h-[600px] rounded-[32px] shadow-2xl z-[2001] bg-white border border-slate-200 overflow-hidden flex flex-col";
+    ? "fixed bottom-3 left-3 right-3 z-[2001] bg-white flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200 max-h-[85vh]" 
+    : "relative w-[720px] max-w-[95vw] h-[600px] max-h-[90vh] rounded-2xl shadow-2xl z-[2001] bg-white border border-slate-200 overflow-hidden flex flex-col";
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
@@ -102,25 +112,25 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
                 >
                     <div 
                         ref={dragRef}
-                        className={cn("h-18 flex items-center justify-between px-8 pt-6 pb-2 select-none flex-shrink-0 relative z-50 bg-white", !isMobile && "cursor-move")}
+                        className={cn("min-h-[68px] flex items-center justify-between px-6 md:px-8 pt-5 pb-2 select-none flex-shrink-0 relative z-50 bg-white", !isMobile && "cursor-move")}
                         onMouseDown={(e) => {
                             if (!isMobile && (e.target === dragRef.current || (e.target as HTMLElement).tagName === 'SPAN')) {
                                 setIsDragging(true);
                             }
                         }}
                     >
-                        {isMobile && <div className="absolute top-3 left-1/2 -translate-x-1/2 w-12 h-1.5 bg-slate-200 rounded-full opacity-50" />}
+                        {isMobile && <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-12 h-1.5 bg-slate-200 rounded-full" />}
                         <div className="flex items-center gap-3">
-                             <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center text-white shadow-lg shadow-slate-900/20">
+                             <div className="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm">
                                 <MousePointer2 size={18} className="fill-white" />
                              </div>
                              <div className="flex flex-col">
-                                <span className="text-[16px] font-black text-slate-900 tracking-tight leading-tight">Format Cells</span>
-                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.15em]">Properties</span>
+                                <span className="text-[16px] font-bold text-slate-900 tracking-tight leading-tight">Format Cells</span>
+                                <span className="text-[10px] text-slate-400 font-bold uppercase tracking-[0.14em]">Properties</span>
                              </div>
                         </div>
                         <Tooltip content="Close">
-                            <button onClick={onClose} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
+                            <button type="button" onClick={onClose} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
                                 <X size={20} />
                             </button>
                         </Tooltip>
@@ -178,16 +188,18 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
                         </AnimatePresence>
                     </div>
 
-                    <div className="h-20 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end px-6 md:px-8 gap-3 flex-shrink-0 z-50">
+                    <div className="h-16 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end px-6 md:px-8 gap-3 flex-shrink-0 z-50">
                         <button 
+                            type="button"
                             onClick={onClose} 
-                            className="px-6 py-2.5 rounded-xl text-[13px] font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-200/50 transition-colors"
+                            className="px-5 py-2 rounded-xl text-[13px] font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors"
                         >
                             Cancel
                         </button>
                         <button 
+                            type="button"
                             onClick={handleApply} 
-                            className="px-8 py-2.5 bg-slate-900 rounded-xl text-[13px] font-bold text-white hover:bg-slate-800 shadow-lg shadow-slate-900/10 active:scale-95 transition-all"
+                            className="px-7 py-2 bg-blue-600 rounded-xl text-[13px] font-bold text-white hover:bg-blue-700 shadow-sm active:scale-95 transition-all"
                         >
                             OK
                         </button>

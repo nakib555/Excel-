@@ -34,6 +34,9 @@ const SHORTCUTS: ShortcutItem[] = [
     { keys: ['Ctrl', 'A'], description: 'Select the entire active worksheet', level: 'common', category: 'Essential' },
     { keys: ['Ctrl', 'F'], description: 'Open Find & Replace dialog', level: 'common', category: 'Essential' },
     { keys: ['Ctrl', 'H'], description: 'Open Replace dialog mode', level: 'common', category: 'Essential' },
+    { keys: ['Ctrl', 'G'], description: 'Go To cell reference', level: 'common', category: 'Essential' },
+    { keys: ['Ctrl', 'D'], description: 'Fill Down values or formulas', level: 'intermediate', category: 'Essential' },
+    { keys: ['Ctrl', 'R'], description: 'Fill Right values or formulas', level: 'intermediate', category: 'Essential' },
     { keys: ['Delete'], description: 'Clear contents of selected cells', level: 'common', category: 'Essential' },
 
     // Navigation & Selection
@@ -47,7 +50,7 @@ const SHORTCUTS: ShortcutItem[] = [
     { keys: ['Page Up', '/', 'Down'], description: 'Scroll up or down by one full screen page', level: 'intermediate', category: 'Navigation' },
 
     // Formulas & Functions
-    { keys: ['='], description: 'Start entering an Excel formula', level: 'common', category: 'Formulas' },
+    { keys: ['='], description: 'Start entering a spreadsheet formula', level: 'common', category: 'Formulas' },
     { keys: ['Tab'], description: 'Autocomplete selected formula suggestion with parenthesis', level: 'common', category: 'Formulas' },
     { keys: ['Alt', '='], description: 'Insert AutoSum formula for adjacent numbers', level: 'intermediate', category: 'Formulas' },
     { keys: ['F2'], description: 'Enter edit mode in active cell / formula bar', level: 'intermediate', category: 'Formulas' },
@@ -118,14 +121,14 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                 {/* Header */}
                 <div className="p-4 md:p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-xs">
+                        <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shadow-xs">
                             <Keyboard size={20} />
                         </div>
                         <div>
                             <h2 className="text-base md:text-lg font-bold text-slate-800 flex items-center gap-2">
                                 Keyboard Shortcuts
-                                <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                    Common to Pro Level
+                                <span className="text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
+                                    Essential to Pro
                                 </span>
                             </h2>
                             <p className="text-xs text-slate-500">
@@ -151,7 +154,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Search shortcuts by action or key (e.g. copy, formula, sum, range)..."
-                            className="w-full pl-10 pr-4 py-2 text-xs md:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/10 transition-all shadow-2xs"
+                            className="w-full pl-10 pr-4 py-2 text-xs md:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-500/10 transition-all shadow-2xs"
                             autoFocus
                         />
                     </div>
@@ -168,7 +171,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                                     className={cn(
                                         "px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer",
                                         isSelected 
-                                            ? "bg-emerald-600 text-white shadow-xs" 
+                                            ? "bg-blue-600 text-white shadow-xs" 
                                             : "bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-800"
                                     )}
                                 >
@@ -233,7 +236,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                     <span>Press <kbd className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[10px]">Esc</kbd> to close</span>
                     <button
                         onClick={onClose}
-                        className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium transition-colors cursor-pointer shadow-xs"
+                        className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors cursor-pointer shadow-xs"
                     >
                         Got it
                     </button>

@@ -27,7 +27,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     return (
         <TooltipPrimitive.Provider delayDuration={delayDuration}>
             <TooltipPrimitive.Root>
-                <TooltipPrimitive.Trigger asChild onClick={(e) => e.stopPropagation()}>
+                <TooltipPrimitive.Trigger asChild>
                     {children}
                 </TooltipPrimitive.Trigger>
                 <TooltipPrimitive.Portal>

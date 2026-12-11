@@ -1,311 +1,385 @@
-
-import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  ArrowDownAZ, ArrowUpAZ, ChevronRight, Search, FilterX, 
-  Check, ArrowDown, ArrowUp, Palette, PaintBucket, Calculator
+import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  ChevronRight,
+  ChevronDown,
+  Search,
+  FilterX,
+  Check,
+  Calculator
 } from 'lucide-react';
 import { cn, useSmartPosition } from '../../utils';
+import { ColumnFilterCriteria } from '../../types';
 import { DropdownListSkeleton } from '../Skeletons';
-import { Tooltip } from '../shared';
 
-// Lazy imports for submenus
-const ColorSortMenu = lazy(() => import('./FilterSubMenus').then(m => ({ default: m.ColorSortMenu })));
-const ColorFilterMenu = lazy(() => import('./FilterSubMenus').then(m => ({ default: m.ColorFilterMenu })));
-const NumberFilterMenu = lazy(() => import('./FilterSubMenus').then(m => ({ default: m.NumberFilterMenu })));
+const NumberFilterMenu = lazy(() =>
+  import('./FilterSubMenus').then((m) => ({ default: m.NumberFilterMenu }))
+);
 
 interface FilterMenuProps {
-    isOpen: boolean;
-    onClose: () => void;
-    triggerRef: React.RefObject<HTMLElement | null>;
+  isOpen: boolean;
+  onClose: () => void;
+  triggerRef: React.RefObject<HTMLElement | null>;
+  columnIndex?: number;
+  columnName?: string;
+  columnValues?: string[];
+  activeCriteria?: ColumnFilterCriteria;
+  onApplyFilter?: (colIdx: number, criteria: ColumnFilterCriteria | null) => void;
+  onSortColumn?: (colIdx: number, order: 'asc' | 'desc') => void;
 }
 
-interface SmartSubMenuContentProps {
-    children?: React.ReactNode;
-    parentRef: React.RefObject<HTMLElement | null>;
-}
-
-// Smart Submenu Component using the shared hook
-const SmartSubMenuContent = ({ children, parentRef }: SmartSubMenuContentProps) => {
-    const menuRef = useRef<HTMLDivElement>(null);
-    const position = useSmartPosition(true, parentRef, menuRef, { axis: 'horizontal', gap: -4 });
-
-    if (!position) return null;
-
-    return createPortal(
-        <div 
-            ref={menuRef}
-            data-submenu-portal="true"
-            className={cn(
-                "z-[2020] bg-white border border-slate-200 shadow-xl rounded-lg py-1.5 flex flex-col fixed scrollbar-thin ring-1 ring-black/5 overflow-y-auto",
-                "w-max", 
-                position.ready && "animate-in fade-in zoom-in-95 slide-in-from-left-1 duration-100"
-            )}
-            style={{
-                top: position.top ?? 0,
-                left: position.left ?? 0,
-                opacity: position.ready ? 1 : 0,
-                maxHeight: position.maxHeight,
-                transformOrigin: position.transformOrigin,
-                maxWidth: 'calc(100vw - 16px)',
-                width: position.width 
-            }}
-            onMouseDown={(e) => e.stopPropagation()} 
-        >
-            <Suspense fallback={<DropdownListSkeleton count={4} />}>
-                {children}
-            </Suspense>
-        </div>,
-        document.body
-    );
-};
-
-const SubMenuItem = ({ 
-    label, 
-    icon, 
-    hasSubMenu, 
-    onMouseEnter,
-    onClick,
-    children, 
-    isActive,
-    shortcut,
-    disabled
-}: { 
-    label: string; 
-    icon?: React.ReactNode; 
-    hasSubMenu?: boolean; 
-    onMouseEnter?: () => void;
-    onClick?: () => void;
-    children?: React.ReactNode; 
-    isActive?: boolean;
-    shortcut?: string;
-    disabled?: boolean;
+const SmartSubMenuContent = ({
+  children,
+  parentRef
+}: {
+  children?: React.ReactNode;
+  parentRef: React.RefObject<HTMLElement | null>;
 }) => {
-    const itemRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const position = useSmartPosition(true, parentRef, menuRef, { axis: 'horizontal', gap: -4 });
 
-    const handleInteraction = (e: React.MouseEvent) => {
-        if (disabled) return;
-        if (hasSubMenu && onClick) {
-            e.preventDefault();
-            e.stopPropagation();
-            onClick();
-        }
-    };
+  if (!position) return null;
 
-    return (
-        <div 
-            className="relative"
-            onMouseEnter={onMouseEnter}
-        >
-            <Tooltip content={label} side="right" delayDuration={500}>
-                <button 
-                    ref={itemRef}
-                    disabled={disabled}
-                    className={cn(
-                        "flex items-center w-full px-4 py-2 text-[13px] text-slate-700 text-left transition-all gap-3 group relative select-none whitespace-nowrap",
-                        isActive ? "bg-blue-50 text-slate-900 font-medium" : "hover:bg-slate-50 hover:text-slate-900",
-                        disabled && "opacity-50 cursor-not-allowed hover:bg-transparent hover:text-slate-700"
-                    )}
-                    onClick={handleInteraction}
-                >
-                    <div className={cn("w-4 flex justify-center items-center transition-colors flex-shrink-0", isActive ? "text-blue-600" : "text-slate-400 group-hover:text-slate-600")}>
-                        {icon}
-                    </div>
-                    <span className="flex-1 truncate leading-none pt-0.5">{label}</span>
-                    {shortcut && <span className="text-[10px] text-slate-400 ml-2">{shortcut}</span>}
-                    {hasSubMenu && <ChevronRight size={12} className={cn("transition-colors ml-2", isActive ? "text-blue-600" : "text-slate-400 group-hover:text-slate-600")} />}
-                </button>
-            </Tooltip>
-            
-            {isActive && children && (
-                <SmartSubMenuContent parentRef={itemRef}>
-                    {children}
-                </SmartSubMenuContent>
-            )}
-        </div>
-    );
+  return createPortal(
+    <div
+      ref={menuRef}
+      data-submenu-portal="true"
+      className={cn(
+        'z-[2020] bg-white border border-slate-200 shadow-xl rounded-lg py-1.5 flex flex-col fixed scrollbar-thin ring-1 ring-black/5 overflow-y-auto',
+        position.ready && 'animate-in fade-in zoom-in-95 duration-100'
+      )}
+      style={{
+        top: position.top ?? 0,
+        left: position.left ?? 0,
+        opacity: position.ready ? 1 : 0,
+        maxHeight: position.maxHeight,
+        transformOrigin: position.transformOrigin,
+        maxWidth: 'calc(100vw - 16px)',
+        width: position.width
+      }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <Suspense fallback={<DropdownListSkeleton count={4} />}>{children}</Suspense>
+    </div>,
+    document.body
+  );
 };
 
-const Separator = () => <div className="h-[1px] bg-slate-100 my-1 mx-4" />;
+const FilterMenu: React.FC<FilterMenuProps> = ({
+  isOpen,
+  onClose,
+  triggerRef,
+  columnIndex = 0,
+  columnName = 'Column',
+  columnValues = [],
+  activeCriteria,
+  onApplyFilter,
+  onSortColumn
+}) => {
+  const menuRef = useRef<HTMLDivElement>(null);
+  const conditionTriggerRef = useRef<HTMLButtonElement>(null);
+  const position = useSmartPosition(isOpen, triggerRef, menuRef, { fixedWidth: 300, gap: 4 });
 
-const FilterMenu: React.FC<FilterMenuProps> = ({ isOpen, onClose, triggerRef }) => {
-    const menuRef = useRef<HTMLDivElement>(null);
-    const position = useSmartPosition(isOpen, triggerRef, menuRef, { fixedWidth: 320, gap: 4 });
-    
-    const [activeSubMenu, setActiveSubMenu] = useState<string | null>(null);
-    const [searchText, setSearchText] = useState('');
+  const [isCompactViewport, setIsCompactViewport] = useState(false);
+  const [showConditionSub, setShowConditionSub] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [selectedSet, setSelectedSet] = useState<Set<string>>(() => new Set(columnValues));
+  const [condition, setCondition] = useState<ColumnFilterCriteria['condition'] | undefined>(
+    activeCriteria?.condition
+  );
 
-    const [filterItems, setFilterItems] = useState([
-        { id: 'all', label: '(Select All)', checked: true, bold: true },
-        { id: '2', label: '2', checked: true },
-        { id: '4', label: '4', checked: true },
-        { id: '5', label: '5', checked: true },
-        { id: 'total', label: 'Grand Total', checked: true },
-        { id: 'qty', label: 'Qty', checked: true },
-        { id: 'blanks', label: '(Blanks)', checked: true },
-    ]);
-
-    useEffect(() => {
-        const handleClickOutside = (e: MouseEvent | TouchEvent) => {
-            const target = e.target as HTMLElement;
-            // Ignore clicks inside the menu, the trigger, OR any open submenu portals
-            if (menuRef.current && !menuRef.current.contains(target) && 
-                triggerRef.current && !triggerRef.current.contains(target) &&
-                !target.closest('[data-submenu-portal="true"]')) {
-                onClose();
-            }
-        };
-        if (isOpen) {
-            document.addEventListener('mousedown', handleClickOutside);
-            document.addEventListener('touchstart', handleClickOutside);
-        }
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('touchstart', handleClickOutside);
-        };
-    }, [isOpen, onClose, triggerRef]);
-
-    if (!isOpen || !position) return null;
-
-    const openSubMenu = (id: string) => {
-        setActiveSubMenu(id);
+  useEffect(() => {
+    const updateViewport = () => {
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      setIsCompactViewport(window.innerWidth < 768 || coarse);
     };
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    return () => window.removeEventListener('resize', updateViewport);
+  }, []);
 
-    const toggleItem = (id: string) => {
-        setFilterItems(prev => {
-            if (id === 'all') {
-                const newState = !prev.find(i => i.id === 'all')?.checked;
-                return prev.map(i => ({ ...i, checked: newState }));
-            }
-            const next = prev.map(i => i.id === id ? { ...i, checked: !i.checked } : i);
-            
-            const allChecked = next.filter(i => i.id !== 'all').every(i => i.checked);
-            const someChecked = next.filter(i => i.id !== 'all').some(i => i.checked);
-            
-            return next.map(i => i.id === 'all' ? { ...i, checked: allChecked, indeterminate: !allChecked && someChecked } : i);
-        });
+  useEffect(() => {
+    if (!isOpen) return;
+    setSearchText('');
+    setShowConditionSub(false);
+    setCondition(activeCriteria?.condition);
+    if (activeCriteria?.selectedValues) {
+      setSelectedSet(new Set(activeCriteria.selectedValues));
+    } else {
+      setSelectedSet(new Set(columnValues));
+    }
+  }, [isOpen, columnValues, activeCriteria]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        menuRef.current &&
+        !menuRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        !target.closest('[data-submenu-portal="true"]')
+      ) {
+        onClose();
+      }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose, triggerRef]);
 
-    return createPortal(
-        <div 
-            ref={menuRef}
-            className={cn(
-                "fixed z-[2005] bg-white border border-slate-200 shadow-2xl rounded-xl w-[320px] flex flex-col font-sans text-slate-800 overflow-hidden ring-1 ring-slate-900/5",
-                position.ready && "animate-in fade-in zoom-in-95 duration-150 ease-out"
-            )}
-            style={{ 
-                top: position.top ?? 0,
-                left: position.left ?? 0,
-                opacity: position.ready ? 1 : 0,
-                maxHeight: position.maxHeight,
-                transformOrigin: position.transformOrigin
-            }}
+  const filteredValues = useMemo(() => {
+    if (!searchText.trim()) return columnValues;
+    const q = searchText.trim().toLowerCase();
+    return columnValues.filter((v) => v.toLowerCase().includes(q));
+  }, [columnValues, searchText]);
+
+  const allSelected =
+    columnValues.length > 0 && columnValues.every((v) => selectedSet.has(v));
+  const hasActiveFilter = Boolean(
+    activeCriteria && (activeCriteria.selectedValues !== null || activeCriteria.condition)
+  );
+
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelectedSet(new Set());
+    } else {
+      setSelectedSet(new Set(columnValues));
+    }
+  };
+
+  const toggleValue = (val: string) => {
+    setSelectedSet((prev) => {
+      const next = new Set(prev);
+      if (next.has(val)) next.delete(val);
+      else next.add(val);
+      return next;
+    });
+  };
+
+  const handleApply = () => {
+    const selectedArr = allSelected ? null : Array.from(selectedSet);
+    if (selectedArr === null && !condition) {
+      onApplyFilter?.(columnIndex, null);
+    } else {
+      onApplyFilter?.(columnIndex, { selectedValues: selectedArr, condition });
+    }
+    onClose();
+  };
+
+  if (!isOpen || !position) return null;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
+      className={cn(
+        'fixed z-[2005] bg-white border border-slate-200 shadow-2xl rounded-xl flex flex-col font-sans text-slate-800 overflow-hidden ring-1 ring-slate-900/5',
+        position.ready && 'animate-in fade-in zoom-in-95 duration-150 ease-out'
+      )}
+      style={{
+        top: position.top ?? 0,
+        left: position.left ?? 0,
+        width: position.width ?? 300,
+        maxWidth: 'calc(100vw - 16px)',
+        opacity: position.ready ? 1 : 0,
+        maxHeight: position.maxHeight,
+        transformOrigin: position.transformOrigin
+      }}
+    >
+      {/* Sort & Filter Actions */}
+      <div className="py-1.5 flex-shrink-0 border-b border-slate-100">
+        <button
+          type="button"
+          onClick={() => {
+            onSortColumn?.(columnIndex, 'asc');
+            onClose();
+          }}
+          className="flex items-center w-full px-3.5 py-2 text-[13px] text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors gap-2.5"
         >
-            <div className="py-2 flex-shrink-0">
-                <SubMenuItem 
-                    label="Sort Smallest to Largest" 
-                    icon={<ArrowDownAZ size={16} className="text-slate-600" />} 
-                    onMouseEnter={() => setActiveSubMenu(null)}
-                />
-                <SubMenuItem 
-                    label="Sort Largest to Smallest" 
-                    icon={<ArrowUpAZ size={16} className="text-slate-600" />} 
-                    onMouseEnter={() => setActiveSubMenu(null)}
-                />
-                <SubMenuItem 
-                    label="Sort by Color" 
-                    hasSubMenu 
-                    isActive={activeSubMenu === 'color_sort'}
-                    onMouseEnter={() => setActiveSubMenu('color_sort')}
-                    onClick={() => openSubMenu('color_sort')}
-                    icon={<Palette size={16} className="text-pink-500" />}
-                >
-                    <ColorSortMenu />
-                </SubMenuItem>
-                
-                <Separator />
-                
-                <SubMenuItem 
-                    label='Clear Filter From "Column"' 
-                    icon={<FilterX size={16} className="text-red-400" />} 
-                    onMouseEnter={() => setActiveSubMenu(null)}
-                    disabled
-                />
-                
-                <SubMenuItem 
-                    label="Filter by Color" 
-                    hasSubMenu 
-                    isActive={activeSubMenu === 'color_filter'}
-                    onMouseEnter={() => setActiveSubMenu('color_filter')}
-                    onClick={() => openSubMenu('color_filter')}
-                    icon={<PaintBucket size={16} className="text-orange-500" />}
-                >
-                     <ColorFilterMenu />
-                </SubMenuItem>
-                
-                <SubMenuItem 
-                    label="Number Filters" 
-                    hasSubMenu 
-                    isActive={activeSubMenu === 'number_filter'}
-                    onMouseEnter={() => setActiveSubMenu('number_filter')}
-                    onClick={() => openSubMenu('number_filter')}
-                    icon={<Calculator size={16} className="text-cyan-600" />}
-                >
-                    <NumberFilterMenu />
-                </SubMenuItem>
-            </div>
+          <ArrowDownAZ size={15} className="text-slate-500" />
+          <span>Sort A → Z / Smallest First</span>
+        </button>
 
-            {/* Middle Section: Search and List */}
-            <div className="px-4 pb-2 flex flex-col gap-3 flex-1 min-h-0 bg-slate-50/50 border-t border-slate-100 pt-3" onMouseEnter={() => setActiveSubMenu(null)}>
-                <div className="relative group">
-                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-blue-500 transition-colors" />
-                    <input 
-                        type="text" 
-                        placeholder="Search" 
-                        value={searchText}
-                        onChange={(e) => setSearchText(e.target.value)}
-                        className="w-full border border-slate-200 rounded-lg py-2 pl-9 pr-3 text-[13px] focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 focus:outline-none placeholder:text-slate-400 bg-white transition-all shadow-sm"
-                    />
-                </div>
+        <button
+          type="button"
+          onClick={() => {
+            onSortColumn?.(columnIndex, 'desc');
+            onClose();
+          }}
+          className="flex items-center w-full px-3.5 py-2 text-[13px] text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-colors gap-2.5"
+        >
+          <ArrowUpAZ size={15} className="text-slate-500" />
+          <span>Sort Z → A / Largest First</span>
+        </button>
 
-                <div className="flex-1 overflow-y-auto min-h-[180px] max-h-[250px] border border-slate-200 rounded-lg bg-white p-1 shadow-inner scrollbar-thin">
-                    {filterItems.map((item) => (
-                        <div 
-                            key={item.id} 
-                            onClick={() => toggleItem(item.id)}
-                            className="flex items-center gap-3 px-3 py-1.5 hover:bg-blue-50 cursor-pointer select-none rounded-md transition-colors group"
-                        >
-                            <div className={cn(
-                                "w-4 h-4 rounded border flex items-center justify-center transition-all shadow-sm",
-                                item.checked ? "bg-blue-600 border-blue-600" : "bg-white border-slate-300 group-hover:border-blue-400"
-                            )}>
-                                {item.checked && <Check size={10} className="text-white stroke-[4]" />}
-                            </div>
-                            <span className="text-[13px] text-slate-700 leading-none pt-0.5 font-medium">
-                                {item.label}
-                            </span>
-                        </div>
-                    ))}
-                </div>
-            </div>
+        <div className="h-[1px] bg-slate-100 my-1 mx-3" />
 
-            {/* Footer */}
-            <div className="flex items-center justify-end px-4 py-3 border-t border-slate-100 bg-slate-50 gap-3" onMouseEnter={() => setActiveSubMenu(null)}>
-                <button 
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-lg text-[13px] font-semibold text-slate-600 hover:bg-slate-200/50 hover:text-slate-800 transition-colors"
-                >
-                    Cancel
-                </button>
-                <button 
-                    onClick={onClose}
-                    className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[13px] font-bold shadow-lg shadow-slate-900/10 active:scale-95 transition-all"
-                >
-                    OK
-                </button>
+        <button
+          type="button"
+          disabled={!hasActiveFilter}
+          onClick={() => {
+            onApplyFilter?.(columnIndex, null);
+            onClose();
+          }}
+          className={cn(
+            'flex items-center w-full px-3.5 py-2 text-[13px] gap-2.5 transition-colors',
+            hasActiveFilter
+              ? 'text-slate-700 hover:bg-rose-50 hover:text-rose-700'
+              : 'text-slate-400 cursor-not-allowed opacity-60'
+          )}
+        >
+          <FilterX size={15} className={hasActiveFilter ? 'text-rose-500' : 'text-slate-400'} />
+          <span className="truncate">Clear Filter from "{columnName}"</span>
+        </button>
+
+        <div className="relative">
+          <button
+            ref={conditionTriggerRef}
+            type="button"
+            onClick={() => setShowConditionSub((prev) => !prev)}
+            onMouseEnter={() => {
+              if (!isCompactViewport) setShowConditionSub(true);
+            }}
+            className={cn(
+              'flex items-center justify-between w-full px-3.5 py-2 text-[13px] transition-colors gap-2.5',
+              showConditionSub || condition
+                ? 'bg-blue-50 text-blue-700 font-medium'
+                : 'text-slate-700 hover:bg-slate-50'
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              <Calculator size={15} className="text-blue-600" />
+              <span>Condition Filter{condition ? ' (Active)' : ''}</span>
+            </span>
+            {isCompactViewport ? (
+              <ChevronDown size={13} className={cn('transition-transform', showConditionSub && 'rotate-180')} />
+            ) : (
+              <ChevronRight size={13} />
+            )}
+          </button>
+
+          {showConditionSub && isCompactViewport && (
+            <div className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50/70">
+              <Suspense fallback={<DropdownListSkeleton count={4} />}>
+                <NumberFilterMenu
+                  activeCondition={condition}
+                  onApplyCondition={(nextCond) => {
+                    setCondition(nextCond);
+                    setShowConditionSub(false);
+                  }}
+                />
+              </Suspense>
             </div>
+          )}
+
+          {showConditionSub && !isCompactViewport && (
+            <SmartSubMenuContent parentRef={conditionTriggerRef}>
+              <NumberFilterMenu
+                activeCondition={condition}
+                onApplyCondition={(nextCond) => {
+                  setCondition(nextCond);
+                  setShowConditionSub(false);
+                }}
+              />
+            </SmartSubMenuContent>
+          )}
         </div>
-    , document.body);
+      </div>
+
+      {/* Value Search + Checkboxes */}
+      <div className="px-3.5 py-2.5 flex flex-col gap-2.5 flex-1 min-h-0 bg-slate-50/50">
+        <div className="relative">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            placeholder="Search values..."
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            className="w-full border border-slate-200 rounded-lg py-1.5 pl-8 pr-3 text-xs focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 focus:outline-none placeholder:text-slate-400 bg-white"
+          />
+        </div>
+
+        <div className="flex-1 overflow-y-auto min-h-[120px] max-h-[210px] border border-slate-200 rounded-lg bg-white p-1 scrollbar-thin">
+          <button
+            type="button"
+            onClick={toggleAll}
+            className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-blue-50 rounded-md transition-colors text-left"
+          >
+            <div
+              className={cn(
+                'w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors',
+                allSelected ? 'bg-blue-600 border-blue-600' : 'bg-white border-slate-300'
+              )}
+            >
+              {allSelected && <Check size={10} className="text-white stroke-[3.5]" />}
+            </div>
+            <span className="text-xs font-bold text-slate-800">(Select All)</span>
+          </button>
+
+          {filteredValues.length === 0 ? (
+            <div className="px-3 py-4 text-center text-xs text-slate-400">No matching values</div>
+          ) : (
+            filteredValues.map((val) => {
+              const checked = selectedSet.has(val);
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => toggleValue(val)}
+                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-blue-50 rounded-md transition-colors text-left"
+                >
+                  <div
+                    className={cn(
+                      'w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors',
+                      checked ? 'bg-blue-600 border-blue-600' : 'bg-white border-slate-300'
+                    )}
+                  >
+                    {checked && <Check size={10} className="text-white stroke-[3.5]" />}
+                  </div>
+                  <span className="text-xs text-slate-700 truncate">{val}</span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-end px-3.5 py-2.5 border-t border-slate-100 bg-white gap-2 flex-shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={handleApply}
+          className="px-5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
+        >
+          OK
+        </button>
+      </div>
+    </div>,
+    document.body
+  );
 };
 
 export default FilterMenu;

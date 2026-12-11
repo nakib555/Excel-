@@ -70,11 +70,20 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                 setSearchTerm('');
             }
         };
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                setIsOpen(false);
+                setSearchTerm('');
+            }
+        };
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside, { passive: true });
+        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
+            document.removeEventListener('keydown', handleKeyDown);
         };
     }, [isOpen, isMobile]);
 
@@ -103,11 +112,12 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
     return (
         <div className={cn("relative w-full", className)}>
             <button
+                type="button"
                 ref={triggerRef}
                 onClick={() => setIsOpen(!isOpen)}
                 className={cn(
                     "w-full min-h-[40px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-[13px] text-slate-800 flex items-center justify-between transition-all outline-none group cursor-pointer",
-                    isOpen ? "border-emerald-500 ring-4 ring-emerald-500/10" : "hover:border-slate-300 hover:shadow-xs"
+                    isOpen ? "border-blue-600 ring-4 ring-blue-600/10" : "hover:border-slate-300 hover:shadow-xs"
                 )}
             >
                 <span className={cn("truncate font-medium flex items-center gap-2 w-full text-left", !selectedOption && "text-slate-400")}>
@@ -117,7 +127,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                     size={16} 
                     className={cn(
                         "text-slate-400 transition-transform duration-200 flex-shrink-0 group-hover:text-slate-600", 
-                        isOpen && "rotate-180 text-emerald-600"
+                        isOpen && "rotate-180 text-blue-600"
                     )} 
                 />
             </button>
@@ -173,7 +183,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                 value={searchTerm}
                                                 onChange={(e) => setSearchTerm(e.target.value)}
                                                 placeholder="Search options..."
-                                                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 shadow-2xs"
+                                                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10 shadow-2xs"
                                             />
                                         </div>
                                     </div>
@@ -192,7 +202,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                     className={cn(
                                                         "px-4 py-3 text-sm cursor-pointer rounded-xl transition-all flex items-center justify-between min-h-[46px] select-none active:scale-[0.99]",
                                                         isSelected 
-                                                            ? "bg-emerald-50 text-emerald-900 font-semibold border border-emerald-200/60 shadow-xs" 
+                                                            ? "bg-blue-50 text-blue-900 font-semibold border border-blue-200/70 shadow-xs" 
                                                             : "text-slate-700 hover:bg-slate-50 active:bg-slate-100"
                                                     )}
                                                 >
@@ -200,7 +210,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                         {renderOption ? renderOption(option) : option.label}
                                                     </div>
                                                     {isSelected && (
-                                                        <Check size={18} className="text-emerald-600 flex-shrink-0 animate-in fade-in zoom-in duration-150" />
+                                                        <Check size={18} className="text-blue-600 flex-shrink-0 animate-in fade-in zoom-in duration-150" />
                                                     )}
                                                 </div>
                                             );
@@ -247,7 +257,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                             value={searchTerm}
                                             onChange={(e) => setSearchTerm(e.target.value)}
                                             placeholder="Search..."
-                                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
+                                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/10"
                                             autoFocus
                                             onClick={(e) => e.stopPropagation()}
                                         />
@@ -266,7 +276,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                 className={cn(
                                                     "px-3 py-2 text-[13px] cursor-pointer rounded-lg transition-colors flex items-center justify-between group",
                                                     isSelected 
-                                                        ? "bg-emerald-50 text-emerald-800 font-semibold" 
+                                                        ? "bg-blue-50 text-blue-800 font-semibold" 
                                                         : "text-slate-700 hover:bg-slate-50"
                                                 )}
                                             >
@@ -274,7 +284,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                     {renderOption ? renderOption(option) : option.label}
                                                 </div>
                                                 {isSelected && (
-                                                    <Check size={14} className="text-emerald-600 flex-shrink-0 animate-in fade-in zoom-in duration-200" />
+                                                    <Check size={14} className="text-blue-600 flex-shrink-0 animate-in fade-in zoom-in duration-200" />
                                                 )}
                                             </div>
                                         );

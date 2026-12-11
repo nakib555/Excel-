@@ -1,4 +1,3 @@
-
 import { useState, useLayoutEffect, RefObject } from 'react';
 
 export interface PositionState {
@@ -18,148 +17,237 @@ export interface SmartPositionOptions {
     fixedWidth?: number;
     gap?: number;
     axis?: 'vertical' | 'horizontal';
+    maxHeightCap?: number;
 }
 
+export interface RectLike {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    width: number;
+    height: number;
+}
+
+const VIEWPORT_PADDING = 8;
+
+const getViewportMetrics = () => {
+    if (typeof window === 'undefined') {
+        return { width: 1024, height: 768, offsetTop: 0, offsetLeft: 0 };
+    }
+    const vv = window.visualViewport;
+    return {
+        width: Math.round(vv?.width ?? window.innerWidth),
+        height: Math.round(vv?.height ?? window.innerHeight),
+        offsetTop: Math.round(vv?.offsetTop ?? 0),
+        offsetLeft: Math.round(vv?.offsetLeft ?? 0),
+    };
+};
+
 export const calculatePosition = (
-    triggerRect: DOMRect,
-    contentRect: DOMRect,
+    triggerRect: Pick<RectLike, 'top' | 'bottom' | 'left' | 'right' | 'width' | 'height'>,
+    contentRect: Pick<RectLike, 'width' | 'height'>,
     windowWidth: number,
     windowHeight: number,
     gap: number = 4,
-    axis: 'vertical' | 'horizontal' = 'vertical'
+    axis: 'vertical' | 'horizontal' = 'vertical',
+    options?: { fixedWidth?: number; maxHeightCap?: number; mobileBreakpoint?: number }
 ): Omit<PositionState, 'ready'> => {
-    // 1. Mobile Detection & Override
-    const isMobile = windowWidth < 640; 
-    const viewportPadding = 8; // Minimum space from screen edges
-    
+    const mobileBreakpoint = options?.mobileBreakpoint ?? 768;
+    const isMobile = windowWidth < mobileBreakpoint;
+    const viewportPadding = VIEWPORT_PADDING;
+    const maxHeightCap = options?.maxHeightCap ?? 600;
+
     let finalAxis = axis;
     let finalGap = gap;
 
     if (isMobile && axis === 'horizontal') {
         finalAxis = 'vertical';
-        // Ensure positive gap so it doesn't cover the button (requested behavior: "not on the button")
         finalGap = Math.abs(gap) < 4 ? 4 : Math.abs(gap);
     }
 
-    let finalWidth = contentRect.width; 
+    const maxAllowedWidth = Math.max(120, windowWidth - viewportPadding * 2);
+    const maxAllowedHeight = Math.max(80, windowHeight - viewportPadding * 2);
 
-    // 3. Initial Coordinate Calculation
-    let left: number;
-    let top: number;
+    const desiredWidth = options?.fixedWidth ?? (contentRect.width || 200);
+    let finalWidth = Math.min(desiredWidth, maxAllowedWidth);
+    const measuredHeight = Math.max(40, contentRect.height || 200);
+
+    let left = viewportPadding;
+    let top = viewportPadding;
     let transformOriginX = 'left';
     let transformOriginY = 'top';
     let placement: PositionState['placement'] = 'bottom';
-    let maxHeight = 600; // Default cap
+    let maxHeight = maxAllowedHeight;
 
     if (finalAxis === 'vertical') {
-        // --- Vertical Axis ---
-        
-        // Align Left/Right horizontally
         left = triggerRect.left;
-        
+
         // Check Right Boundary
         if (left + finalWidth > windowWidth - viewportPadding) {
-            // Try Align Right
             const rightAligned = triggerRect.right - finalWidth;
-            if (rightAligned > viewportPadding) {
+            if (rightAligned >= viewportPadding) {
                 left = rightAligned;
                 transformOriginX = 'right';
             } else {
-                // Force inside screen
-                left = windowWidth - finalWidth - viewportPadding;
-                if (left < viewportPadding) {
-                    left = viewportPadding;
-                    // On mobile, maximize width if tight, accounting for padding
-                    finalWidth = windowWidth - (viewportPadding * 2);
-                }
-            }
-        } else {
-            // Check Left Boundary (if we shifted left for some reason or initial position is off)
-             if (left < viewportPadding) {
-                left = viewportPadding;
-                if (left + finalWidth > windowWidth - viewportPadding) {
-                     finalWidth = windowWidth - (viewportPadding * 2);
-                }
+                left = Math.max(viewportPadding, windowWidth - finalWidth - viewportPadding);
             }
         }
 
-        // Top/Bottom Placement
-        const spaceBelow = windowHeight - triggerRect.bottom - viewportPadding; // Available space below
-        const spaceAbove = triggerRect.top - viewportPadding; // Available space above
+        // Check Left Boundary
+        if (left < viewportPadding) {
+            left = viewportPadding;
+        }
+        if (left + finalWidth > windowWidth - viewportPadding) {
+            finalWidth = maxAllowedWidth;
+            left = viewportPadding;
+        }
 
-        // Determine if we should flip to top
-        // Flip if:
-        // 1. Content is taller than space below AND
-        // 2. There is MORE space above than below
-        // OR
-        // 3. Space below is critically small (< 100px) and top is better
-        const preferTop = (contentRect.height > spaceBelow - finalGap && spaceAbove > spaceBelow) || (spaceBelow < 100 && spaceAbove > 100);
+        const spaceBelow = Math.max(0, windowHeight - triggerRect.bottom - viewportPadding);
+        const spaceAbove = Math.max(0, triggerRect.top - viewportPadding);
+
+        const fitsBelow = measuredHeight <= spaceBelow - finalGap;
+        const preferTop =
+            (!fitsBelow && spaceAbove > spaceBelow) ||
+            (spaceBelow < 110 && spaceAbove > spaceBelow);
 
         if (preferTop) {
             placement = 'top';
             transformOriginY = 'bottom';
-            const availableHeight = Math.max(100, spaceAbove - finalGap);
-            maxHeight = availableHeight;
-            
-            // For 'top' placement, we must calculate 'top' coordinate such that the bottom of the content
-            // sits at (triggerRect.top - gap).
-            // We use the effective height (clamped by maxHeight) for this calculation.
-            const effectiveHeight = Math.min(contentRect.height, availableHeight);
-            top = triggerRect.top - finalGap - effectiveHeight;
+            const availableAbove = Math.max(48, Math.min(maxHeightCap, spaceAbove - finalGap, maxAllowedHeight));
+            maxHeight = availableAbove;
+            const effectiveHeight = Math.min(measuredHeight, availableAbove);
+            top = Math.max(viewportPadding, triggerRect.top - finalGap - effectiveHeight);
+            // If trigger was near top and content still hits top boundary, shrink maxHeight to stay clear of trigger
+            if (top + availableAbove > triggerRect.top - finalGap) {
+                maxHeight = Math.max(48, triggerRect.top - finalGap - top);
+            }
         } else {
             placement = 'bottom';
             transformOriginY = 'top';
-            const availableHeight = Math.max(100, spaceBelow - finalGap);
-            maxHeight = availableHeight;
+            const availableBelow = Math.max(48, Math.min(maxHeightCap, spaceBelow - finalGap, maxAllowedHeight));
             top = triggerRect.bottom + finalGap;
-        }
 
+            // Clamp top inside viewport if trigger is outside/near bottom edge
+            const minVisibleHeight = Math.min(measuredHeight, availableBelow);
+            if (top + minVisibleHeight > windowHeight - viewportPadding) {
+                top = Math.max(viewportPadding, windowHeight - viewportPadding - minVisibleHeight);
+            }
+            maxHeight = Math.max(48, Math.min(maxHeightCap, windowHeight - top - viewportPadding));
+        }
     } else {
-        // --- Horizontal Axis ---
-        
-        // Prefer Right Side
-        left = triggerRect.right + finalGap;
-        top = triggerRect.top - 4; // Slight offset for submenus
+        // Horizontal Axis (side submenus on tablet/desktop)
+        const rightSpace = windowWidth - triggerRect.right - finalGap - viewportPadding;
+        const leftSpace = triggerRect.left - finalGap - viewportPadding;
 
-        // Check Right Boundary
-        if (left + finalWidth > windowWidth - viewportPadding) {
-            // Flip to Left
-            left = triggerRect.left - finalWidth - finalGap;
-            transformOriginX = 'right';
-            placement = 'left';
-        } else {
+        if (finalWidth <= rightSpace || rightSpace >= leftSpace) {
             placement = 'right';
-        }
-
-        // Clamp Horizontal
-        if (left < viewportPadding) {
-            left = viewportPadding;
+            transformOriginX = 'left';
+            left = triggerRect.right + finalGap;
             if (left + finalWidth > windowWidth - viewportPadding) {
-                finalWidth = windowWidth - (viewportPadding * 2);
+                left = Math.max(viewportPadding, windowWidth - finalWidth - viewportPadding);
+            }
+        } else {
+            placement = 'left';
+            transformOriginX = 'right';
+            left = triggerRect.left - finalWidth - finalGap;
+            if (left < viewportPadding) {
+                left = viewportPadding;
+                const availableSide = Math.max(140, triggerRect.left - viewportPadding * 2);
+                finalWidth = Math.min(finalWidth, availableSide, maxAllowedWidth);
             }
         }
 
-        // Check Bottom Boundary and shift vertically if needed
-        if (top + contentRect.height > windowHeight - viewportPadding) {
-            // Shift Up to fit
-            const shiftUp = (top + contentRect.height) - (windowHeight - viewportPadding);
-            top -= shiftUp;
+        if (left < viewportPadding) left = viewportPadding;
+        if (left + finalWidth > windowWidth - viewportPadding) {
+            finalWidth = maxAllowedWidth;
+            left = viewportPadding;
+        }
+
+        top = triggerRect.top - 4;
+        const clampedContentHeight = Math.min(measuredHeight, maxAllowedHeight, maxHeightCap);
+        if (top + clampedContentHeight > windowHeight - viewportPadding) {
+            top = windowHeight - viewportPadding - clampedContentHeight;
             transformOriginY = 'bottom';
         }
-        
         top = Math.max(viewportPadding, top);
-        // Cap height if it still doesn't fit
-        maxHeight = windowHeight - top - viewportPadding;
+        maxHeight = Math.max(48, Math.min(maxHeightCap, windowHeight - top - viewportPadding));
     }
 
     return {
-        top,
-        left,
-        maxHeight,
+        top: Math.round(top),
+        left: Math.round(left),
+        maxHeight: Math.round(maxHeight),
         transformOrigin: `${transformOriginY} ${transformOriginX}`,
-        width: finalWidth,
-        placement
+        width: Math.round(finalWidth),
+        placement,
     };
+};
+
+export const calculatePointPosition = (
+    point: { x: number; y: number },
+    contentRect: Pick<RectLike, 'width' | 'height'>,
+    windowWidth: number,
+    windowHeight: number,
+    padding: number = VIEWPORT_PADDING
+): Omit<PositionState, 'ready'> => {
+    const maxAllowedWidth = Math.max(140, windowWidth - padding * 2);
+    const maxAllowedHeight = Math.max(80, windowHeight - padding * 2);
+
+    const width = Math.min(contentRect.width || 220, maxAllowedWidth);
+    const height = Math.min(contentRect.height || 240, maxAllowedHeight);
+
+    let left = point.x;
+    let transformOriginX = 'left';
+    if (left + width > windowWidth - padding) {
+        const flippedLeft = point.x - width;
+        if (flippedLeft >= padding) {
+            left = flippedLeft;
+            transformOriginX = 'right';
+        } else {
+            left = Math.max(padding, windowWidth - width - padding);
+        }
+    }
+    left = Math.max(padding, left);
+
+    let top = point.y;
+    let transformOriginY = 'top';
+    let placement: PositionState['placement'] = 'bottom';
+    if (top + height > windowHeight - padding) {
+        const flippedTop = point.y - height;
+        if (flippedTop >= padding) {
+            top = flippedTop;
+            transformOriginY = 'bottom';
+            placement = 'top';
+        } else {
+            top = Math.max(padding, windowHeight - height - padding);
+        }
+    }
+    top = Math.max(padding, top);
+
+    const maxHeight = Math.max(48, windowHeight - top - padding);
+
+    return {
+        top: Math.round(top),
+        left: Math.round(left),
+        maxHeight: Math.round(maxHeight),
+        width: Math.round(width),
+        transformOrigin: `${transformOriginY} ${transformOriginX}`,
+        placement,
+    };
+};
+
+const isPositionNearlyEqual = (a: PositionState | null, b: PositionState): boolean => {
+    if (!a) return false;
+    return (
+        a.ready === b.ready &&
+        a.placement === b.placement &&
+        a.transformOrigin === b.transformOrigin &&
+        a.width === b.width &&
+        Math.abs((a.top ?? 0) - (b.top ?? 0)) <= 0.5 &&
+        Math.abs((a.left ?? 0) - (b.left ?? 0)) <= 0.5 &&
+        Math.abs(a.maxHeight - b.maxHeight) <= 0.5
+    );
 };
 
 export function useSmartPosition(
@@ -172,102 +260,168 @@ export function useSmartPosition(
 
     useLayoutEffect(() => {
         if (!isOpen || !triggerRef.current) {
-            if (position !== null) setPosition(null);
+            setPosition(null);
             return;
         }
 
-        let animationFrameId: number;
+        let animationFrameId = 0;
         let resizeObserver: ResizeObserver | null = null;
 
         const update = () => {
             if (!triggerRef.current) return;
-            
+
             const triggerRect = triggerRef.current.getBoundingClientRect();
-            
-            // Check if we have the real element to measure
             const hasContent = !!contentRef.current;
-            
-            const contentRect = hasContent
-                ? contentRef.current!.getBoundingClientRect() 
-                : { width: options?.fixedWidth || 200, height: 200 } as DOMRect;
+            const vwMetrics = getViewportMetrics();
+
+            const rawRect = hasContent
+                ? contentRef.current!.getBoundingClientRect()
+                : ({ width: options?.fixedWidth || 220, height: 220 } as DOMRect);
+
+            const contentRect = {
+                width: rawRect.width || options?.fixedWidth || 220,
+                height: rawRect.height || 220,
+            };
 
             const pos = calculatePosition(
                 triggerRect,
                 contentRect,
-                window.innerWidth,
-                window.innerHeight,
+                vwMetrics.width,
+                vwMetrics.height,
                 options?.gap ?? (options?.axis === 'horizontal' ? -1 : 4),
-                options?.axis
+                options?.axis,
+                {
+                    fixedWidth: options?.fixedWidth,
+                    maxHeightCap: options?.maxHeightCap,
+                }
             );
 
-            // If we are using fallback dimensions (content not mounted yet), keep it invisible
             const ready = hasContent;
 
             let finalWidth: string | number | undefined = undefined;
             if (options?.fixedWidth) {
-                finalWidth = options.fixedWidth;
-            } else if (options?.widthClass) {
-                // If the width was constrained by screen edges, use the numeric width
-                // Otherwise leave undefined to let CSS class handle it
-                if (pos.width !== undefined && typeof pos.width === 'number' && contentRect.width > 0 && pos.width < contentRect.width - 0.5) {
+                finalWidth = Math.min(options.fixedWidth, Math.max(120, vwMetrics.width - VIEWPORT_PADDING * 2));
+            } else if (pos.width !== undefined && typeof pos.width === 'number') {
+                if (pos.width < contentRect.width - 0.5 || pos.width >= vwMetrics.width - 20) {
                     finalWidth = pos.width;
-                } else {
-                    finalWidth = undefined;
-                }
-            } else {
-                // Natural width mode: if constrained, use specific width
-                if (pos.width !== undefined && typeof pos.width === 'number' && contentRect.width > 0 && pos.width < contentRect.width - 0.5) {
-                    finalWidth = pos.width;
-                } else {
-                    finalWidth = undefined;
                 }
             }
 
-            // Fallback for mobile: if calculated width is very close to screen width, just lock it
-            if (typeof pos.width === 'number' && pos.width > window.innerWidth - 20) {
-                finalWidth = pos.width;
-            }
-
-            setPosition({
+            const nextState: PositionState = {
                 ...pos,
                 width: finalWidth,
-                ready
-            });
+                ready,
+            };
+
+            setPosition((prev) => (isPositionNearlyEqual(prev, nextState) ? prev : nextState));
         };
 
-        // Initial update
         update();
 
-        const checkForContent = () => {
+        const scheduleUpdate = () => {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = requestAnimationFrame(update);
+        };
+
+        const attachObserver = () => {
             if (contentRef.current) {
-                // Content is mounted, update with real dimensions
                 update();
-                resizeObserver = new ResizeObserver(() => update());
+                resizeObserver = new ResizeObserver(scheduleUpdate);
                 resizeObserver.observe(contentRef.current);
             } else {
-                // Keep checking until portal mounts
-                animationFrameId = requestAnimationFrame(checkForContent);
+                animationFrameId = requestAnimationFrame(attachObserver);
             }
         };
-        
-        if (!contentRef.current) {
-            animationFrameId = requestAnimationFrame(checkForContent);
-        } else {
-            resizeObserver = new ResizeObserver(() => update());
-            resizeObserver.observe(contentRef.current);
-        }
 
-        // Capture phase scroll listener to detect scrolling of parent containers
-        window.addEventListener('scroll', update, true);
-        window.addEventListener('resize', update);
-        
+        attachObserver();
+
+        window.addEventListener('scroll', scheduleUpdate, true);
+        window.addEventListener('resize', scheduleUpdate);
+        window.visualViewport?.addEventListener('resize', scheduleUpdate);
+        window.visualViewport?.addEventListener('scroll', scheduleUpdate);
+
         return () => {
             cancelAnimationFrame(animationFrameId);
-            window.removeEventListener('scroll', update, true);
-            window.removeEventListener('resize', update);
-            if (resizeObserver) resizeObserver.disconnect();
+            window.removeEventListener('scroll', scheduleUpdate, true);
+            window.removeEventListener('resize', scheduleUpdate);
+            window.visualViewport?.removeEventListener('resize', scheduleUpdate);
+            window.visualViewport?.removeEventListener('scroll', scheduleUpdate);
+            resizeObserver?.disconnect();
         };
-    }, [isOpen, options?.widthClass, options?.fixedWidth, options?.gap, options?.axis, triggerRef, contentRef]);
+    }, [isOpen, options?.widthClass, options?.fixedWidth, options?.gap, options?.axis, options?.maxHeightCap, triggerRef, contentRef]);
+
+    return position;
+}
+
+export function usePointPosition(
+    isOpen: boolean,
+    point: { x: number; y: number } | null,
+    contentRef: RefObject<HTMLElement | null>,
+    fallbackSize: { width: number; height: number } = { width: 220, height: 280 }
+) {
+    const [position, setPosition] = useState<PositionState | null>(null);
+
+    useLayoutEffect(() => {
+        if (!isOpen || !point) {
+            setPosition(null);
+            return;
+        }
+
+        let animationFrameId = 0;
+        let resizeObserver: ResizeObserver | null = null;
+
+        const update = () => {
+            const vwMetrics = getViewportMetrics();
+            const hasContent = !!contentRef.current;
+            const rawRect = hasContent ? contentRef.current!.getBoundingClientRect() : fallbackSize;
+
+            const pos = calculatePointPosition(
+                point,
+                {
+                    width: rawRect.width || fallbackSize.width,
+                    height: rawRect.height || fallbackSize.height,
+                },
+                vwMetrics.width,
+                vwMetrics.height
+            );
+
+            const nextState: PositionState = {
+                ...pos,
+                ready: hasContent,
+            };
+
+            setPosition((prev) => (isPositionNearlyEqual(prev, nextState) ? prev : nextState));
+        };
+
+        update();
+
+        const scheduleUpdate = () => {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = requestAnimationFrame(update);
+        };
+
+        const attachObserver = () => {
+            if (contentRef.current) {
+                update();
+                resizeObserver = new ResizeObserver(scheduleUpdate);
+                resizeObserver.observe(contentRef.current);
+            } else {
+                animationFrameId = requestAnimationFrame(attachObserver);
+            }
+        };
+
+        attachObserver();
+
+        window.addEventListener('resize', scheduleUpdate);
+        window.visualViewport?.addEventListener('resize', scheduleUpdate);
+
+        return () => {
+            cancelAnimationFrame(animationFrameId);
+            window.removeEventListener('resize', scheduleUpdate);
+            window.visualViewport?.removeEventListener('resize', scheduleUpdate);
+            resizeObserver?.disconnect();
+        };
+    }, [isOpen, point?.x, point?.y, fallbackSize.width, fallbackSize.height, contentRef]);
 
     return position;
 }

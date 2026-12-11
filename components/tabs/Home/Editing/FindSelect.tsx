@@ -58,7 +58,7 @@ const FindSelect: React.FC<FindSelectProps> = ({ onFindReplace, onSelectSpecial 
                         onClick={() => handleSelect(() => onFindReplace?.('goto'))}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group"
                     >
-                        <ArrowRight size={14} className="text-green-500 group-hover:scale-110 transition-transform" />
+                        <ArrowRight size={14} className="text-blue-600 group-hover:scale-110 transition-transform" />
                         <span className="flex-1">Go To...</span>
                         <span className="text-[9px] text-slate-400 font-mono">Ctrl+G</span>
                     </button>
@@ -107,7 +107,7 @@ const FindSelect: React.FC<FindSelectProps> = ({ onFindReplace, onSelectSpecial 
                         onClick={() => handleSelect(() => onSelectSpecial?.('validation'))}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group"
                     >
-                        <CheckSquare size={14} className="text-emerald-500 group-hover:scale-110 transition-transform" />
+                        <CheckSquare size={14} className="text-blue-600 group-hover:scale-110 transition-transform" />
                         <span>Data Validation</span>
                     </button>
                 </Tooltip>

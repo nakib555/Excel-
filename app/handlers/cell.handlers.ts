@@ -1,9 +1,9 @@
 
 import React, { useCallback } from 'react';
-import { Sheet, CellData, CellStyle, ValidationRule, CellId } from '../../types';
+import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType } from '../../types';
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
-    updateCellInHF, getCellValueFromHF, extractDependencies
+    updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
 
@@ -17,10 +17,14 @@ interface UseCellHandlersProps {
     cells: Record<CellId, CellData>;
     setActiveSheetId: (id: string) => void;
     gridSize: { rows: number, cols: number };
+    onNotify?: (message: string, variant?: 'info' | 'success' | 'warning' | 'error') => void;
+    onConfirm?: (opts: { title: string; message: string; confirmLabel?: string; destructive?: boolean }) => Promise<boolean>;
+    onPrompt?: (opts: { title: string; label?: string; defaultValue?: string; placeholder?: string; confirmLabel?: string }) => Promise<string | null>;
 }
 
 export const useCellHandlers = ({ 
-    setSheets, activeSheetId, activeSheetName, validations, activeCell, selectionRange, cells, setActiveSheetId, gridSize
+    setSheets, activeSheetId, activeSheetName, validations, activeCell, selectionRange, cells, setActiveSheetId, gridSize,
+    onNotify, onConfirm, onPrompt
 }: UseCellHandlersProps) => {
 
     const handleCellChange = useCallback((id: CellId, rawValue: string) => {
@@ -30,7 +34,10 @@ export const useCellHandlers = ({
             const isValid = validateCellValue(rawValue, validationRule);
             if (!isValid) {
                 if (validationRule.showErrorMessage !== false) {
-                    alert(`${validationRule.errorTitle || 'Invalid Data'}\n${validationRule.errorMessage || 'The value you entered is not valid.'}`);
+                    onNotify?.(
+                        `${validationRule.errorTitle || 'Invalid Data'}: ${validationRule.errorMessage || 'The value you entered does not match the validation rule.'}`,
+                        'error'
+                    );
                 }
                 return;
             }
@@ -75,10 +82,8 @@ export const useCellHandlers = ({
         setSheets(prevSheets => prevSheets.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
             
-            // Excel Behavior:
-            // If NOT Shift-Clicking, the clicked cell becomes the new Anchor AND Active Cell.
-            // If Shift-Clicking, the Anchor remains the same, Active Cell remains the same (usually), but selection expands.
-            
+            // Standard spreadsheet behavior:
+            // Click sets anchor and active cell; Shift+Click keeps anchor and expands selection.
             let anchor = sheet.selectionAnchor;
             let active = sheet.activeCell;
 
@@ -87,14 +92,9 @@ export const useCellHandlers = ({
                 active = id;
             }
 
-            // Calculate new range from Anchor -> Clicked ID
             let newSelection = [id];
             if (isShift && anchor) {
                 newSelection = getRange(anchor, id);
-                // Active cell usually stays as the anchor/lead during shift-select in Excel, 
-                // but visually we often just keep the focus where it was or move it. 
-                // Standard Excel: Active cell doesn't change on Shift+Click, only selection grows.
-                // We keep active cell as is if shift is held.
                 active = sheet.activeCell || id; 
             }
             
@@ -110,10 +110,6 @@ export const useCellHandlers = ({
     const handleSelectionDrag = useCallback((startId: string, endId: string) => {
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
-            
-            // Dragging implies creating a range from an anchor (startId) to current target (endId)
-            // In Excel, dragging usually starts from the active cell/anchor.
-            // Here, startId is likely the anchor if we started dragging from active cell.
             return { 
                 ...s, 
                 activeCell: startId,
@@ -316,7 +312,7 @@ export const useCellHandlers = ({
         setSheets(prev => {
             const exists = prev.some(s => s.id !== sheetId && s.name.toLowerCase() === trimmed.toLowerCase());
             if (exists) {
-                alert(`A sheet named "${trimmed}" already exists.`);
+                onNotify?.(`A sheet named "${trimmed}" already exists.`, 'warning');
                 success = false;
                 return prev;
             }
@@ -326,30 +322,45 @@ export const useCellHandlers = ({
             });
         });
         return success;
-    }, [setSheets]);
+    }, [setSheets, onNotify]);
 
-    const handleDeleteSheet = useCallback((sheetId?: string) => {
+    const handleDeleteSheet = useCallback(async (sheetId?: string) => {
         const targetId = sheetId || activeSheetId;
+        let currentSheets: Sheet[] = [];
         setSheets(prev => {
-            if (prev.length <= 1) {
-                alert('A workbook must contain at least one visible worksheet.');
-                return prev;
-            }
-            const targetSheet = prev.find(s => s.id === targetId);
-            const targetName = targetSheet?.name || 'this sheet';
-            const confirmed = window.confirm ? window.confirm(`Are you sure you want to delete "${targetName}"? Data will be permanently deleted.`) : true;
-            if (!confirmed) return prev;
+            currentSheets = prev;
+            return prev;
+        });
 
+        if (currentSheets.length <= 1) {
+            onNotify?.('A workbook must keep at least one visible sheet.', 'warning');
+            return;
+        }
+
+        const targetSheet = currentSheets.find(s => s.id === targetId);
+        const targetName = targetSheet?.name || 'this sheet';
+        const confirmed = onConfirm
+            ? await onConfirm({
+                title: `Delete "${targetName}"?`,
+                message: 'All cells and formatting in this sheet will be permanently removed.',
+                confirmLabel: 'Delete Sheet',
+                destructive: true
+              })
+            : true;
+        if (!confirmed) return;
+
+        setSheets(prev => {
+            if (prev.length <= 1) return prev;
             const targetIdx = prev.findIndex(s => s.id === targetId);
             const remaining = prev.filter(s => s.id !== targetId);
             
-            if (targetId === activeSheetId) {
+            if (targetId === activeSheetId && remaining.length > 0) {
                 const newIdx = Math.min(targetIdx, remaining.length - 1);
                 setActiveSheetId(remaining[newIdx].id);
             }
             return remaining;
         });
-    }, [activeSheetId, setActiveSheetId, setSheets]);
+    }, [activeSheetId, setActiveSheetId, setSheets, onConfirm, onNotify]);
 
     const handleDuplicateSheet = useCallback((sheetId?: string) => {
         const targetId = sheetId || activeSheetId;
@@ -963,6 +974,396 @@ export const useCellHandlers = ({
         }));
     }, [activeCell, selectionRange, activeSheetId, setSheets]);
 
+    const handleInsertCheckbox = useCallback(() => {
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
+        if (!targets.length) return;
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells = { ...sheet.cells };
+            const first = nextCells[targets[0]];
+            const enable = !first?.isCheckbox;
+
+            targets.forEach(id => {
+                const existing = nextCells[id] || { id, raw: '', value: '' };
+                if (enable) {
+                    const checked = existing.raw?.toUpperCase() === 'TRUE';
+                    nextCells[id] = {
+                        ...existing,
+                        isCheckbox: true,
+                        raw: checked ? 'TRUE' : 'FALSE',
+                        value: checked ? 'TRUE' : 'FALSE'
+                    };
+                    updateCellInHF(id, checked ? 'TRUE' : 'FALSE', sheet.name);
+                } else {
+                    nextCells[id] = { ...existing, isCheckbox: undefined };
+                }
+            });
+            return { ...sheet, cells: nextCells };
+        }));
+    }, [activeCell, selectionRange, activeSheetId, setSheets]);
+
+    const handleInsertLink = useCallback(async () => {
+        if (!activeCell) return;
+        const currentLink = cells[activeCell]?.link || '';
+        const url = onPrompt
+            ? await onPrompt({
+                title: `Insert Link (${activeCell})`,
+                label: 'Web URL (https://...)',
+                defaultValue: currentLink,
+                placeholder: 'https://example.com',
+                confirmLabel: 'Save Link'
+              })
+            : null;
+        if (url === null) return;
+        const trimmed = url.trim();
+        const safeUrl = trimmed && !/^https?:\/\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells = { ...sheet.cells };
+            const existing = nextCells[activeCell] || { id: activeCell, raw: '', value: '' };
+            if (!safeUrl) {
+                const { link: _removed, ...rest } = existing;
+                nextCells[activeCell] = rest;
+            } else {
+                nextCells[activeCell] = {
+                    ...existing,
+                    raw: existing.raw || safeUrl,
+                    value: existing.value || safeUrl,
+                    link: safeUrl
+                };
+            }
+            return { ...sheet, cells: nextCells };
+        }));
+        onNotify?.(safeUrl ? `Link attached to ${activeCell}` : `Link removed from ${activeCell}`, 'success');
+    }, [activeCell, cells, activeSheetId, setSheets, onPrompt, onNotify]);
+
+    const handleSelectSpecial = useCallback((type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks') => {
+        const matchedIds: string[] = [];
+
+        if (type === 'validation') {
+            Object.keys(validations).forEach(id => matchedIds.push(id));
+        } else if (type === 'blanks') {
+            const targets = selectionRange && selectionRange.length > 1
+                ? selectionRange
+                : getRange('A1', getCellId(Math.min(15, gridSize.cols - 1), Math.min(30, gridSize.rows - 1)));
+            targets.forEach(id => {
+                const c = cells[id];
+                if (!c || (!c.raw && !c.value)) matchedIds.push(id);
+            });
+        } else {
+            Object.values(cells).forEach((cell: CellData) => {
+                if (type === 'formulas' && cell.raw?.startsWith('=')) matchedIds.push(cell.id);
+                else if (type === 'comments' && cell.comment) matchedIds.push(cell.id);
+                else if (type === 'constants' && cell.raw && !cell.raw.startsWith('=')) matchedIds.push(cell.id);
+                else if (type === 'conditional' && cell.styleId) matchedIds.push(cell.id);
+            });
+        }
+
+        if (matchedIds.length === 0) {
+            onNotify?.(`No matching ${type} cells found.`, 'info');
+            return;
+        }
+
+        handleBatchSelection(matchedIds);
+        onNotify?.(`Selected ${matchedIds.length} ${type} cell${matchedIds.length === 1 ? '' : 's'}.`, 'info');
+    }, [cells, validations, selectionRange, gridSize, handleBatchSelection, onNotify]);
+
+    const handleRemoveDuplicates = useCallback(() => {
+        const bounds = resolveChartRangeBounds(cells, selectionRange, activeCell);
+        const { minCol, maxCol, minRow, maxRow } = bounds;
+        if (maxRow <= minRow) {
+            onNotify?.('Select a multi-row range to deduplicate.', 'info');
+            return;
+        }
+
+        let removedCount = 0;
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells = { ...sheet.cells };
+            const seenKeys = new Set<string>();
+            const uniqueRows: Record<number, CellData>[] = [];
+
+            for (let r = minRow; r <= maxRow; r++) {
+                const rowCells: Record<number, CellData> = {};
+                const keyParts: string[] = [];
+                let isCompletelyEmpty = true;
+
+                for (let c = minCol; c <= maxCol; c++) {
+                    const cell = nextCells[getCellId(c, r)];
+                    const val = cell ? String(cell.value ?? cell.raw ?? '').trim() : '';
+                    if (val !== '') isCompletelyEmpty = false;
+                    keyParts.push(val);
+                    if (cell) rowCells[c] = cell;
+                }
+
+                if (isCompletelyEmpty) {
+                    uniqueRows.push(rowCells);
+                    continue;
+                }
+
+                const sig = keyParts.join('\u0001');
+                if (seenKeys.has(sig)) {
+                    removedCount++;
+                } else {
+                    seenKeys.add(sig);
+                    uniqueRows.push(rowCells);
+                }
+            }
+
+            if (removedCount === 0) return sheet;
+
+            for (let offset = 0; offset <= maxRow - minRow; offset++) {
+                const targetRow = minRow + offset;
+                const rowSource = uniqueRows[offset];
+                for (let c = minCol; c <= maxCol; c++) {
+                    const targetId = getCellId(c, targetRow);
+                    const srcCell = rowSource?.[c];
+                    if (srcCell) {
+                        nextCells[targetId] = { ...srcCell, id: targetId };
+                        updateCellInHF(targetId, srcCell.raw || '', sheet.name);
+                    } else {
+                        delete nextCells[targetId];
+                        updateCellInHF(targetId, '', sheet.name);
+                    }
+                }
+            }
+
+            return { ...sheet, cells: nextCells };
+        }));
+
+        onNotify?.(
+            removedCount > 0
+                ? `Removed ${removedCount} duplicate row${removedCount === 1 ? '' : 's'}.`
+                : 'No duplicate rows found in selection.',
+            removedCount > 0 ? 'success' : 'info'
+        );
+    }, [cells, selectionRange, activeCell, activeSheetId, setSheets, onNotify]);
+
+    const handleTextToColumns = useCallback(async () => {
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
+        if (!targets.length) {
+            onNotify?.('Select cells containing delimited text first.', 'info');
+            return;
+        }
+
+        const delimiterInput = onPrompt
+            ? await onPrompt({
+                title: 'Split Text to Columns',
+                label: 'Delimiter character (leave as comma, or enter tab / ; / | / space)',
+                defaultValue: ',',
+                placeholder: ',',
+                confirmLabel: 'Split Columns'
+              })
+            : ',';
+        if (delimiterInput === null) return;
+
+        const sep = delimiterInput === 'tab' ? '\t' : (delimiterInput === 'space' ? ' ' : (delimiterInput || ','));
+        let splitCount = 0;
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells = { ...sheet.cells };
+
+            targets.forEach(id => {
+                const pos = parseCellId(id);
+                const cell = nextCells[id];
+                if (!pos || !cell) return;
+                const rawText = String(cell.value ?? cell.raw ?? '');
+                if (!rawText.includes(sep)) return;
+
+                const parts = rawText.split(sep).map(p => p.trim());
+                if (parts.length <= 1) return;
+                splitCount++;
+
+                parts.forEach((part, idx) => {
+                    const targetCol = pos.col + idx;
+                    if (targetCol >= gridSize.cols) return;
+                    const tid = getCellId(targetCol, pos.row);
+                    nextCells[tid] = {
+                        ...(nextCells[tid] || { id: tid }),
+                        raw: part,
+                        value: part
+                    };
+                    updateCellInHF(tid, part, sheet.name);
+                });
+            });
+
+            return { ...sheet, cells: nextCells };
+        }));
+
+        onNotify?.(
+            splitCount > 0
+                ? `Split ${splitCount} cell${splitCount === 1 ? '' : 's'} into columns.`
+                : `No values contained delimiter "${sep}".`,
+            splitCount > 0 ? 'success' : 'info'
+        );
+    }, [selectionRange, activeCell, activeSheetId, gridSize.cols, setSheets, onPrompt, onNotify]);
+
+    const handleApplyColumnFilter = useCallback((colIdx: number, criteria: ColumnFilterCriteria | null) => {
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextFilters = { ...(sheet.columnFilters || {}) };
+            if (!criteria || (criteria.selectedValues === null && !criteria.condition)) {
+                delete nextFilters[colIdx];
+            } else {
+                nextFilters[colIdx] = criteria;
+            }
+            const nextHiddenRows = computeFilteredHiddenRows(sheet.cells, nextFilters, gridSize.rows);
+            return {
+                ...sheet,
+                columnFilters: nextFilters,
+                hiddenRows: nextHiddenRows
+            };
+        }));
+    }, [activeSheetId, gridSize.rows, setSheets]);
+
+    const handleSortColumn = useCallback((colIdx: number, order: 'asc' | 'desc', headerRowHint?: number) => {
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+
+            const bounds = resolveChartRangeBounds(sheet.cells, null, getCellId(colIdx, headerRowHint ?? 0));
+            const startRow = typeof headerRowHint === 'number' ? headerRowHint + 1 : bounds.minRow;
+            const endRow = bounds.maxRow;
+            const minCol = Math.min(bounds.minCol, colIdx);
+            const maxCol = Math.max(bounds.maxCol, colIdx);
+            if (endRow <= startRow) return sheet;
+
+            const rowData: { sortVal: string; cells: Record<number, CellData> }[] = [];
+            for (let r = startRow; r <= endRow; r++) {
+                const sortCell = sheet.cells[getCellId(colIdx, r)];
+                const sortVal = String(sortCell?.value ?? sortCell?.raw ?? '');
+                const cellsInRow: Record<number, CellData> = {};
+                for (let c = minCol; c <= maxCol; c++) {
+                    const cid = getCellId(c, r);
+                    if (sheet.cells[cid]) cellsInRow[c] = sheet.cells[cid];
+                }
+                rowData.push({ sortVal, cells: cellsInRow });
+            }
+
+            rowData.sort((a, b) => {
+                if (!a.sortVal && !b.sortVal) return 0;
+                if (!a.sortVal) return 1;
+                if (!b.sortVal) return -1;
+                const numA = parseFloat(a.sortVal.replace(/[^0-9.-]+/g, ''));
+                const numB = parseFloat(b.sortVal.replace(/[^0-9.-]+/g, ''));
+                const bothNumeric = !isNaN(numA) && !isNaN(numB) && a.sortVal.trim() !== '' && b.sortVal.trim() !== '';
+                const cmp = bothNumeric ? numA - numB : a.sortVal.localeCompare(b.sortVal);
+                return order === 'desc' ? -cmp : cmp;
+            });
+
+            const nextCells = { ...sheet.cells };
+            for (let i = 0; i < rowData.length; i++) {
+                const targetRow = startRow + i;
+                const source = rowData[i];
+                for (let c = minCol; c <= maxCol; c++) {
+                    const targetId = getCellId(c, targetRow);
+                    const sourceCell = source.cells[c];
+                    if (sourceCell) {
+                        nextCells[targetId] = { ...sourceCell, id: targetId };
+                        updateCellInHF(targetId, sourceCell.raw || '', sheet.name);
+                    } else {
+                        delete nextCells[targetId];
+                        updateCellInHF(targetId, '', sheet.name);
+                    }
+                }
+            }
+
+            const nextHiddenRows = computeFilteredHiddenRows(nextCells, sheet.columnFilters || {}, gridSize.rows);
+            return { ...sheet, cells: nextCells, hiddenRows: nextHiddenRows };
+        }));
+    }, [activeSheetId, gridSize.rows, setSheets]);
+
+    const handleInsertChart = useCallback((chartType: SheetChartType) => {
+        const dataset = extractChartDataset(cells, undefined, selectionRange, activeCell);
+        const typeTitleMap: Record<SheetChartType, string> = {
+            column: 'Column Chart',
+            bar: 'Bar Chart',
+            line: 'Line Chart',
+            area: 'Area Chart',
+            pie: 'Distribution Pie',
+            scatter: 'Scatter Plot'
+        };
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const existing = sheet.charts || [];
+            const offset = (existing.length % 5) * 28;
+            const newChart: SheetChart = {
+                id: `chart_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                type: chartType,
+                title: dataset.series[0]?.name && dataset.series.length === 1
+                    ? `${dataset.series[0].name} (${typeTitleMap[chartType]})`
+                    : `${typeTitleMap[chartType]} — ${dataset.resolvedRange}`,
+                range: dataset.resolvedRange,
+                x: 84 + offset,
+                y: 56 + offset,
+                width: 420,
+                height: 270
+            };
+            return { ...sheet, charts: [...existing, newChart] };
+        }));
+
+        onNotify?.(`Inserted ${typeTitleMap[chartType]} from ${dataset.resolvedRange}.`, 'success');
+    }, [cells, selectionRange, activeCell, activeSheetId, setSheets, onNotify]);
+
+    const handleUpdateChart = useCallback((chartId: string, patch: Partial<SheetChart>) => {
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            return {
+                ...sheet,
+                charts: (sheet.charts || []).map(ch => (ch.id === chartId ? { ...ch, ...patch } : ch))
+            };
+        }));
+    }, [activeSheetId, setSheets]);
+
+    const handleDeleteChart = useCallback((chartId: string) => {
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            return {
+                ...sheet,
+                charts: (sheet.charts || []).filter(ch => ch.id !== chartId)
+            };
+        }));
+        onNotify?.('Chart removed.', 'info');
+    }, [activeSheetId, setSheets, onNotify]);
+
+    const handleInsertSparkline = useCallback(async (sparkType: SparklineType) => {
+        const targetId = activeCell || 'A1';
+        const pos = parseCellId(targetId) || { col: 0, row: 0 };
+        const defaultSource = pos.col > 0
+            ? `${getCellId(Math.max(0, pos.col - 3), pos.row)}:${getCellId(pos.col - 1, pos.row)}`
+            : 'A1:D1';
+
+        const sourceRange = onPrompt
+            ? await onPrompt({
+                title: `Insert ${sparkType === 'winloss' ? 'Win/Loss' : sparkType.charAt(0).toUpperCase() + sparkType.slice(1)} Sparkline (${targetId})`,
+                label: 'Source numeric range (e.g. B2:D2)',
+                defaultValue: defaultSource,
+                placeholder: defaultSource,
+                confirmLabel: 'Insert Sparkline'
+              })
+            : defaultSource;
+        if (!sourceRange || !sourceRange.trim()) return;
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            return {
+                ...sheet,
+                sparklines: {
+                    ...(sheet.sparklines || {}),
+                    [targetId]: { type: sparkType, sourceRange: sourceRange.trim().toUpperCase() }
+                }
+            };
+        }));
+        onNotify?.(`Added ${sparkType} sparkline to ${targetId}.`, 'success');
+    }, [activeCell, activeSheetId, setSheets, onPrompt, onNotify]);
+
     return {
         handleCellChange,
         handleCellClick,
@@ -981,7 +1382,9 @@ export const useCellHandlers = ({
         handleDeleteColumn,
         handleDeleteCells,
         handleSort,
+        handleSortColumn,
         handleToggleFilter,
+        handleApplyColumnFilter,
         handleClearRules,
         handleApplyCFRule,
         handleClear,
@@ -992,6 +1395,15 @@ export const useCellHandlers = ({
         handleDataValidationSave,
         handleSaveComment,
         handleDeleteComment,
-        handleMoveCells
+        handleMoveCells,
+        handleInsertCheckbox,
+        handleInsertLink,
+        handleSelectSpecial,
+        handleRemoveDuplicates,
+        handleTextToColumns,
+        handleInsertChart,
+        handleUpdateChart,
+        handleDeleteChart,
+        handleInsertSparkline
     };
 };

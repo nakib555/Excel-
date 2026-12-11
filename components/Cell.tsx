@@ -347,7 +347,7 @@ const Cell = memo(({
   const fontStyle = resolvedStyle.italic ? 'italic' : 'normal';
   const textDecoration = resolvedStyle.underline ? 'underline' : 'none';
   const color = resolvedStyle.color || '#0f172a';
-  const backgroundColor = resolvedStyle.bg || (isInRange ? 'rgba(16, 185, 129, 0.08)' : '#fff'); 
+  const backgroundColor = resolvedStyle.bg || (isInRange ? 'rgba(37, 99, 235, 0.08)' : '#fff'); 
   
   const verticalText = resolvedStyle.verticalText;
   const rotation = resolvedStyle.textRotation || 0;
@@ -461,7 +461,7 @@ const Cell = memo(({
                         type="checkbox" 
                         checked={String(data.value).toUpperCase() === 'TRUE'} 
                         onChange={(e) => onChange(id, e.target.checked ? 'TRUE' : 'FALSE')}
-                        className="w-4 h-4 accent-emerald-600 cursor-pointer pointer-events-auto"
+                        className="w-4 h-4 accent-blue-600 cursor-pointer pointer-events-auto"
                         onMouseDown={(e) => e.stopPropagation()} 
                      />
                  </div>
@@ -486,12 +486,15 @@ const Cell = memo(({
 
       {data.link && !editing && isActive && (
           <Tooltip content={`Go to ${data.link}`}>
-              <div 
-                className="absolute top-0 right-0 p-0.5 bg-blue-50 z-20 cursor-pointer" 
-                onMouseDown={(e) => { e.stopPropagation(); window.open(data.link, '_blank'); }}
+              <a
+                href={/^https?:\/\//i.test(data.link) ? data.link : `https://${data.link}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="absolute top-0 right-0 p-0.5 bg-blue-50 z-20 cursor-pointer"
               >
                    <ExternalLink size={10} className="text-blue-500" />
-              </div>
+              </a>
           </Tooltip>
       )}
 
@@ -606,7 +609,7 @@ const Cell = memo(({
                     {listOptions.map(opt => (
                         <div 
                             key={opt} 
-                            className="px-3 py-1.5 hover:bg-emerald-50 text-slate-700 text-sm cursor-pointer border-b border-slate-50 last:border-none"
+                            className="px-3 py-1.5 hover:bg-blue-50 text-slate-700 text-sm cursor-pointer border-b border-slate-50 last:border-none"
                             onMouseDown={() => handleDropdownSelect(opt)}
                         >
                             {opt}

@@ -87,13 +87,13 @@ const Format: React.FC<FormatProps> = ({
                 </Tooltip>
                 <Tooltip content="Unhide rows" side="right">
                     <button onClick={() => handleAction(onUnhideRow)} className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group">
-                        <Eye size={14} className="text-emerald-500 group-hover:scale-110 transition-transform" />
+                        <Eye size={14} className="text-blue-600 group-hover:scale-110 transition-transform" />
                         <span>Unhide Rows</span>
                     </button>
                 </Tooltip>
                 <Tooltip content="Unhide columns" side="right">
                     <button onClick={() => handleAction(onUnhideCol)} className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group">
-                        <Eye size={14} className="text-emerald-500 rotate-90 group-hover:scale-110 transition-transform" />
+                        <Eye size={14} className="text-blue-600 rotate-90 group-hover:scale-110 transition-transform" />
                         <span>Unhide Columns</span>
                     </button>
                 </Tooltip>

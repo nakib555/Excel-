@@ -156,6 +156,42 @@ export const evaluateFormula = (
   return "#ERR";
 };
 
+export const previewFormulaInHF = (
+  formula: string,
+  sheetName: string = 'Sheet1'
+): { value: string; isError: boolean } | null => {
+  if (!formula || !formula.startsWith('=') || formula.trim() === '=') return null;
+
+  // Balance trailing unclosed parens purely for preview evaluation
+  let openCount = 0;
+  let inQuotes = false;
+  for (let i = 0; i < formula.length; i++) {
+    const ch = formula[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes) {
+      if (ch === '(') openCount++;
+      else if (ch === ')' && openCount > 0) openCount--;
+    }
+  }
+  const normalized = openCount > 0 ? formula + ')'.repeat(openCount) : formula;
+
+  try {
+    const sheetId = getSheetId(sheetName);
+    const result = hfInstance.calculateFormula(normalized, sheetId);
+    if (result === undefined || result === null) return { value: '', isError: false };
+    if (typeof result === 'object' && 'type' in (result as any)) {
+      const trimmed = formula.trim();
+      if (/\(\s*\)\s*$/.test(trimmed) || /[=(,;+\-*/^&<>:]\s*$/.test(trimmed)) {
+        return null;
+      }
+      return { value: String((result as any).value || '#ERR'), isError: true };
+    }
+    return { value: String(result), isError: false };
+  } catch {
+    return null;
+  }
+};
+
 export const extractDependencies = (formula: string): string[] => {
   if (!formula.startsWith('=')) return [];
   const cellRegex = /\b([A-Z]+[0-9]+)\b/g;

@@ -2,95 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>react Excel</title>
-    <meta name="description" content="A high-performance, feature-rich spreadsheet application inspired by Excel. Features formula support (SUM, AVG, etc.), cell formatting, range selection, and CSV export." />
-    <meta property="og:title" content="react Excel" />
-    <meta property="og:description" content="A high-performance, feature-rich spreadsheet application inspired by Excel. Features formula support (SUM, AVG, etc.), cell formatting, range selection, and CSV export." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Lattice — Precision Spreadsheet Workspace</title>
+    <meta name="description" content="Lattice is a fast, responsive spreadsheet workspace with formula evaluation, structured formatting, multi-sheet workbooks, XLSX/CSV import-export, and AI-assisted data generation." />
+    <meta property="og:title" content="Lattice — Precision Spreadsheet Workspace" />
+    <meta property="og:description" content="Lattice is a fast, responsive spreadsheet workspace with formula evaluation, structured formatting, multi-sheet workbooks, XLSX/CSV import-export, and AI-assisted data generation." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['Inter', 'sans-serif'],
-              mono: ['JetBrains Mono', 'monospace'],
-            },
-            colors: {
-              primary: {
-                50: '#effbf5',
-                100: '#d6f5e3',
-                200: '#b0eac8',
-                300: '#7dd9a7',
-                400: '#48c283',
-                500: '#26a666',
-                600: '#107c41', 
-                700: '#0e6436',
-                800: '#0f502d',
-                900: '#0d4227',
-              },
-              slate: {
-                50: '#f8fafc',
-                100: '#f1f5f9',
-                200: '#e2e8f0',
-                300: '#cbd5e1',
-                400: '#94a3b8',
-                500: '#64748b',
-                600: '#475569',
-                700: '#334155',
-                800: '#1e293b',
-                900: '#0f172a',
-              }
-            },
-            boxShadow: {
-              'soft': '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
-              'elevation': '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
-              'glow': '0 0 0 2px rgba(16, 124, 65, 0.2)',
-            }
-          }
-        }
-      }
-    </script>
-<script type="importmap">
-{
-  "imports": {
-    "vite": "https://aistudiocdn.com/vite@^7.2.7",
-    "@vitejs/plugin-react": "https://aistudiocdn.com/@vitejs/plugin-react@^5.1.2",
-    "react/jsx-runtime": "https://aistudiocdn.com/react@^19.2.1/jsx-runtime",
-    "react/": "https://aistudiocdn.com/react@^19.2.1/",
-    "react": "https://aistudiocdn.com/react@^19.2.1",
-    "clsx": "https://aistudiocdn.com/clsx@^2.1.1",
-    "lucide-react": "https://aistudiocdn.com/lucide-react@^0.559.0",
-    "tailwind-merge": "https://aistudiocdn.com/tailwind-merge@^3.4.0",
-    "tailwindcss": "https://aistudiocdn.com/tailwindcss@^3.4.3",
-    "framer-motion": "https://aistudiocdn.com/framer-motion@^12.23.26",
-    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.1/",
-    "react-dom": "https://aistudiocdn.com/react-dom@^19.2.1",
-    "mathjs": "https://aistudiocdn.com/mathjs@^15.1.0",
-    "tailwindcss-animate": "https://aistudiocdn.com/tailwindcss-animate@^1.0.7",
-    "path": "https://aistudiocdn.com/path@^0.12.7",
-    "@google/genai": "https://aistudiocdn.com/@google/genai",
-    "@eslint/js": "https://esm.sh/@eslint/js@^9.39.2",
-    "typescript-eslint": "https://esm.sh/typescript-eslint@^8.52.0",
-    "eslint-plugin-react-hooks": "https://esm.sh/eslint-plugin-react-hooks@^7.0.1",
-    "eslint-plugin-react-refresh": "https://esm.sh/eslint-plugin-react-refresh@^0.4.26",
-    "globals": "https://esm.sh/globals@^17.0.0",
-    "eslint-plugin-react-compiler": "https://esm.sh/eslint-plugin-react-compiler@^19.1.0-rc.2",
-    "hyperformula": "https://esm.sh/hyperformula@^3.1.1",
-    "react-data-grid/": "https://esm.sh/react-data-grid@^7.0.0-beta.59/",
-    "react-data-grid": "https://esm.sh/react-data-grid@^7.0.0-beta.59",
-    "@formulajs/formulajs": "https://esm.sh/@formulajs/formulajs@^4.4.4",
-    "@radix-ui/react-tooltip": "https://esm.sh/@radix-ui/react-tooltip@1.1.2?external=react,react-dom",
-    "zustand": "https://esm.sh/zustand@^5.0.10",
-    "@use-gesture/react": "https://esm.sh/@use-gesture/react@^10.3.1",
-    "react-hotkeys-hook": "https://esm.sh/react-hotkeys-hook@^5.2.3",
-    "zundo": "https://esm.sh/zundo@^2.3.0"
-  }
-}
-</script>
-</head>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="./index.tsx"></script>

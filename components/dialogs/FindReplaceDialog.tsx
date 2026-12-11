@@ -40,7 +40,6 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
   useEffect(() => {
     if (isOpen) {
         setActiveTab(initialMode);
-        // Clear previous state
         setFindText('');
         setResults([]);
         setGotoRef('');
@@ -48,6 +47,18 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
         setTimeout(() => inputRef.current?.focus(), 100);
     }
   }, [isOpen, initialMode]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+        }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   // Debounced Search for Find/Replace
   useEffect(() => {
@@ -99,10 +110,11 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
 
   const highlightMatch = (text: string, query: string) => {
       if (!query) return text;
-      const parts = text.split(new RegExp(`(${query})`, 'gi'));
+      const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
       return parts.map((part, i) => 
         part.toLowerCase() === query.toLowerCase() 
-            ? <span key={i} className="bg-yellow-200 text-yellow-900 font-semibold rounded-[2px] px-0.5 border border-yellow-300">{part}</span> 
+            ? <span key={i} className="bg-amber-200 text-amber-950 font-semibold rounded-[2px] px-0.5 border border-amber-300">{part}</span> 
             : part
       );
   };
@@ -332,7 +344,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         {activeTab === 'find' && (
                             <button 
                                 onClick={() => onFind(findText, matchCase, matchEntire)}
-                                className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold shadow-lg shadow-slate-900/20 active:scale-95 transition-all flex items-center gap-2"
+                                className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
                             >
                                 Find Next
                             </button>
@@ -347,7 +359,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                 </button>
                                 <button 
                                     onClick={() => onReplace(findText, replaceText, matchCase, matchEntire, false)}
-                                    className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold shadow-lg shadow-slate-900/20 active:scale-95 transition-all"
+                                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                 >
                                     Replace
                                 </button>
@@ -356,7 +368,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         {activeTab === 'goto' && (
                             <button 
                                 onClick={() => onGoTo(gotoRef)}
-                                className="px-8 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-sm font-bold shadow-lg shadow-slate-900/20 active:scale-95 transition-all flex items-center gap-2"
+                                className="px-8 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
                             >
                                 Go <ArrowRight size={16} />
                             </button>

@@ -72,6 +72,18 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
         }
     }, [isOpen, initialRule]);
 
+    useEffect(() => {
+        if (!isOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                onClose();
+            }
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [isOpen, onClose]);
+
     const handleSave = () => {
         // If type is 'any value' (we treat empty type or 'any' as null rule in this simplified UI logic),
         // but here we just have validation types. If user wants to clear, they can click "Clear All".
@@ -113,13 +125,13 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                         {/* Header */}
                         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-white">
                             <div className="flex items-center gap-2.5">
-                                <div className="w-8 h-8 rounded-lg bg-green-50 border border-green-100 flex items-center justify-center text-green-600">
+                                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
                                     <ShieldCheck size={16} strokeWidth={2.5} />
                                 </div>
                                 <span className="text-[15px] font-bold text-slate-800 tracking-tight">Data Validation</span>
                             </div>
                             <Tooltip content="Close">
-                                <button onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+                                <button type="button" onClick={onClose} className="w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
                                     <X size={16} />
                                 </button>
                             </Tooltip>
@@ -128,24 +140,26 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                         {/* Tabs */}
                         <div className="flex px-5 pt-4 gap-4 border-b border-slate-100">
                             <button 
+                                type="button"
                                 onClick={() => setActiveTab('settings')}
                                 className={cn(
                                     "pb-3 text-sm font-semibold transition-all relative",
-                                    activeTab === 'settings' ? "text-slate-900" : "text-slate-500 hover:text-slate-700"
+                                    activeTab === 'settings' ? "text-blue-700" : "text-slate-500 hover:text-slate-700"
                                 )}
                             >
                                 Settings
-                                {activeTab === 'settings' && <motion.div layoutId="dv-tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900 rounded-full" />}
+                                {activeTab === 'settings' && <motion.div layoutId="dv-tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 rounded-full" />}
                             </button>
                             <button 
+                                type="button"
                                 onClick={() => setActiveTab('error')}
                                 className={cn(
                                     "pb-3 text-sm font-semibold transition-all relative",
-                                    activeTab === 'error' ? "text-slate-900" : "text-slate-500 hover:text-slate-700"
+                                    activeTab === 'error' ? "text-blue-700" : "text-slate-500 hover:text-slate-700"
                                 )}
                             >
                                 Error Alert
-                                {activeTab === 'error' && <motion.div layoutId="dv-tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-900 rounded-full" />}
+                                {activeTab === 'error' && <motion.div layoutId="dv-tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 rounded-full" />}
                             </button>
                         </div>
 
@@ -183,7 +197,7 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                                             type="text" 
                                             value={value1}
                                             onChange={(e) => setValue1(e.target.value)}
-                                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all text-slate-800"
+                                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all text-slate-800"
                                             placeholder={type === 'list' ? 'Yes,No,Maybe' : ''}
                                         />
                                     </div>
@@ -195,7 +209,7 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                                                 type="text" 
                                                 value={value2}
                                                 onChange={(e) => setValue2(e.target.value)}
-                                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all text-slate-800"
+                                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 transition-all text-slate-800"
                                             />
                                         </div>
                                     )}
@@ -206,7 +220,7 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                                                 type="checkbox" 
                                                 checked={allowBlank} 
                                                 onChange={(e) => setAllowBlank(e.target.checked)}
-                                                className="w-4 h-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
+                                                className="w-4 h-4 rounded border-slate-300 accent-blue-600 focus:ring-blue-600"
                                             />
                                             <span className="text-sm text-slate-700">Ignore blank</span>
                                         </label>
@@ -219,7 +233,7 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                                             type="checkbox" 
                                             checked={showError} 
                                             onChange={(e) => setShowError(e.target.checked)}
-                                            className="w-4 h-4 rounded border-slate-300 text-green-600 focus:ring-green-500"
+                                            className="w-4 h-4 rounded border-slate-300 accent-blue-600 focus:ring-blue-600"
                                         />
                                         <span className="text-sm text-slate-700 font-medium">Show error alert after invalid data is entered</span>
                                     </label>
@@ -257,6 +271,7 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                         {/* Footer */}
                         <div className="flex items-center justify-between px-5 py-4 bg-slate-50 border-t border-slate-100">
                             <button 
+                                type="button"
                                 onClick={handleClear}
                                 className="px-4 py-2 rounded-xl text-[13px] font-semibold text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
                             >
@@ -264,14 +279,16 @@ const DataValidationDialog: React.FC<DataValidationDialogProps> = ({ isOpen, onC
                             </button>
                             <div className="flex gap-3">
                                 <button 
+                                    type="button"
                                     onClick={onClose}
                                     className="px-4 py-2 rounded-xl text-[13px] font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/50 transition-colors"
                                 >
                                     Cancel
                                 </button>
                                 <button 
+                                    type="button"
                                     onClick={handleSave}
-                                    className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-bold rounded-xl shadow-lg shadow-slate-900/20 active:scale-95 transition-all"
+                                    className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-bold rounded-xl shadow-sm active:scale-95 transition-all"
                                 >
                                     Save
                                 </button>

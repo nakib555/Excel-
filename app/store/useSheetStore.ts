@@ -1,10 +1,49 @@
 
 import { create } from 'zustand';
 import { temporal } from 'zundo';
-import { Sheet, GridSize, CellData, CellStyle } from '../../types';
+import { Sheet, GridSize, CellData } from '../../types';
 import { getInitialSheets } from '../state/sheet.initial';
 import { INITIAL_ROWS, INITIAL_COLS } from '../constants/grid.constants';
 import { updateCellInHF, getCellValueFromHF, parseCellId, getCellId } from '../../utils';
+
+export const WORKBOOK_STORAGE_KEY = 'lattice_workbook_v1';
+
+const loadSavedWorkbook = (): { sheets: Sheet[]; activeSheetId: string } => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(WORKBOOK_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.sheets) && parsed.sheets.length > 0) {
+          const validActive = parsed.sheets.some((s: Sheet) => s.id === parsed.activeSheetId)
+            ? parsed.activeSheetId
+            : parsed.sheets[0].id;
+          // Hydrate HyperFormula engine with restored cells
+          parsed.sheets.forEach((sheet: Sheet) => {
+            Object.values(sheet.cells || {}).forEach((cell: CellData) => {
+              if (!cell.raw?.startsWith('=')) {
+                updateCellInHF(cell.id, cell.raw || '', sheet.name);
+              }
+            });
+            Object.values(sheet.cells || {}).forEach((cell: CellData) => {
+              if (cell.raw?.startsWith('=')) {
+                updateCellInHF(cell.id, cell.raw, sheet.name);
+                cell.value = getCellValueFromHF(cell.id, sheet.name);
+              }
+            });
+          });
+          return { sheets: parsed.sheets, activeSheetId: validActive };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to restore saved workbook:', err);
+  }
+  const initial = getInitialSheets();
+  return { sheets: initial, activeSheetId: initial[0].id };
+};
+
+const initialWorkbook = loadSavedWorkbook();
 
 interface SheetState {
   sheets: Sheet[];
@@ -17,6 +56,7 @@ interface SheetState {
   setGridSize: (size: GridSize) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   setSheets: (sheets: Sheet[] | ((prev: Sheet[]) => Sheet[])) => void;
+  resetWorkbook: () => void;
   
   // Cell Operations
   updateCell: (id: string, value: string) => void;
@@ -33,8 +73,8 @@ interface SheetState {
 export const useSheetStore = create<SheetState>()(
   temporal(
     (set, get) => ({
-      sheets: getInitialSheets(),
-      activeSheetId: 'sheet1',
+      sheets: initialWorkbook.sheets,
+      activeSheetId: initialWorkbook.activeSheetId,
       gridSize: { rows: INITIAL_ROWS, cols: INITIAL_COLS },
       zoom: 1,
 
@@ -54,6 +94,30 @@ export const useSheetStore = create<SheetState>()(
       setSheets: (sheetsArg) => set((state) => ({
         sheets: typeof sheetsArg === 'function' ? sheetsArg(state.sheets) : sheetsArg
       })),
+
+      resetWorkbook: () => {
+        const freshSheet: Sheet = {
+          id: `sheet_${Date.now()}`,
+          name: 'Sheet 1',
+          cells: {},
+          styles: {},
+          merges: [],
+          tables: {},
+          validations: {},
+          dependentsMap: {},
+          activeCell: 'A1',
+          selectionAnchor: 'A1',
+          selectionRange: ['A1'],
+          columnWidths: {},
+          rowHeights: {}
+        };
+        set({
+          sheets: [freshSheet],
+          activeSheetId: freshSheet.id,
+          gridSize: { rows: INITIAL_ROWS, cols: INITIAL_COLS },
+          zoom: 1
+        });
+      },
 
       updateCell: (id, rawValue) => {
         const state = get();

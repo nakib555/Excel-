@@ -25,6 +25,18 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
     }
   }, [isOpen, initialRange]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+            e.stopPropagation();
+            onClose();
+        }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleConfirm = () => {
@@ -46,13 +58,14 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                     {/* Header */}
                     <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-white">
                         <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+                            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
                                 <Table size={16} strokeWidth={2.5} />
                             </div>
                             <span className="text-[15px] font-bold text-slate-800 tracking-tight">Create Table</span>
                         </div>
                         <Tooltip content="Close">
                             <button 
+                                type="button"
                                 onClick={onClose}
                                 className="w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                             >
@@ -73,11 +86,11 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                                     type="text" 
                                     value={range}
                                     onChange={(e) => setRange(e.target.value.toUpperCase())}
-                                    className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-mono font-medium text-slate-800 focus:bg-white focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 outline-none transition-all uppercase shadow-sm"
+                                    className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-mono font-medium text-slate-800 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none transition-all uppercase shadow-sm"
                                     placeholder="A1:C5"
                                 />
                                 <Tooltip content="Select Range">
-                                    <button className="absolute right-1 top-1 bottom-1 w-7 bg-white border border-slate-200 rounded-lg flex items-center justify-center hover:bg-slate-50 hover:border-emerald-300 transition-colors group-focus-within:border-emerald-200 shadow-sm">
+                                    <button type="button" className="absolute right-1 top-1 bottom-1 w-7 bg-white border border-slate-200 rounded-lg flex items-center justify-center hover:bg-slate-50 hover:border-blue-300 transition-colors group-focus-within:border-blue-200 shadow-sm">
                                         <ArrowUp size={14} className="text-slate-500" />
                                     </button>
                                 </Tooltip>
@@ -87,7 +100,7 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                         <label className="flex items-center gap-3 cursor-pointer group select-none p-2 -mx-2 rounded-lg hover:bg-slate-50 transition-colors">
                             <div className={cn(
                                 "w-5 h-5 rounded border-2 flex items-center justify-center transition-all",
-                                hasHeaders ? "bg-emerald-500 border-emerald-500" : "bg-white border-slate-300 group-hover:border-emerald-400"
+                                hasHeaders ? "bg-blue-600 border-blue-600" : "bg-white border-slate-300 group-hover:border-blue-400"
                             )}>
                                 {hasHeaders && <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }}><ArrowUp size={12} className="text-white rotate-45 stroke-[4]" /></motion.div>}
                             </div>
@@ -104,14 +117,16 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                     {/* Footer */}
                     <div className="flex items-center justify-end gap-3 px-5 py-4 bg-slate-50 border-t border-slate-100">
                         <button 
+                            type="button"
                             onClick={onClose}
                             className="px-4 py-2 rounded-xl text-[13px] font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/50 transition-colors"
                         >
                             Cancel
                         </button>
                         <button 
+                            type="button"
                             onClick={handleConfirm}
-                            className="px-6 py-2 bg-slate-900 hover:bg-slate-800 text-white text-[13px] font-bold rounded-xl shadow-lg shadow-slate-900/20 active:scale-95 transition-all"
+                            className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-bold rounded-xl shadow-sm active:scale-95 transition-all"
                         >
                             OK
                         </button>

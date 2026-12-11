@@ -9,7 +9,7 @@ interface NumberFormatSelectorProps extends Pick<TabProps, 'currentStyle' | 'onT
 const FORMAT_OPTIONS: { id: CellStyle['format'], label: string, example: string, icon: React.ReactNode }[] = [
     { id: 'general', label: 'General', example: 'No specific format', icon: <Hash size={14} className="text-blue-500" /> },
     { id: 'number', label: 'Number', example: '1,234.10', icon: <span className="font-mono text-[10px] font-bold text-indigo-600 bg-indigo-50 px-1 rounded border border-indigo-100">123</span> },
-    { id: 'currency', label: 'Currency', example: '$1,234.10', icon: <span className="font-mono text-[10px] font-bold text-emerald-600 bg-emerald-50 px-1.5 rounded border border-emerald-100">$</span> },
+    { id: 'currency', label: 'Currency', example: '$1,234.10', icon: <span className="font-mono text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 rounded border border-blue-100">$</span> },
     { id: 'accounting', label: 'Accounting', example: '$ 1,234.10', icon: <Coins size={14} className="text-amber-500" /> },
     { id: 'shortDate', label: 'Short Date', example: '9/23/2024', icon: <Calendar size={14} className="text-rose-500" /> },
     { id: 'longDate', label: 'Long Date', example: 'Monday, September 23...', icon: <Calendar size={14} className="text-purple-500" /> },
@@ -49,14 +49,14 @@ const NumberFormatSelector: React.FC<NumberFormatSelectorProps> = ({ currentStyl
             triggerClassName="h-auto"
             trigger={
                 <Tooltip content="Number Format">
-                    <div className="w-32 md:w-36 h-6 bg-white border border-slate-300 rounded-md flex items-center justify-between px-2 text-[11px] text-slate-700 shadow-sm cursor-pointer hover:border-slate-400 hover:bg-slate-50 transition-colors">
+                    <div className="w-28 md:w-36 h-7 bg-white border border-slate-200 rounded-md flex items-center justify-between px-2 text-xs text-slate-700 cursor-pointer hover:border-slate-300 hover:bg-slate-50 transition-colors">
                         <span className="truncate">{currentLabel}</span>
-                        <ChevronDown size={10} className="opacity-50 flex-shrink-0 ml-1" />
+                        <ChevronDown size={11} className="opacity-50 flex-shrink-0 ml-1" />
                     </div>
                 </Tooltip>
             }
         >
-            <div className="flex flex-col py-1 max-h-[350px] overflow-y-auto">
+            <div className="flex flex-col py-1">
                  <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider bg-slate-50 mb-1 border-b border-slate-100">
                     Number Format
                  </div>
@@ -64,7 +64,7 @@ const NumberFormatSelector: React.FC<NumberFormatSelectorProps> = ({ currentStyl
                      <div 
                         key={opt.id}
                         onClick={() => handleSelect(opt.id)}
-                        className={`flex items-center gap-3 px-3 py-2 text-xs cursor-pointer transition-colors ${currentFormat === opt.id ? 'bg-primary-50 text-emerald-800' : 'text-slate-700 hover:bg-slate-100'}`}
+                        className={`flex items-center gap-3 px-3 py-2 text-xs cursor-pointer transition-colors rounded-md ${currentFormat === opt.id ? 'bg-blue-50 text-blue-800 font-semibold' : 'text-slate-700 hover:bg-slate-100'}`}
                      >
                         <div className="w-6 flex justify-center items-center">{opt.icon}</div>
                         <div className="flex-1 flex flex-col">

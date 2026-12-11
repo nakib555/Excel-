@@ -15,7 +15,7 @@ const Insert: React.FC<InsertProps> = ({ onInsertRow, onInsertColumn, onInsertSh
             trigger={
                 <RibbonButton 
                     variant="small" 
-                    icon={<Plus size={14} className="text-emerald-600" />} 
+                    icon={<Plus size={14} className="text-blue-600" />} 
                     label="Insert" 
                     hasDropdown 
                     onClick={() => {}} 
@@ -29,7 +29,7 @@ const Insert: React.FC<InsertProps> = ({ onInsertRow, onInsertColumn, onInsertSh
                         onClick={() => { onInsertCells?.(); setOpen(false); }}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left"
                     >
-                        <Table size={14} className="text-emerald-600" />
+                        <Table size={14} className="text-blue-600" />
                         <span>Insert Cells...</span>
                     </button>
                 </Tooltip>
@@ -38,7 +38,7 @@ const Insert: React.FC<InsertProps> = ({ onInsertRow, onInsertColumn, onInsertSh
                         onClick={() => { onInsertRow?.(); setOpen(false); }}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left"
                     >
-                        <ArrowRight size={14} className="text-emerald-600" />
+                        <ArrowRight size={14} className="text-blue-600" />
                         <span>Insert Sheet Rows</span>
                     </button>
                 </Tooltip>
@@ -47,7 +47,7 @@ const Insert: React.FC<InsertProps> = ({ onInsertRow, onInsertColumn, onInsertSh
                         onClick={() => { onInsertColumn?.(); setOpen(false); }}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left"
                     >
-                        <ArrowDown size={14} className="text-emerald-600" />
+                        <ArrowDown size={14} className="text-blue-600" />
                         <span>Insert Sheet Columns</span>
                     </button>
                 </Tooltip>
@@ -56,7 +56,7 @@ const Insert: React.FC<InsertProps> = ({ onInsertRow, onInsertColumn, onInsertSh
                         onClick={() => { onInsertSheet?.(); setOpen(false); }}
                         className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left"
                     >
-                        <Sheet size={14} className="text-emerald-600" />
+                        <Sheet size={14} className="text-blue-600" />
                         <span>Insert Sheet</span>
                     </button>
                 </Tooltip>

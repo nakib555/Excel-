@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { Tooltip } from './shared';
 import { Edit2, Trash2, Copy, MoreHorizontal } from 'lucide-react';
+import { usePointPosition } from '../utils';
 
 interface SheetTabItemProps {
     id: string;
@@ -37,6 +38,9 @@ const SheetTabItem = ({
     const [editValue, setEditValue] = useState(name);
     const inputRef = useRef<HTMLInputElement>(null);
     const tabRef = useRef<HTMLDivElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    const computedMenuPos = usePointPosition(isMenuOpen, menuPos, menuRef, { width: 192, height: 170 });
 
     useEffect(() => {
         setEditValue(name);
@@ -48,6 +52,26 @@ const SheetTabItem = ({
             inputRef.current.select();
         }
     }, [isEditing]);
+
+    useEffect(() => {
+        if (!isMenuOpen) return;
+        const handleOutside = (e: MouseEvent | TouchEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                onCloseMenu?.();
+            }
+        };
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') onCloseMenu?.();
+        };
+        window.addEventListener('mousedown', handleOutside);
+        window.addEventListener('touchstart', handleOutside, { passive: true });
+        window.addEventListener('keydown', handleKey);
+        return () => {
+            window.removeEventListener('mousedown', handleOutside);
+            window.removeEventListener('touchstart', handleOutside);
+            window.removeEventListener('keydown', handleKey);
+        };
+    }, [isMenuOpen, onCloseMenu]);
 
     const handleCommitRename = () => {
         setIsEditing(false);
@@ -72,19 +96,15 @@ const SheetTabItem = ({
         e.preventDefault();
         e.stopPropagation();
         onClick(id);
-        if (onOpenMenu) {
-            onOpenMenu({ x: e.clientX, y: e.clientY });
-        }
+        onOpenMenu?.({ x: e.clientX, y: e.clientY });
     };
 
     const handleMoreClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         onClick(id);
         const rect = tabRef.current?.getBoundingClientRect();
-        const pos = rect ? { x: rect.left, y: rect.top - 10 } : { x: e.clientX, y: e.clientY };
-        if (onOpenMenu) {
-            onOpenMenu(pos);
-        }
+        const pos = rect ? { x: rect.left, y: Math.max(12, rect.top - 150) } : { x: e.clientX, y: e.clientY };
+        onOpenMenu?.(pos);
     };
 
     return (
@@ -104,7 +124,7 @@ const SheetTabItem = ({
                     min-w-[100px] justify-between relative cursor-pointer gap-1.5
                     rounded-t-md border-t-2 select-none
                     ${isActive 
-                      ? 'bg-white text-emerald-700 shadow-soft border-t-emerald-500' 
+                      ? 'bg-white text-blue-700 shadow-xs border-t-blue-600 font-semibold' 
                       : 'bg-transparent text-slate-600 hover:bg-slate-200 hover:text-slate-800 border-t-transparent'
                     }
                   `}
@@ -117,13 +137,15 @@ const SheetTabItem = ({
                           onChange={(e) => setEditValue(e.target.value)}
                           onBlur={handleCommitRename}
                           onKeyDown={handleKeyDown}
-                          className="bg-white border border-emerald-500 rounded px-1 py-0.5 text-xs text-slate-900 outline-none w-24 font-medium shadow-sm"
+                          className="bg-white border border-blue-600 rounded px-1 py-0.5 text-xs text-slate-900 outline-none w-24 font-medium shadow-sm"
                           onClick={(e) => e.stopPropagation()}
                       />
                   ) : (
                       <>
                           <span className="truncate max-w-[120px] pointer-events-none">{name}</span>
                           <button
+                              type="button"
+                              aria-label={`Options for ${name}`}
                               onClick={handleMoreClick}
                               className={`p-0.5 rounded hover:bg-slate-300/60 text-slate-400 hover:text-slate-700 transition-opacity ${
                                   isActive ? 'opacity-70 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
@@ -137,34 +159,39 @@ const SheetTabItem = ({
                 </motion.div>
             </Tooltip>
 
-            {/* Context / Options Menu via Portal */}
-            {isMenuOpen && menuPos && createPortal(
+            {isMenuOpen && menuPos && computedMenuPos && createPortal(
                 <div 
-                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-48 text-xs font-normal text-slate-700 ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-100 p-1"
+                    ref={menuRef}
+                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-48 max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
                     style={{
-                        top: Math.max(10, Math.min(window.innerHeight - 160, menuPos.y - 120)),
-                        left: Math.max(10, Math.min(window.innerWidth - 200, menuPos.x)),
+                        top: computedMenuPos.top,
+                        left: computedMenuPos.left,
+                        maxHeight: computedMenuPos.maxHeight,
+                        transformOrigin: computedMenuPos.transformOrigin,
+                        opacity: computedMenuPos.ready ? 1 : 0,
                     }}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1">
+                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 truncate">
                         {name}
                     </div>
                     <button
+                        type="button"
                         onClick={() => {
-                            if (onCloseMenu) onCloseMenu();
+                            onCloseMenu?.();
                             setIsEditing(true);
                             setEditValue(name);
                         }}
                         className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 rounded-lg transition-colors text-left cursor-pointer"
                     >
-                        <Edit2 size={13} className="text-emerald-600" />
+                        <Edit2 size={13} className="text-blue-600" />
                         <span>Rename</span>
                     </button>
                     <button
+                        type="button"
                         onClick={() => {
-                            if (onCloseMenu) onCloseMenu();
-                            if (onDuplicate) onDuplicate(id);
+                            onCloseMenu?.();
+                            onDuplicate?.(id);
                         }}
                         className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 rounded-lg transition-colors text-left cursor-pointer"
                     >
@@ -173,14 +200,15 @@ const SheetTabItem = ({
                     </button>
                     <div className="border-t border-slate-100 my-1" />
                     <button
+                        type="button"
                         disabled={!canDelete}
                         onClick={() => {
-                            if (onCloseMenu) onCloseMenu();
-                            if (onDelete && canDelete) onDelete(id);
+                            onCloseMenu?.();
+                            if (canDelete) onDelete?.(id);
                         }}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-left rounded-lg transition-colors ${
                             canDelete 
-                                ? 'text-red-600 hover:bg-red-50 cursor-pointer' 
+                                ? 'text-rose-600 hover:bg-rose-50 cursor-pointer' 
                                 : 'text-slate-400 opacity-50 cursor-not-allowed'
                         }`}
                         title={canDelete ? 'Delete sheet' : 'Cannot delete the only sheet in workbook'}

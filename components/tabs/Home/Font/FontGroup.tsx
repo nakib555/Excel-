@@ -17,7 +17,7 @@ const FontGroup: React.FC<TabProps> = memo(({ currentStyle, onToggleStyle, onOpe
     <RibbonGroup label="Font" className="px-3" showLauncher onLaunch={() => onOpenFormatDialog?.('Font')}>
         <div className="flex flex-col gap-1 justify-center h-full py-0.5">
             <div className="flex items-center gap-1.5">
-                <FontSelector />
+                <FontSelector currentStyle={currentStyle} onToggleStyle={onToggleStyle} />
                 <FontSizeSelector currentStyle={currentStyle} onToggleStyle={onToggleStyle} />
                 <div className="flex items-center gap-0.5">
                     <IncreaseFontSize currentStyle={currentStyle} onToggleStyle={onToggleStyle} />

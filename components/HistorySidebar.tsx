@@ -69,7 +69,7 @@ const RevisionItem = memo(({
         <div 
             className={cn(
                 "group relative pl-4 pr-3 py-3 transition-all border-b border-slate-100 last:border-0",
-                isPreviewing ? "bg-indigo-50/60" : "hover:bg-slate-50"
+                isPreviewing ? "bg-blue-50/70" : "hover:bg-slate-50"
             )}
         >
             {/* Timeline Line */}
@@ -79,11 +79,11 @@ const RevisionItem = memo(({
                 {/* Timeline Dot / Icon */}
                 <div className={cn(
                     "mt-1 w-5 h-5 rounded-full flex items-center justify-center border-2 shadow-sm z-10 bg-white transition-colors relative",
-                    isPreviewing ? "border-indigo-500 text-indigo-600 scale-110" : (isAuto ? "border-slate-300 text-slate-400" : "border-emerald-500 text-emerald-600")
+                    isPreviewing ? "border-blue-600 text-blue-600 scale-110" : (isAuto ? "border-slate-300 text-slate-400" : "border-blue-500 text-blue-600")
                 )}>
                     {isAuto ? <RefreshCw size={10} /> : <Save size={10} />}
                     {isPreviewing && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-indigo-500 rounded-full border-2 border-white" />
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-600 rounded-full border-2 border-white" />
                     )}
                 </div>
 
@@ -91,27 +91,27 @@ const RevisionItem = memo(({
                     <div className="flex items-center justify-between">
                         <span className={cn(
                             "text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[4px]",
-                            isPreviewing ? "bg-indigo-100 text-indigo-700" : (isAuto ? "bg-slate-100 text-slate-500" : "bg-emerald-100 text-emerald-700")
+                            isPreviewing ? "bg-blue-100 text-blue-700" : (isAuto ? "bg-slate-100 text-slate-500" : "bg-blue-50 text-blue-700")
                         )}>
-                            {isAuto ? "Auto-Save" : "Manual Save"}
+                            {isAuto ? "Auto-Save" : "Snapshot"}
                         </span>
                         <span className="text-[10px] text-slate-400 font-medium tabular-nums">{formatTime(revision.timestamp)}</span>
                     </div>
                     
-                    <h4 className={cn("text-[13px] font-semibold truncate leading-snug pl-0.5", isPreviewing ? "text-indigo-900" : "text-slate-800")}>
+                    <h4 className={cn("text-[13px] font-semibold truncate leading-snug pl-0.5", isPreviewing ? "text-blue-900" : "text-slate-800")}>
                         {revision.name}
                     </h4>
                     
                     {/* Action Buttons */}
                     <div className="flex items-center justify-between mt-2">
                         {isPreviewing ? (
-                            <span className="text-[10px] font-bold text-indigo-500 flex items-center gap-1">
+                            <span className="text-[10px] font-bold text-blue-600 flex items-center gap-1">
                                 <Eye size={12} /> Previewing
                             </span>
                         ) : (
                             <button 
                                 onClick={handlePreview}
-                                className="text-[11px] font-medium text-slate-500 hover:text-indigo-600 flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
+                                className="text-[11px] font-medium text-slate-500 hover:text-blue-600 flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
                             >
                                 <Eye size={12} /> Preview
                             </button>
@@ -136,7 +136,7 @@ const RevisionItem = memo(({
                                     onClick={handleRestore}
                                     className={cn(
                                         "flex items-center gap-1.5 px-2.5 py-1.5 text-white text-[10px] font-bold rounded-md shadow-sm active:scale-95 transition-all",
-                                        isPreviewing ? "bg-indigo-600 hover:bg-indigo-700" : "bg-slate-900 hover:bg-slate-800"
+                                        isPreviewing ? "bg-blue-600 hover:bg-blue-700" : "bg-slate-900 hover:bg-slate-800"
                                     )}
                                 >
                                     <RotateCcw size={11} />
@@ -190,12 +190,16 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
             initial={{ x: '100%' }}
             animate={{ x: isOpen ? 0 : '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-            className="fixed right-0 top-0 bottom-0 w-[320px] bg-white shadow-2xl z-[100] border-l border-slate-200 flex flex-col"
+            aria-hidden={!isOpen}
+            className={cn(
+              "fixed right-0 top-0 bottom-0 w-full max-w-[340px] bg-white shadow-2xl z-[100] border-l border-slate-200 flex flex-col",
+              !isOpen && "pointer-events-none invisible"
+            )}
         >
             {/* Header */}
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-white flex-shrink-0">
                 <div className="flex items-center gap-2.5 text-slate-800">
-                    <div className="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg">
+                    <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
                         <Clock size={18} />
                     </div>
                     <div className="flex flex-col">
@@ -204,7 +208,7 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                     </div>
                 </div>
                 <Tooltip content="Close">
-                    <button onClick={onClose} className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors">
+                    <button type="button" onClick={onClose} aria-label="Close version history" className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors">
                         <X size={16} />
                     </button>
                 </Tooltip>
@@ -212,19 +216,19 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
 
             {/* Current Status Banner */}
             {!activePreviewId ? (
-                <div className="px-5 py-3 bg-emerald-50 border-b border-emerald-100 flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-600" />
-                    <span className="text-xs font-semibold text-emerald-800">Viewing Current Version</span>
+                <div className="px-5 py-3 bg-blue-50/70 border-b border-blue-100 flex items-center gap-2">
+                    <CheckCircle2 size={14} className="text-blue-600" />
+                    <span className="text-xs font-semibold text-blue-900">Viewing Current Version</span>
                 </div>
             ) : (
-                <div className="px-5 py-3 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between animate-in slide-in-from-top-2">
+                <div className="px-5 py-3 bg-amber-50 border-b border-amber-100 flex items-center justify-between animate-in slide-in-from-top-2">
                     <div className="flex items-center gap-2">
-                        <Eye size={14} className="text-indigo-600" />
-                        <span className="text-xs font-semibold text-indigo-800">Preview Mode</span>
+                        <Eye size={14} className="text-amber-700" />
+                        <span className="text-xs font-semibold text-amber-900">Preview Mode</span>
                     </div>
                     <button 
                         onClick={() => onPreviewRevision(null)}
-                        className="text-[10px] font-bold text-indigo-600 hover:bg-indigo-100 px-2 py-1 rounded transition-colors"
+                        className="text-[10px] font-bold text-amber-800 hover:bg-amber-100 px-2 py-1 rounded transition-colors"
                     >
                         Exit
                     </button>
@@ -255,7 +259,7 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             value={newVersionName}
                             onChange={(e) => setNewVersionName(e.target.value)}
                             placeholder="Version name (e.g. Before Audit)"
-                            className="w-full px-3 py-2 bg-white border border-slate-300 focus:border-indigo-500 rounded-md text-sm outline-none shadow-sm"
+                            className="w-full px-3 py-2 bg-white border border-slate-300 focus:border-blue-600 rounded-md text-sm outline-none shadow-sm"
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleCreate();
                                 if (e.key === 'Escape') setIsCreating(false);
@@ -264,7 +268,7 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                         <div className="flex gap-2">
                             <button 
                                 onClick={handleCreate}
-                                className="flex-1 py-1.5 bg-slate-900 text-white text-xs font-bold rounded hover:bg-slate-800 transition-colors shadow-sm"
+                                className="flex-1 py-1.5 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 transition-colors shadow-sm"
                             >
                                 Save
                             </button>

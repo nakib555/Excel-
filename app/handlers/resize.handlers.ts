@@ -9,9 +9,10 @@ interface UseResizeHandlersProps {
     activeSheetId: string;
     activeSheet: Sheet;
     activeCell: string | null;
+    onPrompt?: (opts: { title: string; label?: string; defaultValue?: string; placeholder?: string; confirmLabel?: string }) => Promise<string | null>;
 }
 
-export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activeCell }: UseResizeHandlersProps) => {
+export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activeCell, onPrompt }: UseResizeHandlersProps) => {
 
     const handleColumnResize = useCallback((colId: string, width: number) => {
         setSheets(prev => prev.map(s => s.id === activeSheetId ? { ...s, columnWidths: { ...s.columnWidths, [colId]: width } } : s));
@@ -29,7 +30,7 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
             if (col === colIdx) {
                 const style = cell.styleId ? activeSheet.styles[cell.styleId] : {};
                 const fontSize = style.fontSize || 13;
-                const fontFamily = style.fontFamily || 'Inter';
+                const fontFamily = style.fontFamily || 'DM Sans';
                 const bold = style.bold || false;
                 const val = cell.value || '';
                 const width = measureTextWidth(val, fontSize, fontFamily, bold);
@@ -128,10 +129,12 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
         rows.forEach(r => handleAutoFitRow(r));
     }, [activeSheet, activeCell, handleAutoFitRow]);
 
-    const handleFormatRowHeight = useCallback(() => {
+    const handleFormatRowHeight = useCallback(async () => {
         const p = activeCell ? parseCellId(activeCell) : null;
         const currentH = p && activeSheet.rowHeights[p.row] ? activeSheet.rowHeights[p.row] : DEFAULT_ROW_HEIGHT;
-        const val = window.prompt ? window.prompt('Row Height (in points/pixels):', String(currentH)) : null;
+        const val = onPrompt
+            ? await onPrompt({ title: 'Set Row Height', label: 'Row height in pixels (16–400)', defaultValue: String(currentH), confirmLabel: 'Apply' })
+            : null;
         if (!val) return;
         const parsed = parseInt(val, 10);
         if (!isNaN(parsed) && parsed >= 0) {
@@ -144,17 +147,19 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
             setSheets(prev => prev.map(s => {
                 if (s.id !== activeSheetId) return s;
                 const nextRowHeights = { ...s.rowHeights };
-                rows.forEach(r => { nextRowHeights[r] = parsed; });
+                rows.forEach(r => { nextRowHeights[r] = Math.min(400, Math.max(0, parsed)); });
                 return { ...s, rowHeights: nextRowHeights };
             }));
         }
-    }, [activeCell, activeSheet, activeSheetId, setSheets]);
+    }, [activeCell, activeSheet, activeSheetId, setSheets, onPrompt]);
 
-    const handleFormatColWidth = useCallback(() => {
+    const handleFormatColWidth = useCallback(async () => {
         const p = activeCell ? parseCellId(activeCell) : null;
         const colChar = p ? numToChar(p.col) : 'A';
         const currentW = activeSheet.columnWidths[colChar] || DEFAULT_COL_WIDTH;
-        const val = window.prompt ? window.prompt('Column Width (in characters/pixels):', String(currentW)) : null;
+        const val = onPrompt
+            ? await onPrompt({ title: 'Set Column Width', label: 'Column width in pixels (24–600)', defaultValue: String(currentW), confirmLabel: 'Apply' })
+            : null;
         if (!val) return;
         const parsed = parseInt(val, 10);
         if (!isNaN(parsed) && parsed >= 0) {
@@ -167,11 +172,11 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
             setSheets(prev => prev.map(s => {
                 if (s.id !== activeSheetId) return s;
                 const nextColWidths = { ...s.columnWidths };
-                cols.forEach(c => { nextColWidths[c] = parsed; });
+                cols.forEach(c => { nextColWidths[c] = Math.min(600, Math.max(0, parsed)); });
                 return { ...s, columnWidths: nextColWidths };
             }));
         }
-    }, [activeCell, activeSheet, activeSheetId, setSheets]);
+    }, [activeCell, activeSheet, activeSheetId, setSheets, onPrompt]);
 
     const handleHideRow = useCallback(() => {
         const p = activeCell ? parseCellId(activeCell) : null;
