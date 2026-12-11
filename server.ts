@@ -8,6 +8,7 @@ const HOST = '0.0.0.0';
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
   app.post('/api/ai', async (req, res) => {
@@ -63,7 +64,8 @@ Do not include markdown formatting (like \`\`\`json). Just raw content.`,
 
   if (isProd) {
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
+    app.get('/{*splat}', (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
