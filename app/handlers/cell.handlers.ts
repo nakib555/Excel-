@@ -155,20 +155,47 @@ export const useCellHandlers = ({
             const selection = sheet.selectionRange;
             if (selection.length < 2 && type !== 'unmerge') return sheet;
 
+            const coords = selection.map(id => parseCellId(id)).filter(Boolean) as { col: number; row: number }[];
+            if (coords.length === 0) return sheet;
+            const minCol = Math.min(...coords.map(c => c.col));
+            const maxCol = Math.max(...coords.map(c => c.col));
+            const minRow = Math.min(...coords.map(c => c.row));
+            const maxRow = Math.max(...coords.map(c => c.row));
+            const fullRangeStr = `${getCellId(minCol, minRow)}:${getCellId(maxCol, maxRow)}`;
+
             let newMerges = [...sheet.merges];
+            let nextCells = sheet.cells;
+            let nextStyles = sheet.styles;
+
             if (type === 'unmerge') {
-               const start = selection[0];
-               const end = selection[selection.length - 1];
-               const selRangeStr = `${start}:${end}`;
-               newMerges = newMerges.filter(m => !checkIntersect(m, selRangeStr));
+                newMerges = newMerges.filter(m => !checkIntersect(m, fullRangeStr));
+            } else if (type === 'across') {
+                newMerges = newMerges.filter(m => !checkIntersect(m, fullRangeStr));
+                for (let r = minRow; r <= maxRow; r++) {
+                    if (maxCol > minCol) {
+                        newMerges.push(`${getCellId(minCol, r)}:${getCellId(maxCol, r)}`);
+                    }
+                }
             } else {
-               const start = selection[0];
-               const end = selection[selection.length - 1];
-               const rangeStr = `${start}:${end}`;
-               newMerges = newMerges.filter(m => !checkIntersect(m, rangeStr));
-               newMerges.push(rangeStr);
+                newMerges = newMerges.filter(m => !checkIntersect(m, fullRangeStr));
+                newMerges.push(fullRangeStr);
+
+                if (type === 'center') {
+                    const masterId = getCellId(minCol, minRow);
+                    nextCells = { ...sheet.cells };
+                    const existing = nextCells[masterId] || { id: masterId, raw: '', value: '' };
+                    const curStyle = existing.styleId && nextStyles[existing.styleId] ? nextStyles[existing.styleId] : {};
+                    const res = getStyleId(nextStyles, {
+                        ...curStyle,
+                        align: 'center',
+                        verticalAlign: curStyle.verticalAlign || 'middle'
+                    });
+                    nextStyles = res.registry;
+                    nextCells[masterId] = { ...existing, styleId: res.id };
+                }
             }
-            return { ...sheet, merges: newMerges };
+
+            return { ...sheet, merges: newMerges, cells: nextCells, styles: nextStyles };
         }));
     }, [activeSheetId, setSheets]);
 
@@ -704,17 +731,33 @@ export const useCellHandlers = ({
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
             const nextCells: Record<CellId, CellData> = { ...sheet.cells };
-            
+
             for (let c = minCol; c <= maxCol; c++) {
                 for (let r = gridSize.rows - 1; r >= minRow; r--) {
                     const currId = getCellId(c, r);
                     const newId = getCellId(c, r + numRows);
                     if (nextCells[currId]) {
-                        nextCells[newId] = { ...nextCells[currId], id: newId };
+                        let newRaw = nextCells[currId].raw || '';
+                        if (newRaw.startsWith('=')) {
+                            newRaw = adjustFormulaReferences(newRaw, numRows, 0);
+                        }
+                        nextCells[newId] = { ...nextCells[currId], id: newId, raw: newRaw };
+                        updateCellInHF(newId, newRaw, sheet.name);
                         delete nextCells[currId];
+                        updateCellInHF(currId, '', sheet.name);
+                    } else if (nextCells[newId]) {
+                        delete nextCells[newId];
+                        updateCellInHF(newId, '', sheet.name);
                     }
                 }
             }
+
+            Object.keys(nextCells).forEach(cid => {
+                if (nextCells[cid]?.raw?.startsWith('=')) {
+                    nextCells[cid] = { ...nextCells[cid], value: getCellValueFromHF(cid, sheet.name) };
+                }
+            });
+
             return { ...sheet, cells: nextCells };
         }));
     }, [selectionRange, handleInsertRow, activeSheetId, gridSize.rows, setSheets]);
@@ -734,18 +777,31 @@ export const useCellHandlers = ({
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
             const nextCells: Record<CellId, CellData> = { ...sheet.cells };
-            
+
             for (let c = minCol; c <= maxCol; c++) {
                 for (let r = minRow; r < gridSize.rows; r++) {
                     const currId = getCellId(c, r);
                     const shiftedId = getCellId(c, r + numRows);
                     if (nextCells[shiftedId]) {
-                        nextCells[currId] = { ...nextCells[shiftedId], id: currId };
+                        let newRaw = nextCells[shiftedId].raw || '';
+                        if (newRaw.startsWith('=')) {
+                            newRaw = adjustFormulaReferences(newRaw, -numRows, 0);
+                        }
+                        nextCells[currId] = { ...nextCells[shiftedId], id: currId, raw: newRaw };
+                        updateCellInHF(currId, newRaw, sheet.name);
                     } else {
                         delete nextCells[currId];
+                        updateCellInHF(currId, '', sheet.name);
                     }
                 }
             }
+
+            Object.keys(nextCells).forEach(cid => {
+                if (nextCells[cid]?.raw?.startsWith('=')) {
+                    nextCells[cid] = { ...nextCells[cid], value: getCellValueFromHF(cid, sheet.name) };
+                }
+            });
+
             return { ...sheet, cells: nextCells };
         }));
     }, [selectionRange, handleDeleteRow, activeSheetId, gridSize.rows, setSheets]);
@@ -955,9 +1011,23 @@ export const useCellHandlers = ({
             } else if (ruleType === 'equal' || ruleType === 'duplicate') {
                 cfStyle = { bg: '#e0e7ff', color: '#3730a3', bold: true };
             } else if (ruleType === 'databar') {
-                cfStyle = { bg: '#e0f2fe', color: '#0369a1' };
+                const barTintMap: Record<string, { bg: string; color: string }> = {
+                    '#2563eb': { bg: '#dbeafe', color: '#1e40af' },
+                    '#10b981': { bg: '#d1fae5', color: '#065f46' },
+                    '#ef4444': { bg: '#fee2e2', color: '#991b1b' },
+                    '#f59e0b': { bg: '#fef3c7', color: '#92400e' },
+                    '#06b6d4': { bg: '#cffafe', color: '#155e75' },
+                    '#8b5cf6': { bg: '#ede9fe', color: '#5b21b6' },
+                };
+                const picked = typeof customVal === 'string' ? barTintMap[customVal.toLowerCase()] : undefined;
+                cfStyle = picked || { bg: '#e0f2fe', color: '#0369a1' };
             } else if (ruleType === 'colorscale') {
-                cfStyle = { bg: '#ecfdf5', color: '#065f46' };
+                const pickedBg = Array.isArray(customVal) && customVal[0] && customVal[0] !== '#ffffff'
+                    ? customVal[0]
+                    : Array.isArray(customVal) && customVal[1] && customVal[1] !== '#ffffff'
+                    ? customVal[1]
+                    : '#ecfdf5';
+                cfStyle = { bg: pickedBg, color: '#0f172a' };
             }
 
             const { id: newStyleId, registry: updatedReg } = getStyleId(registry, cfStyle);

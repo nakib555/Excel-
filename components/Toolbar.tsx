@@ -214,6 +214,8 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onNewWorkbook,
     onOpenShortcuts,
     onResetSize,
+    isLiveEditing = false,
+    onBlockedWhileEditing,
   } = props;
 
   const [mode, setMode] = useState<WorkspaceMode>('Format');
@@ -255,7 +257,22 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
   const currentIndent = currentStyle.indent || 0;
 
   return (
-    <header className="flex flex-col bg-white z-40 select-none">
+    <header
+      data-live-edit-guard="true"
+      onMouseDownCapture={(e) => {
+        if (isLiveEditing) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (isLiveEditing) {
+          e.stopPropagation();
+          e.preventDefault();
+          onBlockedWhileEditing?.();
+        }
+      }}
+      className="flex flex-col bg-white z-40 select-none"
+    >
       {/* Tier 1: Workspace Header */}
       <div className="h-11 md:h-12 bg-white border-b border-slate-200 px-2.5 md:px-4 flex items-center justify-between gap-2">
         {/* Brand + Context */}

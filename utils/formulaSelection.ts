@@ -287,3 +287,28 @@ export const autoCloseFormulaParens = (formula: string): string => {
   return openCount > 0 ? formula + ')'.repeat(openCount) : formula;
 };
 
+/**
+ * Checks whether a live formula draft is clearly unfinished (empty '=', unclosed '(', or trailing operator).
+ */
+export const isIncompleteFormula = (formula: string): boolean => {
+  if (!formula || !formula.startsWith('=')) return false;
+  const trimmed = formula.trimEnd();
+  if (trimmed === '=') return true;
+
+  let openCount = 0;
+  let inQuotes = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (!inQuotes) {
+      if (ch === '(') openCount++;
+      else if (ch === ')' && openCount > 0) openCount--;
+    }
+  }
+  if (openCount > 0) return true;
+  if (!inQuotes && /[+\-*/^&<>=,(;:]$/.test(trimmed)) return true;
+  return false;
+};
+
+

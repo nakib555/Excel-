@@ -24,6 +24,8 @@ interface StatusBarProps {
   canUndo?: boolean;
   canRedo?: boolean;
   onOpenShortcuts?: () => void;
+  isLiveEditing?: boolean;
+  onBlockedWhileEditing?: () => void;
 }
 
 const StatusBar: React.FC<StatusBarProps> = ({
@@ -37,14 +39,31 @@ const StatusBar: React.FC<StatusBarProps> = ({
   onRedo,
   canUndo,
   canRedo,
-  onOpenShortcuts
+  onOpenShortcuts,
+  isLiveEditing = false,
+  onBlockedWhileEditing
 }) => {
   const displayZoom = Math.round(zoom * 100);
   const handleZoomIn = () => onZoomChange(Math.min(4, (displayZoom + 10) / 100));
   const handleZoomOut = () => onZoomChange(Math.max(0.25, (displayZoom - 10) / 100));
 
   return (
-    <footer className="hidden md:flex h-8 bg-white text-slate-600 border-t border-slate-200 items-center justify-between px-3 md:px-4 text-[11px] select-none z-50">
+    <footer
+      data-live-edit-guard="true"
+      onMouseDownCapture={(e) => {
+        if (isLiveEditing) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (isLiveEditing) {
+          e.stopPropagation();
+          e.preventDefault();
+          onBlockedWhileEditing?.();
+        }
+      }}
+      className="hidden md:flex h-8 bg-white text-slate-600 border-t border-slate-200 items-center justify-between px-3 md:px-4 text-[11px] select-none z-50"
+    >
       {/* Left: Undo/Redo, Gridlines & Shortcuts */}
       <div className="flex items-center gap-3 overflow-hidden">
         <div className="flex items-center gap-0.5">

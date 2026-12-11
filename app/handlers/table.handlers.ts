@@ -121,7 +121,11 @@ export const useTableHandlers = ({ setSheets, activeSheetId, setCreateTableState
             if (sheet.id !== activeSheetId) return sheet;
 
             const nextTables = { ...sheet.tables };
-            const tableId = `Table${Object.keys(nextTables).length + 1}`;
+            let tableNum = 1;
+            while (nextTables[`Table${tableNum}`]) {
+                tableNum++;
+            }
+            const tableId = `Table${tableNum}`;
             const newTable: Table = {
                 id: tableId,
                 name: tableId,

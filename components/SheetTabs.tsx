@@ -14,6 +14,8 @@ interface SheetTabsProps {
   onRename?: (id: string, newName: string) => void;
   onDelete?: (id: string) => void;
   onDuplicate?: (id: string) => void;
+  isLiveEditing?: boolean;
+  onBlockedWhileEditing?: () => void;
 }
 
 const SheetTabs: React.FC<SheetTabsProps> = ({ 
@@ -23,7 +25,9 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
   onAdd,
   onRename,
   onDelete,
-  onDuplicate
+  onDuplicate,
+  isLiveEditing = false,
+  onBlockedWhileEditing
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
@@ -124,7 +128,22 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
   }, [activeSheetId]);
 
   return (
-    <div className="hidden md:flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative">
+    <div
+      data-live-edit-guard="true"
+      onMouseDownCapture={(e) => {
+        if (isLiveEditing) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (isLiveEditing) {
+          e.stopPropagation();
+          e.preventDefault();
+          onBlockedWhileEditing?.();
+        }
+      }}
+      className="hidden md:flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative"
+    >
       
       {/* Scroll Controls */}
       <div className="flex items-center gap-0.5 mr-1 flex-shrink-0">

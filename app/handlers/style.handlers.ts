@@ -13,14 +13,18 @@ export const useStyleHandlers = ({ setSheets, activeSheetId }: UseStyleHandlersP
     
     const handleStyleChange = useCallback((key: keyof CellStyle, value: any) => {
         setSheets(prevSheets => prevSheets.map(sheet => {
-            if (sheet.id !== activeSheetId || !sheet.selectionRange) return sheet;
+            if (sheet.id !== activeSheetId) return sheet;
+            const targetRange = sheet.selectionRange && sheet.selectionRange.length > 0
+                ? sheet.selectionRange
+                : (sheet.activeCell ? [sheet.activeCell] : []);
+            if (targetRange.length === 0) return sheet;
             
             const nextCells: Record<string, CellData> = { ...sheet.cells };
             let nextStyles: Record<string, CellStyle> = { ...sheet.styles };
             const nextRowHeights = { ...sheet.rowHeights };
             const nextColWidths = { ...sheet.columnWidths };
             
-            sheet.selectionRange.forEach(id => {
+            targetRange.forEach(id => {
                 const existing = nextCells[id];
                 const cell: CellData = existing ? { ...existing } : { id, raw: '', value: '' };
                 
@@ -83,14 +87,18 @@ export const useStyleHandlers = ({ setSheets, activeSheetId }: UseStyleHandlersP
 
     const handleApplyFullStyle = useCallback((newStyle: CellStyle) => {
         setSheets(prevSheets => prevSheets.map(sheet => {
-            if (sheet.id !== activeSheetId || !sheet.selectionRange) return sheet;
+            if (sheet.id !== activeSheetId) return sheet;
+            const targetRange = sheet.selectionRange && sheet.selectionRange.length > 0
+                ? sheet.selectionRange
+                : (sheet.activeCell ? [sheet.activeCell] : []);
+            if (targetRange.length === 0) return sheet;
             
             const nextCells: Record<string, CellData> = { ...sheet.cells };
             let nextStyles: Record<string, CellStyle> = { ...sheet.styles };
             const nextRowHeights = { ...sheet.rowHeights };
             const nextColWidths = { ...sheet.columnWidths };
             
-            sheet.selectionRange.forEach(id => {
+            targetRange.forEach(id => {
                 const existing = nextCells[id];
                 const cell: CellData = existing ? { ...existing } : { id, raw: '', value: '' };
                 

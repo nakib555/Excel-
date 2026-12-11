@@ -22,6 +22,8 @@ interface MobileBottomBarProps {
   onOpenFunctions?: () => void;
   onOpenTools: () => void;
   onOpenFind: () => void;
+  isLiveEditing?: boolean;
+  onBlockedWhileEditing?: () => void;
 }
 
 export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
@@ -35,9 +37,26 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   onOpenFunctions,
   onOpenTools,
   onOpenFind,
+  isLiveEditing = false,
+  onBlockedWhileEditing,
 }) => {
   return (
-    <div className="md:hidden flex flex-col flex-shrink-0 z-40 bg-white border-t border-slate-200 pb-safe">
+    <div
+      data-live-edit-guard="true"
+      onMouseDownCapture={(e) => {
+        if (isLiveEditing) {
+          e.preventDefault();
+        }
+      }}
+      onClickCapture={(e) => {
+        if (isLiveEditing) {
+          e.stopPropagation();
+          e.preventDefault();
+          onBlockedWhileEditing?.();
+        }
+      }}
+      className="md:hidden flex flex-col flex-shrink-0 z-40 bg-white border-t border-slate-200 pb-safe"
+    >
       {/* Compact Selection Stats Strip (parity with Desktop StatusBar) */}
       {stats && stats.count > 1 && (
         <div className="px-3 py-1 bg-slate-50/90 border-b border-slate-200/80 flex items-center justify-between text-[11px] text-slate-600 font-mono tabular-nums overflow-x-auto no-scrollbar gap-3">

@@ -1,69 +1,101 @@
 
 import React, { useCallback, useRef } from 'react';
 import { Sheet, CellData, CellId } from '../../types';
-import { parseCellId, getCellId } from '../../utils';
+import { parseCellId, getCellId, adjustFormulaReferences, updateCellInHF, getCellValueFromHF } from '../../utils';
 
 interface UseClipboardHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
     activeSheetId: string;
+    activeSheetName: string;
     activeCell: string | null;
     selectionRange: string[] | null;
     cells: Record<string, CellData>;
 }
 
-export const useClipboardHandlers = ({ setSheets, activeSheetId, activeCell, selectionRange, cells }: UseClipboardHandlersProps) => {
+const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName: string) => {
+    Object.keys(nextCells).forEach((cid) => {
+        if (nextCells[cid]?.raw?.startsWith('=')) {
+            nextCells[cid] = {
+                ...nextCells[cid],
+                value: getCellValueFromHF(cid, sheetName)
+            };
+        }
+    });
+};
+
+export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName, activeCell, selectionRange, cells }: UseClipboardHandlersProps) => {
     const clipboardRef = useRef<{ cells: Record<CellId, CellData>; baseRow: number; baseCol: number } | null>(null);
 
     const handleCopy = useCallback(() => {
-        if (selectionRange) {
-            const c: Record<string, CellData> = {};
-            selectionRange.forEach(id => {
-                if (cells[id]) {
-                    c[id] = JSON.parse(JSON.stringify(cells[id]));
-                }
-            });
-            const p = parseCellId(selectionRange[0])!;
-            clipboardRef.current = { cells: c, baseRow: p.row, baseCol: p.col };
-        }
-    }, [selectionRange, cells]);
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
+        if (targets.length === 0) return;
+
+        const c: Record<string, CellData> = {};
+        targets.forEach(id => {
+            if (cells[id]) {
+                c[id] = JSON.parse(JSON.stringify(cells[id]));
+            }
+        });
+        const p = parseCellId(targets[0]);
+        if (!p) return;
+        clipboardRef.current = { cells: c, baseRow: p.row, baseCol: p.col };
+    }, [selectionRange, activeCell, cells]);
 
     const handleCut = useCallback(() => {
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
+        if (targets.length === 0) return;
+
         handleCopy();
         setSheets(p => p.map(s => {
             if (s.id !== activeSheetId) return s;
             const newCells = { ...s.cells };
-            if (selectionRange) {
-                selectionRange.forEach(id => {
-                    delete newCells[id];
-                });
-            }
+            targets.forEach(id => {
+                delete newCells[id];
+                updateCellInHF(id, '', activeSheetName);
+            });
+            recalculateFormulaCells(newCells, activeSheetName);
             return { ...s, cells: newCells };
         }));
-    }, [handleCopy, activeSheetId, selectionRange, setSheets]);
+    }, [handleCopy, activeSheetId, activeSheetName, selectionRange, activeCell, setSheets]);
 
     const handlePaste = useCallback(() => {
-        if (clipboardRef.current && activeCell) {
-            const { cells: cc, baseRow, baseCol } = clipboardRef.current;
-            const t = parseCellId(activeCell)!;
-            
-            setSheets(p => p.map(s => {
-                if (s.id !== activeSheetId) return s;
-                
-                const newCells = Object.values(cc).reduce((acc: Record<string, CellData>, c: CellData) => {
-                    const o = parseCellId(c.id);
-                    if (o) {
-                        const nid = getCellId(t.col + (o.col - baseCol), t.row + (o.row - baseRow));
-                        acc[nid] = { ...c, id: nid };
-                    }
-                    return acc;
-                }, {} as Record<string, CellData>);
+        if (!clipboardRef.current || !activeCell) return;
+        const { cells: cc, baseRow, baseCol } = clipboardRef.current;
+        const t = parseCellId(activeCell);
+        if (!t) return;
 
-                return Object.assign({}, s, { 
-                    cells: Object.assign({}, s.cells, newCells)
-                });
-            }));
-        }
-    }, [activeCell, activeSheetId, setSheets]);
+        setSheets(p => p.map(s => {
+            if (s.id !== activeSheetId) return s;
+
+            const nextCells = { ...s.cells };
+            Object.values(cc).forEach((c: CellData) => {
+                const o = parseCellId(c.id);
+                if (!o) return;
+                const dRow = o.row - baseRow;
+                const dCol = o.col - baseCol;
+                const nid = getCellId(t.col + dCol, t.row + dRow);
+
+                let nextRaw = c.raw || '';
+                if (nextRaw.startsWith('=')) {
+                    nextRaw = adjustFormulaReferences(nextRaw, dRow, dCol);
+                }
+                updateCellInHF(nid, nextRaw, activeSheetName);
+                nextCells[nid] = {
+                    ...c,
+                    id: nid,
+                    raw: nextRaw,
+                    value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                };
+            });
+
+            recalculateFormulaCells(nextCells, activeSheetName);
+            return { ...s, cells: nextCells };
+        }));
+    }, [activeCell, activeSheetId, activeSheetName, setSheets]);
 
     const [isFormatPainterActive, setIsFormatPainterActive] = React.useState(false);
     const formatPainterStyleIdRef = useRef<string | undefined>(undefined);
@@ -96,49 +128,71 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeCell, sel
     const handlePasteSpecial = useCallback((mode: 'all' | 'formulas' | 'values' | 'formats' | 'transpose') => {
         if (!clipboardRef.current || !activeCell) return;
         const { cells: cc, baseRow, baseCol } = clipboardRef.current;
-        const t = parseCellId(activeCell)!;
+        const t = parseCellId(activeCell);
+        if (!t) return;
 
         setSheets(p => p.map(s => {
             if (s.id !== activeSheetId) return s;
             const newCells = { ...s.cells };
-            
+
             Object.values(cc).forEach((c: CellData) => {
                 const o = parseCellId(c.id);
                 if (!o) return;
-                
+
+                const dCol = o.col - baseCol;
+                const dRow = o.row - baseRow;
                 let nid: CellId;
                 if (mode === 'transpose') {
-                    const dCol = o.col - baseCol;
-                    const dRow = o.row - baseRow;
                     nid = getCellId(t.col + dRow, t.row + dCol);
                 } else {
-                    nid = getCellId(t.col + (o.col - baseCol), t.row + (o.row - baseRow));
+                    nid = getCellId(t.col + dCol, t.row + dRow);
                 }
 
                 const existing = newCells[nid] || { id: nid, raw: '', value: '' };
 
                 if (mode === 'values') {
-                    newCells[nid] = { ...existing, raw: c.value || c.raw, value: c.value || c.raw };
+                    const valStr = c.value || c.raw || '';
+                    updateCellInHF(nid, valStr, activeSheetName);
+                    newCells[nid] = { ...existing, raw: valStr, value: valStr };
                 } else if (mode === 'formats') {
                     newCells[nid] = { ...existing, styleId: c.styleId };
                 } else if (mode === 'formulas') {
-                    newCells[nid] = { ...existing, raw: c.raw, value: c.value };
+                    const nextRaw = c.raw?.startsWith('=')
+                        ? adjustFormulaReferences(c.raw, dRow, dCol)
+                        : (c.raw || '');
+                    updateCellInHF(nid, nextRaw, activeSheetName);
+                    newCells[nid] = {
+                        ...existing,
+                        raw: nextRaw,
+                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                    };
                 } else {
-                    newCells[nid] = { ...c, id: nid };
+                    const nextRaw = c.raw || '';
+                    updateCellInHF(nid, nextRaw, activeSheetName);
+                    newCells[nid] = {
+                        ...c,
+                        id: nid,
+                        raw: nextRaw,
+                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                    };
                 }
             });
 
+            if (mode !== 'formats') {
+                recalculateFormulaCells(newCells, activeSheetName);
+            }
+
             return { ...s, cells: newCells };
         }));
-    }, [activeCell, activeSheetId, setSheets]);
+    }, [activeCell, activeSheetId, activeSheetName, setSheets]);
 
-    return { 
-        handleCopy, 
-        handleCut, 
-        handlePaste, 
+    return {
+        handleCopy,
+        handleCut,
+        handlePaste,
         handlePasteSpecial,
-        handleStartFormatPainter, 
-        handleApplyFormatPainter, 
-        isFormatPainterActive 
+        handleStartFormatPainter,
+        handleApplyFormatPainter,
+        isFormatPainterActive
     };
 };

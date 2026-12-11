@@ -26,6 +26,7 @@ import {
   MergeMap,
   extractFormulaReferences,
   isFormulaPointContext,
+  isIncompleteFormula,
   autoCloseFormulaParens,
   previewFormulaInHF,
   getActiveFunctionContext,
@@ -88,6 +89,10 @@ interface GridProps {
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
   onFormulaPointRange?: (startId: string, endId: string, isFinal: boolean) => void;
   activeSheetName?: string;
+  isExternalEditBlocking?: boolean;
+  onLiveEditChange?: (edit: { cellId: string; source: 'grid'; draft: string; initialValue: string; isDirty: boolean } | null) => void;
+  onIncompleteFormulaBlur?: (cellId: string) => void;
+  guardPulseCount?: number;
 }
 
 const CommentTooltip = ({ text, rect }: { text: string; rect: DOMRect }) => {
@@ -312,6 +317,8 @@ interface CustomCellRendererExtraProps {
   onMouseEnter: (id: string) => void;
   onCellClick: (id: string, isShift: boolean) => void;
   isFormulaPointingEnabled: boolean;
+  guardHighlight?: boolean;
+  onIncompleteFormulaBlur?: (cellId: string) => void;
   onContextMenu?: (e: React.MouseEvent, cellId: string) => void;
   activeFilterCellId: string | null;
   onOpenFilterMenu: (cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => void;
@@ -352,6 +359,8 @@ const CustomCellRenderer = memo(
     onMouseEnter,
     onCellClick,
     isFormulaPointingEnabled,
+    guardHighlight = false,
+    onIncompleteFormulaBlur,
     onContextMenu,
     activeFilterCellId,
     onOpenFilterMenu
@@ -706,9 +715,19 @@ const CustomCellRenderer = memo(
                 skipNextBlurRef.current = false;
                 return;
               }
+              if (isIncompleteFormula(editingValue)) {
+                onIncompleteFormulaBlur?.(cellId);
+                requestAnimationFrame(() => {
+                  inputRef.current?.focus();
+                });
+                return;
+              }
               onCommitInlineEdit(cellId, editingValue);
             }}
-            className="absolute top-0 left-0 min-w-full h-full z-[80] bg-white text-slate-900 px-1.5 outline-none ring-2 ring-blue-600 font-sans text-inherit shadow-md rounded-[2px]"
+            className={cn(
+              'absolute top-0 left-0 min-w-full h-full z-[80] bg-white text-slate-900 px-1.5 outline-none ring-2 font-sans text-inherit shadow-md rounded-[2px]',
+              guardHighlight ? 'ring-amber-500' : 'ring-blue-600'
+            )}
             style={{
               fontVariantNumeric: 'tabular-nums',
               width: editingValue.length > 10 ? `${Math.min(360, editingValue.length * 8.5 + 28)}px` : '100%'
@@ -923,6 +942,7 @@ const CustomCellRenderer = memo(
     if (prev.isFilling !== next.isFilling) return false;
     if (prev.isTouch !== next.isTouch) return false;
     if (prev.isFormulaPointingEnabled !== next.isFormulaPointingEnabled) return false;
+    if (isEditing && prev.guardHighlight !== next.guardHighlight) return false;
 
     return true;
   }
@@ -965,7 +985,11 @@ const Grid: React.FC<GridProps> = ({
   formulaSession,
   onFormulaSessionChange,
   onFormulaPointRange,
-  activeSheetName = 'Budget 2024'
+  activeSheetName = 'Budget 2024',
+  isExternalEditBlocking = false,
+  onLiveEditChange,
+  onIncompleteFormulaBlur,
+  guardPulseCount = 0
 }) => {
   const [isTouch, setIsTouch] = useState(false);
   const gridRef = useRef<DataGridHandle>(null);
@@ -977,6 +1001,8 @@ const Grid: React.FC<GridProps> = ({
 
   const [editingCellId, setEditingCellId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState<string>('');
+  const inlineInitialValueRef = useRef<string>('');
+  const [showGridGuardHighlight, setShowGridGuardHighlight] = useState(false);
   const inlineCursorRef = useRef<number>(0);
   const [inlineCursorPos, setInlineCursorPos] = useState<number>(0);
   const [inlineSuggestions, setInlineSuggestions] = useState<string[]>([]);
@@ -1025,6 +1051,13 @@ const Grid: React.FC<GridProps> = ({
       return;
     }
     setEditingValue(formulaSession.draft);
+    onLiveEditChange?.({
+      cellId: editingCellId,
+      source: 'grid',
+      draft: formulaSession.draft,
+      initialValue: inlineInitialValueRef.current,
+      isDirty: formulaSession.draft !== inlineInitialValueRef.current
+    });
     inlineCursorRef.current = formulaSession.cursor;
     requestAnimationFrame(() => {
       const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLInputElement | null;
@@ -1038,7 +1071,22 @@ const Grid: React.FC<GridProps> = ({
         }
       }
     });
-  }, [formulaSession, editingCellId, editingValue]);
+  }, [formulaSession, editingCellId, editingValue, onLiveEditChange]);
+
+  // Pulse amber outline and keep focus when user tries to leave an unfinished inline Grid edit
+  useEffect(() => {
+    if (guardPulseCount > 0 && editingCellId) {
+      setShowGridGuardHighlight(true);
+      requestAnimationFrame(() => {
+        const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLInputElement | null;
+        if (inputEl && document.activeElement !== inputEl) {
+          inputEl.focus();
+        }
+      });
+      const timer = setTimeout(() => setShowGridGuardHighlight(false), 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [guardPulseCount, editingCellId]);
 
   const refreshInlineAssist = useCallback((val: string, cursor: number) => {
     if (!val || !val.startsWith('=')) {
@@ -1080,9 +1128,23 @@ const Grid: React.FC<GridProps> = ({
 
   const handleStartInlineEdit = useCallback(
     (id: string, initialValue?: string) => {
-      const val = initialValue !== undefined ? initialValue : cells[id]?.raw || '';
+      if (isExternalEditBlocking) {
+        onIncompleteFormulaBlur?.(id);
+        return;
+      }
+      const baseline = cells[id]?.raw || '';
+      const val = initialValue !== undefined ? initialValue : baseline;
+      inlineInitialValueRef.current = baseline;
       setEditingCellId(id);
       setEditingValue(val);
+      setShowGridGuardHighlight(false);
+      onLiveEditChange?.({
+        cellId: id,
+        source: 'grid',
+        draft: val,
+        initialValue: baseline,
+        isDirty: val !== baseline
+      });
       inlineCursorRef.current = val.length;
       setInlineCursorPos(val.length);
       setInlineSuggestions([]);
@@ -1097,7 +1159,7 @@ const Grid: React.FC<GridProps> = ({
         });
       }
     },
-    [cells, onFormulaSessionChange, refreshInlineAssist]
+    [isExternalEditBlocking, onIncompleteFormulaBlur, cells, onLiveEditChange, onFormulaSessionChange, refreshInlineAssist]
   );
 
   const handleInlineValueChange = useCallback(
@@ -1108,6 +1170,13 @@ const Grid: React.FC<GridProps> = ({
       setInlineCursorPos(nextCursor);
       refreshInlineAssist(val, nextCursor);
       if (editingCellId) {
+        onLiveEditChange?.({
+          cellId: editingCellId,
+          source: 'grid',
+          draft: val,
+          initialValue: inlineInitialValueRef.current,
+          isDirty: val !== inlineInitialValueRef.current
+        });
         if (val.startsWith('=')) {
           onFormulaSessionChange?.({
             cellId: editingCellId,
@@ -1120,7 +1189,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }
     },
-    [editingCellId, onFormulaSessionChange, formulaSession?.source, refreshInlineAssist]
+    [editingCellId, onLiveEditChange, onFormulaSessionChange, formulaSession?.source, refreshInlineAssist]
   );
 
   const handleInlineCursorChange = useCallback(
@@ -1209,24 +1278,28 @@ const Grid: React.FC<GridProps> = ({
       const finalValue = value.startsWith('=') ? autoCloseFormulaParens(value) : value;
       onCellChange(id, finalValue);
       setEditingCellId(null);
+      setShowGridGuardHighlight(false);
       setInlineSuggestions([]);
       setInlineTriggerToken(null);
       setInlineEditorRect(null);
+      onLiveEditChange?.(null);
       onFormulaSessionChange?.(null);
       if (nextDir) {
         onNavigate(nextDir, false);
       }
     },
-    [onCellChange, onNavigate, onFormulaSessionChange]
+    [onCellChange, onNavigate, onLiveEditChange, onFormulaSessionChange]
   );
 
   const handleCancelInlineEdit = useCallback(() => {
     setEditingCellId(null);
+    setShowGridGuardHighlight(false);
     setInlineSuggestions([]);
     setInlineTriggerToken(null);
     setInlineEditorRect(null);
+    onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
-  }, [onFormulaSessionChange]);
+  }, [onLiveEditChange, onFormulaSessionChange]);
 
   const inlineActiveFunctionHelp = useMemo(() => {
     if (!editingCellId || !editingValue.startsWith('=')) return null;
@@ -1263,7 +1336,7 @@ const Grid: React.FC<GridProps> = ({
   // Desktop F2 and type-to-edit support on active cell
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (editingCellId || !activeCell) return;
+      if (editingCellId || !activeCell || isExternalEditBlocking) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1287,7 +1360,7 @@ const Grid: React.FC<GridProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCell, editingCellId, handleStartInlineEdit]);
+  }, [activeCell, editingCellId, isExternalEditBlocking, handleStartInlineEdit]);
 
   const handleScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
@@ -1463,6 +1536,8 @@ const Grid: React.FC<GridProps> = ({
           onMouseEnter: handleMouseEnter,
           onCellClick,
           isFormulaPointingEnabled,
+          guardHighlight: showGridGuardHighlight,
+          onIncompleteFormulaBlur,
           onContextMenu,
           activeFilterCellId: activeFilterMenu?.cellId ?? null,
           onOpenFilterMenu: handleOpenFilterMenu
@@ -1521,6 +1596,8 @@ const Grid: React.FC<GridProps> = ({
     editingValue,
     activeFilterMenu,
     isFormulaPointingEnabled,
+    showGridGuardHighlight,
+    onIncompleteFormulaBlur,
     onFormulaPointRange,
     renderRowHeaderCell,
     handleInlineValueChange,

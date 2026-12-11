@@ -29,6 +29,14 @@ import { CellStyle } from '../types';
 import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 import FunctionBrowserPanel from './FunctionBrowserPanel';
 
+export interface MobileLiveEdit {
+  cellId: string;
+  source: 'mobile';
+  draft: string;
+  initialValue: string;
+  isDirty: boolean;
+}
+
 interface MobileCellEditorSheetProps {
   isOpen: boolean;
   initialView?: 'edit' | 'functions';
@@ -44,6 +52,8 @@ interface MobileCellEditorSheetProps {
   onNavigate?: (direction: 'down' | 'right') => void;
   formulaSession?: FormulaPointSession | null;
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
+  onLiveEditChange?: (edit: MobileLiveEdit | null) => void;
+  guardPulseCount?: number;
 }
 
 const OPERATOR_CHIPS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
@@ -63,13 +73,23 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   onNavigate,
   formulaSession,
   onFormulaSessionChange,
+  onLiveEditChange,
+  guardPulseCount = 0,
 }) => {
   const [draft, setDraft] = useState(rawValue);
+  const [baselineValue, setBaselineValue] = useState(rawValue);
   const [cursorPos, setCursorPos] = useState(rawValue.length);
   const [activeView, setActiveView] = useState<'edit' | 'functions'>(initialView);
   const [isTall, setIsTall] = useState(false);
   const [isPickingOnGrid, setIsPickingOnGrid] = useState(false);
+  const [showGuardHighlight, setShowGuardHighlight] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const prevOpenCellRef = useRef<{ open: boolean; cellId: string | null }>({ open: false, cellId: null });
+  const draftRef = useRef(draft);
+  const cursorPosRef = useRef(cursorPos);
+
+  draftRef.current = draft;
+  cursorPosRef.current = cursorPos;
 
   // Sync active view when caller requests editor vs fx mode
   useEffect(() => {
@@ -78,13 +98,19 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     }
   }, [isOpen, initialView]);
 
-  // Sync draft when sheet opens or active cell changes
+  // Sync draft only when opening the sheet or switching to a new cell (never clobber unsaved edits on style re-renders)
   useEffect(() => {
-    if (isOpen && cellId) {
+    const prev = prevOpenCellRef.current;
+    const newlyOpened = isOpen && !prev.open;
+    const switchedCell = isOpen && cellId !== prev.cellId;
+    prevOpenCellRef.current = { open: isOpen, cellId };
+
+    if (isOpen && cellId && (newlyOpened || switchedCell)) {
       const initial =
         formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
           ? formulaSession.draft
           : rawValue;
+      setBaselineValue(rawValue);
       setDraft(initial);
       setCursorPos(initial.length);
       if (!isPickingOnGrid && initialView === 'edit') {
@@ -96,10 +122,39 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
           }
         }, 50);
       }
-    } else if (!isOpen) {
+    } else if (!isOpen && prev.open) {
       setIsPickingOnGrid(false);
+      setShowGuardHighlight(false);
+      onLiveEditChange?.(null);
     }
-  }, [isOpen, cellId, rawValue]);
+  }, [isOpen, cellId, rawValue, formulaSession, initialView, isPickingOnGrid, onLiveEditChange]);
+
+  // Report live edit status to parent orchestrator
+  useEffect(() => {
+    if (!isOpen || !cellId) {
+      onLiveEditChange?.(null);
+      return;
+    }
+    onLiveEditChange?.({
+      cellId,
+      source: 'mobile',
+      draft,
+      initialValue: baselineValue,
+      isDirty: draft !== baselineValue,
+    });
+  }, [isOpen, cellId, draft, baselineValue, onLiveEditChange]);
+
+  // Visual highlight when user tries to navigate away during an unfinished live edit
+  useEffect(() => {
+    if (guardPulseCount > 0 && isOpen && cellId) {
+      setShowGuardHighlight(true);
+      if (!isPickingOnGrid && activeView === 'edit' && inputRef.current) {
+        inputRef.current.focus();
+      }
+      const timer = setTimeout(() => setShowGuardHighlight(false), 1600);
+      return () => clearTimeout(timer);
+    }
+  }, [guardPulseCount, isOpen, cellId, isPickingOnGrid, activeView]);
 
   // Receive live pointed range insertions from Grid when isPickingOnGrid is active
   useEffect(() => {
@@ -112,7 +167,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     ) {
       return;
     }
-    if (formulaSession.draft !== draft || formulaSession.cursor !== cursorPos) {
+    if (formulaSession.draft !== draftRef.current || formulaSession.cursor !== cursorPosRef.current) {
       setDraft(formulaSession.draft);
       setCursorPos(formulaSession.cursor);
     }
@@ -129,13 +184,14 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
           if (cellId) {
             onFormulaSessionChange?.({
               cellId,
-              draft,
-              cursor: cursorPos,
+              draft: draftRef.current,
+              cursor: cursorPosRef.current,
               source: 'mobile',
               isPickingOnGrid: false,
             });
           }
         } else {
+          onLiveEditChange?.(null);
           onFormulaSessionChange?.(null);
           onClose();
         }
@@ -143,7 +199,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isPickingOnGrid, cellId, draft, cursorPos, onFormulaSessionChange, onClose]);
+  }, [isOpen, isPickingOnGrid, cellId, onFormulaSessionChange, onLiveEditChange, onClose]);
 
   const publishSession = useCallback(
     (nextDraft: string, nextCursor: number, picking: boolean) => {
@@ -219,6 +275,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
   const insertToken = (token: string) => {
     const el = inputRef.current;
+    const isInputFocused = Boolean(el && document.activeElement === el);
     let next: string;
     let nextPos: number;
 
@@ -227,8 +284,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       nextPos = 1;
     } else {
       const base = draft;
-      const start = el ? (el.selectionStart ?? cursorPos) : cursorPos;
-      const end = el ? (el.selectionEnd ?? cursorPos) : cursorPos;
+      const start = isInputFocused ? (el!.selectionStart ?? cursorPos) : cursorPos;
+      const end = isInputFocused ? (el!.selectionEnd ?? cursorPos) : cursorPos;
       const safeStart = Math.max(0, Math.min(start, base.length));
       const safeEnd = Math.max(safeStart, Math.min(end, base.length));
       next = base.slice(0, safeStart) + token + base.slice(safeEnd);
@@ -239,18 +296,23 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     setCursorPos(nextPos);
     publishSession(next, nextPos, isPickingOnGrid);
 
-    if (!isPickingOnGrid) {
-      setTimeout(() => {
-        if (inputRef.current) {
+    setTimeout(() => {
+      if (inputRef.current) {
+        if (!isPickingOnGrid) {
           inputRef.current.focus();
-          inputRef.current.setSelectionRange(nextPos, nextPos);
         }
-      }, 0);
-    }
+        try {
+          inputRef.current.setSelectionRange(nextPos, nextPos);
+        } catch {
+          // ignore selection range update when unfocused
+        }
+      }
+    }, 0);
   };
 
   const handleSelectFunction = (fnName: string) => {
     const el = inputRef.current;
+    const isInputFocused = Boolean(el && document.activeElement === el);
     const call = `${fnName}(`;
     let next: string;
     let nextPos: number;
@@ -262,8 +324,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       next = `=${call}${draft})`;
       nextPos = `=${call}`.length;
     } else {
-      const start = el ? (el.selectionStart ?? cursorPos) : cursorPos;
-      const end = el ? (el.selectionEnd ?? cursorPos) : cursorPos;
+      const start = isInputFocused ? (el!.selectionStart ?? cursorPos) : cursorPos;
+      const end = isInputFocused ? (el!.selectionEnd ?? cursorPos) : cursorPos;
       const safeStart = Math.max(0, Math.min(start, draft.length));
       const safeEnd = Math.max(safeStart, Math.min(end, draft.length));
       const suffix = draft.slice(safeEnd);
@@ -338,7 +400,10 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
   const commit = (move?: 'down' | 'right') => {
     const finalVal = draft.startsWith('=') ? autoCloseFormulaParens(draft) : draft;
+    setBaselineValue(finalVal);
+    setShowGuardHighlight(false);
     onSave(cellId, finalVal);
+    onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     setIsPickingOnGrid(false);
     if (move && onNavigate) {
@@ -349,6 +414,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   };
 
   const closeSheet = () => {
+    setShowGuardHighlight(false);
+    onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     setIsPickingOnGrid(false);
     onClose();
@@ -457,13 +524,24 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
           <button
             type="button"
             onClick={closeSheet}
-            aria-label="Close editor"
-            className="h-7 w-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            aria-label="Cancel and close editor"
+            className={cn(
+              'h-7 w-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer',
+              showGuardHighlight
+                ? 'bg-amber-100 text-rose-600 ring-2 ring-amber-400'
+                : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+            )}
           >
             <X size={16} />
           </button>
         </div>
       </div>
+
+      {showGuardHighlight && (
+        <div className="px-3 py-1 bg-amber-50 border-b border-amber-200 text-[11px] font-medium text-amber-900 flex items-center justify-between flex-shrink-0">
+          <span>Unsaved live edit in {cellId} — tap Done (✓) or Cancel (✕) first.</span>
+        </div>
+      )}
 
       {/* Body */}
       {activeView === 'edit' ? (
@@ -649,7 +727,10 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
         <button
           type="button"
           onClick={() => commit()}
-          className="min-h-[38px] px-4 rounded-lg bg-blue-600 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 active:bg-blue-700 cursor-pointer shadow-xs"
+          className={cn(
+            'min-h-[38px] px-4 rounded-lg bg-blue-600 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 active:bg-blue-700 cursor-pointer shadow-xs',
+            showGuardHighlight && 'ring-2 ring-amber-400 ring-offset-1'
+          )}
         >
           <Check size={15} />
           <span>Done</span>

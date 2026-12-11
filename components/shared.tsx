@@ -113,6 +113,8 @@ export interface TabProps {
   onRemoveDuplicates?: () => void;
   onTextToColumns?: () => void;
   chartsCount?: number;
+  isLiveEditing?: boolean;
+  onBlockedWhileEditing?: () => void;
 }
 
 export const DraggableScrollContainer = memo(({ children, className = "" }: { children?: React.ReactNode, className?: string }) => {

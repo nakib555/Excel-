@@ -26,16 +26,28 @@ import AutocompleteList from './AutocompleteList';
 import FunctionBrowserPanel from './FunctionBrowserPanel';
 import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 
+export interface FormulaBarLiveEdit {
+  cellId: string;
+  source: 'grid' | 'formulabar' | 'mobile';
+  draft: string;
+  initialValue: string;
+  isDirty: boolean;
+}
+
 interface FormulaBarProps {
   value: string;
-  onChange: (val: string) => void;
-  onSubmit: (finalValue?: string) => void;
+  onChange?: (val: string) => void;
+  onSubmit: (finalValue?: string, options?: { navigateDown?: boolean }) => void;
   selectedCell: string | null;
   onNameBoxSubmit: (cellId: string) => void;
   onOpenMobileEditor?: () => void;
   activeSheetName?: string;
   formulaSession?: FormulaPointSession | null;
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
+  externalLiveEdit?: FormulaBarLiveEdit | null;
+  onLiveEditChange?: (edit: FormulaBarLiveEdit | null) => void;
+  guardPulseCount?: number;
+  onBlockedWhileEditing?: () => void;
 }
 
 const OPERATOR_KEYS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
@@ -50,7 +62,6 @@ const TooltipBtn = ({ onClick, children, title, className, ...props }: any) => (
 
 const FormulaBar: React.FC<FormulaBarProps> = ({
   value,
-  onChange,
   onSubmit,
   selectedCell,
   onNameBoxSubmit,
@@ -58,6 +69,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   activeSheetName = 'Budget 2024',
   formulaSession,
   onFormulaSessionChange,
+  externalLiveEdit,
+  onLiveEditChange,
+  guardPulseCount = 0,
+  onBlockedWhileEditing,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -65,13 +80,17 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const functionButtonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lastExternalCursorSyncRef = useRef<string>('');
+  const prevCellRef = useRef<string | null>(selectedCell);
 
   const [nameBoxValue, setNameBoxValue] = useState(selectedCell || '');
   const [initialCellValue, setInitialCellValue] = useState(value);
+  const [localDraft, setLocalDraft] = useState(value);
+  const [isEditingLocal, setIsEditingLocal] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [showExpandedFunctions, setShowExpandedFunctions] = useState(true);
   const [showFunctionMenu, setShowFunctionMenu] = useState(false);
   const [isMobileFocused, setIsMobileFocused] = useState(false);
+  const [showGuardHighlight, setShowGuardHighlight] = useState(false);
 
   // Autocomplete State
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -86,31 +105,95 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     maxHeightCap: 400,
   });
 
-  // Display draft from active grid/formulabar formula session if active for the same cell, otherwise stored cell value
-  const displayedValue =
-    formulaSession &&
-    (formulaSession.source === 'grid' || formulaSession.source === 'formulabar') &&
-    formulaSession.cellId === selectedCell
-      ? formulaSession.draft
-      : value;
+  const isExternalOwner = Boolean(
+    externalLiveEdit &&
+    externalLiveEdit.source !== 'formulabar' &&
+    externalLiveEdit.cellId === selectedCell
+  );
+
+  // Display draft from local FormulaBar draft when editing locally, otherwise mirrored external live edit / session, otherwise stored value
+  const displayedValue = useMemo(() => {
+    if (isExternalOwner && externalLiveEdit) {
+      return externalLiveEdit.draft;
+    }
+    if (isEditingLocal) {
+      return localDraft;
+    }
+    if (formulaSession && formulaSession.cellId === selectedCell) {
+      return formulaSession.draft;
+    }
+    return value;
+  }, [isExternalOwner, externalLiveEdit, isEditingLocal, localDraft, formulaSession, selectedCell, value]);
+
+  const isDirtyLocal = isEditingLocal && localDraft !== initialCellValue;
 
   const getActiveField = useCallback((): HTMLInputElement | HTMLTextAreaElement | null => {
     return isExpanded ? textareaRef.current : inputRef.current;
   }, [isExpanded]);
 
-  // Sync name box and initial cancel snapshot when selected cell changes
+  // Sync name box & baseline value when selected cell changes or external stored value updates while idle
   useEffect(() => {
+    const cellChanged = prevCellRef.current !== selectedCell;
+    prevCellRef.current = selectedCell;
+
     if (selectedCell) {
       setNameBoxValue(selectedCell);
+    }
+
+    if (cellChanged) {
       setInitialCellValue(value);
+      setLocalDraft(value);
+      setIsEditingLocal(false);
+      setCursorPos(value.length);
+      setSuggestions([]);
+      onLiveEditChange?.(null);
+    } else if (!isEditingLocal) {
+      setInitialCellValue(value);
+      setLocalDraft(value);
       setCursorPos(value.length);
     }
-  }, [selectedCell]);
+  }, [selectedCell, value, isEditingLocal, onLiveEditChange]);
 
-  // Keep cursor & focus synchronized when FormulaPointSession updates externally (e.g. clicking/dragging cells on Grid)
+  // Report local FormulaBar live edit state to workspace orchestrator
+  useEffect(() => {
+    if (!selectedCell) {
+      onLiveEditChange?.(null);
+      return;
+    }
+    if (isEditingLocal && !isExternalOwner) {
+      onLiveEditChange?.({
+        cellId: selectedCell,
+        source: 'formulabar',
+        draft: localDraft,
+        initialValue: initialCellValue,
+        isDirty: localDraft !== initialCellValue,
+      });
+    } else {
+      onLiveEditChange?.(null);
+    }
+  }, [selectedCell, isEditingLocal, isExternalOwner, localDraft, initialCellValue, onLiveEditChange]);
+
+  // Pulse commit/cancel controls when user tries to leave an unfinished FormulaBar live edit
+  useEffect(() => {
+    if (guardPulseCount > 0 && isEditingLocal && !isExternalOwner) {
+      setShowGuardHighlight(true);
+      const field = getActiveField();
+      if (field && document.activeElement !== field) {
+        field.focus();
+      }
+      const timer = setTimeout(() => setShowGuardHighlight(false), 1500);
+      return () => clearTimeout(timer);
+    }
+  }, [guardPulseCount, isEditingLocal, isExternalOwner, getActiveField]);
+
+  // Keep cursor & draft synchronized when FormulaPointSession updates externally (e.g. clicking/dragging cells on Grid)
   useEffect(() => {
     if (!formulaSession || formulaSession.source !== 'formulabar' || formulaSession.cellId !== selectedCell) {
       return;
+    }
+    if (formulaSession.draft !== localDraft) {
+      setLocalDraft(formulaSession.draft);
+      setIsEditingLocal(true);
     }
     const syncKey = `${formulaSession.cellId}:${formulaSession.draft}:${formulaSession.cursor}`;
     if (lastExternalCursorSyncRef.current === syncKey) return;
@@ -131,7 +214,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         }
       });
     }
-  }, [formulaSession, selectedCell, getActiveField]);
+  }, [formulaSession, selectedCell, localDraft, getActiveField]);
 
   const publishSession = useCallback(
     (nextDraft: string, nextCursor: number) => {
@@ -215,14 +298,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   );
 
   const handleFieldValueChange = (nextVal: string, targetEl: HTMLInputElement | HTMLTextAreaElement) => {
+    if (isExternalOwner) return;
     const caret = targetEl.selectionStart ?? nextVal.length;
+    if (!isEditingLocal) {
+      setInitialCellValue(value);
+      setIsEditingLocal(true);
+    }
+    setLocalDraft(nextVal);
     setCursorPos(caret);
-    onChange(nextVal);
     publishSession(nextVal, caret);
     refreshAutocomplete(nextVal, caret);
   };
 
   const handleCaretSync = (targetEl: HTMLInputElement | HTMLTextAreaElement) => {
+    if (isExternalOwner) return;
     const caret = targetEl.selectionStart ?? displayedValue.length;
     setCursorPos(caret);
     if (displayedValue.startsWith('=') && document.activeElement === targetEl) {
@@ -231,14 +320,15 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const applySuggestion = (suggestion: string) => {
-    if (!triggerToken) return;
+    if (!triggerToken || isExternalOwner) return;
     const inserted = `${suggestion}(`;
     const before = displayedValue.slice(0, triggerToken.start);
     const after = displayedValue.slice(triggerToken.end);
     const newValue = before + inserted + after;
     const newCursorPos = triggerToken.start + inserted.length;
 
-    onChange(newValue);
+    setIsEditingLocal(true);
+    setLocalDraft(newValue);
     setSuggestions([]);
     setCursorPos(newCursorPos);
     publishSession(newValue, newCursorPos);
@@ -279,22 +369,37 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     };
   }, [showFunctionMenu]);
 
-  const commitFormulaEdit = () => {
-    const normalized = displayedValue.startsWith('=')
-      ? autoCloseFormulaParens(displayedValue)
-      : displayedValue;
-    if (normalized !== displayedValue) {
-      onChange(normalized);
+  const commitFormulaEdit = (navigateDown = false) => {
+    if (isExternalOwner) {
+      onBlockedWhileEditing?.();
+      return;
     }
+    const current = isEditingLocal ? localDraft : displayedValue;
+    const normalized = current.startsWith('=')
+      ? autoCloseFormulaParens(current)
+      : current;
+
     setSuggestions([]);
+    setIsEditingLocal(false);
+    setShowGuardHighlight(false);
+    setLocalDraft(normalized);
+    setInitialCellValue(normalized);
+    onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     getActiveField()?.blur();
-    onSubmit(normalized);
+    onSubmit(normalized, { navigateDown });
   };
 
   const handleCancelEdit = () => {
-    onChange(initialCellValue);
+    if (isExternalOwner) {
+      onBlockedWhileEditing?.();
+      return;
+    }
+    setLocalDraft(initialCellValue);
+    setIsEditingLocal(false);
+    setShowGuardHighlight(false);
     setSuggestions([]);
+    onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     getActiveField()?.blur();
   };
@@ -331,7 +436,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      commitFormulaEdit();
+      commitFormulaEdit(true);
     }
   };
 
@@ -350,6 +455,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const insertFunctionTemplate = (fnName: string) => {
+    if (isExternalOwner) return;
     const field = getActiveField();
     const current = displayedValue || '';
     const fnCall = `${fnName}(`;
@@ -373,7 +479,11 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       nextCaret = start + fnCall.length;
     }
 
-    onChange(nextValue);
+    if (!isEditingLocal) {
+      setInitialCellValue(value);
+    }
+    setIsEditingLocal(true);
+    setLocalDraft(nextValue);
     setCursorPos(nextCaret);
     setShowFunctionMenu(false);
     setSuggestions([]);
@@ -389,6 +499,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const insertOperatorToken = (token: string) => {
+    if (isExternalOwner) return;
     const field = getActiveField();
     const current = displayedValue || '';
     let nextValue: string;
@@ -407,7 +518,11 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       nextCaret = safeStart + token.length;
     }
 
-    onChange(nextValue);
+    if (!isEditingLocal) {
+      setInitialCellValue(value);
+    }
+    setIsEditingLocal(true);
+    setLocalDraft(nextValue);
     setCursorPos(nextCaret);
     publishSession(nextValue, nextCaret);
 
@@ -422,6 +537,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
   const toggleMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isExternalOwner) {
+      onBlockedWhileEditing?.();
+      return;
+    }
     setShowFunctionMenu((prev) => !prev);
   };
 
@@ -451,12 +570,26 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               aria-label="Cell reference"
               className="w-[66px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-1.5 pr-5 text-center uppercase placeholder:text-slate-400"
               value={nameBoxValue}
+              onMouseDown={(e) => {
+                if (externalLiveEdit || isDirtyLocal) {
+                  e.preventDefault();
+                  onBlockedWhileEditing?.();
+                }
+              }}
               onChange={(e) => setNameBoxValue(e.target.value)}
               onKeyDown={handleNameBoxKeyDown}
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => {
+                if (externalLiveEdit || isDirtyLocal) {
+                  e.target.blur();
+                  onBlockedWhileEditing?.();
+                  return;
+                }
+                e.target.select();
+              }}
               placeholder={selectedCell || 'A1'}
             />
             <TooltipBtn
+              onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onClick={submitNameBox}
               aria-label="Jump to cell"
               className="absolute right-0.5 top-0.5 bottom-0.5 w-5 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors z-10 cursor-pointer"
@@ -475,7 +608,14 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onClick={handleCancelEdit}
               aria-label="Revert edit"
-              className="p-1.5 hover:bg-slate-100 rounded text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+              className={cn(
+                'p-1.5 rounded transition-colors cursor-pointer',
+                showGuardHighlight
+                  ? 'bg-amber-100 text-rose-600 ring-2 ring-amber-400'
+                  : isDirtyLocal
+                  ? 'text-rose-500 hover:bg-rose-50'
+                  : 'text-slate-400 hover:bg-slate-100 hover:text-red-600'
+              )}
               title="Revert edit (Esc)"
             >
               <X size={14} />
@@ -483,9 +623,16 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             <TooltipBtn
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               aria-label="Commit formula"
-              className="p-1.5 hover:bg-slate-100 rounded text-slate-400 hover:text-blue-600 transition-colors cursor-pointer"
+              className={cn(
+                'p-1.5 rounded transition-colors cursor-pointer',
+                showGuardHighlight
+                  ? 'bg-blue-600 text-white ring-2 ring-amber-400'
+                  : isDirtyLocal
+                  ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
+                  : 'text-slate-400 hover:bg-slate-100 hover:text-blue-600'
+              )}
               title="Commit formula (Enter)"
-              onClick={commitFormulaEdit}
+              onClick={() => commitFormulaEdit(false)}
             >
               <Check size={14} />
             </TooltipBtn>
@@ -550,12 +697,24 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             ref={inputRef}
             type="text"
             aria-label="Formula or cell value"
+            readOnly={isExternalOwner}
             className="w-full h-full px-2 md:px-2.5 text-base md:text-[13px] text-slate-800 bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400"
             style={{ fontSize: 'max(16px, 0.8125rem)' }}
             value={displayedValue}
+            onMouseDown={(e) => {
+              if (isExternalOwner) {
+                e.preventDefault();
+                onBlockedWhileEditing?.();
+              }
+            }}
             onFocus={() => {
+              if (isExternalOwner) return;
               setIsMobileFocused(true);
-              setInitialCellValue(displayedValue);
+              if (!isEditingLocal) {
+                setInitialCellValue(value);
+                setLocalDraft(displayedValue);
+                setIsEditingLocal(true);
+              }
               const caret = inputRef.current?.selectionStart ?? displayedValue.length;
               setCursorPos(caret);
               publishSession(displayedValue, caret);
@@ -568,6 +727,9 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               setTimeout(() => {
                 setSuggestions([]);
                 setIsMobileFocused(false);
+                if (isEditingLocal && localDraft === initialCellValue && !localDraft.startsWith('=')) {
+                  setIsEditingLocal(false);
+                }
               }, 180);
             }}
             placeholder={selectedCell ? 'Enter value or =formula (e.g. =SUM(B2:B4))...' : ''}
@@ -575,7 +737,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             spellCheck={false}
             autoComplete="off"
           />
-          <div className="absolute bottom-0 left-0 right-0 h-[1.5px] bg-transparent group-focus-within:bg-blue-600 transition-colors" />
+          <div className={cn('absolute bottom-0 left-0 right-0 h-[1.5px] transition-colors', isDirtyLocal ? 'bg-blue-600' : 'bg-transparent group-focus-within:bg-blue-600')} />
         </div>
 
         {/* Expanded Summary Status Strip in header row when expanded on md+ */}
@@ -648,8 +810,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             onClick={() => {
               const next = !isExpanded;
               setIsExpanded(next);
-              if (next) {
+              if (next && !isExternalOwner) {
                 const len = displayedValue.length;
+                if (!isEditingLocal) {
+                  setInitialCellValue(value);
+                  setLocalDraft(displayedValue);
+                  setIsEditingLocal(true);
+                }
                 publishSession(displayedValue, len);
                 setTimeout(() => {
                   textareaRef.current?.focus();
@@ -752,13 +919,19 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 ref={textareaRef}
                 rows={3}
                 aria-label="Expanded formula editor"
+                readOnly={isExternalOwner}
                 value={displayedValue}
                 disabled={!selectedCell}
                 spellCheck={false}
                 autoComplete="off"
                 placeholder={selectedCell ? 'Type value, =SUM(B2:B4), or pick a function on the right...' : ''}
                 onFocus={() => {
-                  setInitialCellValue(displayedValue);
+                  if (isExternalOwner) return;
+                  if (!isEditingLocal) {
+                    setInitialCellValue(value);
+                    setLocalDraft(displayedValue);
+                    setIsEditingLocal(true);
+                  }
                   const caret = textareaRef.current?.selectionStart ?? displayedValue.length;
                   setCursorPos(caret);
                   publishSession(displayedValue, caret);
@@ -803,15 +976,21 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleCancelEdit}
-                  className="h-7 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 text-xs font-medium transition-colors cursor-pointer"
+                  className={cn(
+                    'h-7 px-3 rounded-lg border bg-white hover:bg-slate-100 text-slate-600 text-xs font-medium transition-colors cursor-pointer',
+                    showGuardHighlight ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-200'
+                  )}
                 >
                   Revert
                 </button>
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={commitFormulaEdit}
-                  className="h-7 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  onClick={() => commitFormulaEdit(false)}
+                  className={cn(
+                    'h-7 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs',
+                    showGuardHighlight && 'ring-2 ring-amber-400'
+                  )}
                 >
                   <Check size={13} />
                   Apply
