@@ -72,6 +72,10 @@ import {
   Compass,
   AArrowUp,
   AArrowDown,
+  PlusCircle,
+  Database,
+  LayoutGrid,
+  FolderOpen,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
 import { cn } from '../utils';
@@ -114,7 +118,7 @@ const ToolIconBtn: React.FC<{
       disabled={disabled}
       aria-label={ariaLabel || title}
       className={cn(
-        'h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 gap-1.5',
+        'h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
         active
           ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
           : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900',
@@ -236,9 +240,15 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     prevTableIdRef.current = activeTable ? activeTable.id : null;
   }, [activeTable, mode]);
 
-  const modes: WorkspaceMode[] = activeTable
-    ? ['Format', 'Insert', 'Data', 'Sheet', 'View', 'File', 'Table']
-    : ['Format', 'Insert', 'Data', 'Sheet', 'View', 'File'];
+  const modeItems: { id: WorkspaceMode; icon: React.ReactNode }[] = [
+    { id: 'Format', icon: <Paintbrush size={13} /> },
+    { id: 'Insert', icon: <PlusCircle size={13} /> },
+    { id: 'Data', icon: <Database size={13} /> },
+    { id: 'Sheet', icon: <LayoutGrid size={13} /> },
+    { id: 'View', icon: <Eye size={13} /> },
+    { id: 'File', icon: <FolderOpen size={13} /> },
+    ...(activeTable ? [{ id: 'Table' as const, icon: <Table2 size={13} /> }] : []),
+  ];
 
   const currentFontSize = currentStyle.fontSize || 13;
   const currentDecimals = typeof currentStyle.decimalPlaces === 'number' ? currentStyle.decimalPlaces : 2;
@@ -266,7 +276,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
 
         {/* Center Mode Switcher (Tablet & Desktop) */}
         <nav className="hidden md:flex items-center gap-0.5 lg:gap-1 h-full overflow-x-auto no-scrollbar" aria-label="Workspace modes">
-          {modes.map((m) => {
+          {modeItems.map(({ id: m, icon }) => {
             const isActive = mode === m;
             return (
               <button
@@ -281,14 +291,17 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   }
                 }}
                 className={cn(
-                  'h-full px-2.5 lg:px-3 text-[13px] font-medium transition-colors border-b-2 whitespace-nowrap shrink-0',
+                  'h-full px-2 lg:px-2.5 text-[13px] font-medium transition-colors border-b-2 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-slate-50',
                   isActive
                     ? 'border-blue-600 text-blue-700 font-semibold'
                     : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50',
                   m === 'Table' && !isActive && 'text-blue-600'
                 )}
               >
-                {m}
+                <span className={cn('hidden lg:inline-flex', isActive ? 'text-blue-600' : 'text-slate-400')}>
+                  {icon}
+                </span>
+                <span>{m}</span>
               </button>
             );
           })}
@@ -308,7 +321,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             onClick={onToggleHistory}
             title="Version History"
             aria-label="Version History"
-            className="hidden sm:inline-flex h-8 px-2.5 items-center gap-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
           >
             <History size={14} />
             <span className="hidden lg:inline">History</span>

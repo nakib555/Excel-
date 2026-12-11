@@ -83,3 +83,44 @@ test('HyperFormula evaluates formulas accurately across cells', () => {
   updateCellInHF('A3', '=SUM(A1:A2)', 'TestSheet');
   assert.equal(getCellValueFromHF('A3', 'TestSheet'), '35');
 });
+
+test('LatticeExcelPlugin evaluates XLOOKUP, CONCAT, TEXTJOIN, VALUE, RANK, MODE, UNIQUE, SORT, FILTER', () => {
+  const s = 'PluginSheet';
+  updateCellInHF('A1', 'Apple', s);
+  updateCellInHF('A2', 'Banana', s);
+  updateCellInHF('A3', 'Apple', s);
+  updateCellInHF('B1', '100', s);
+  updateCellInHF('B2', '250', s);
+  updateCellInHF('B3', '100', s);
+
+  updateCellInHF('C1', '=XLOOKUP("Banana", A1:A3, B1:B3, 0)', s);
+  assert.equal(getCellValueFromHF('C1', s), '250');
+
+  updateCellInHF('C2', '=XLOOKUP("Mango", A1:A3, B1:B3, "Missing")', s);
+  assert.equal(getCellValueFromHF('C2', s), 'Missing');
+
+  updateCellInHF('C3', '=CONCAT(A1, "-", B1)', s);
+  assert.equal(getCellValueFromHF('C3', s), 'Apple-100');
+
+  updateCellInHF('C4', '=TEXTJOIN(", ", TRUE, A1:A3)', s);
+  assert.equal(getCellValueFromHF('C4', s), 'Apple, Banana, Apple');
+
+  updateCellInHF('C5', '=VALUE("$1,250.50")', s);
+  assert.equal(getCellValueFromHF('C5', s), '1250.5');
+
+  updateCellInHF('C6', '=RANK(250, B1:B3)', s);
+  assert.equal(getCellValueFromHF('C6', s), '1');
+
+  updateCellInHF('C7', '=MODE(B1:B3)', s);
+  assert.equal(getCellValueFromHF('C7', s), '100');
+
+  updateCellInHF('C8', '=COUNTA(UNIQUE(A1:A3))', s);
+  assert.equal(getCellValueFromHF('C8', s), '2');
+
+  updateCellInHF('C9', '=INDEX(SORT(B1:B3, 1, -1), 1, 1)', s);
+  assert.equal(getCellValueFromHF('C9', s), '250');
+
+  updateCellInHF('C10', '=SUM(FILTER(B1:B3, B1:B3>120))', s);
+  assert.equal(getCellValueFromHF('C10', s), '250');
+});
+

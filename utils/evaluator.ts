@@ -1,28 +1,371 @@
 
-import { HyperFormula } from 'hyperformula';
+import {
+  HyperFormula,
+  FunctionPlugin,
+  FunctionArgumentType,
+  SimpleRangeValue,
+  CellError,
+  ErrorType,
+} from 'hyperformula';
 import * as formulajs from '@formulajs/formulajs';
 import { CellData, CellId } from '../types';
 import { parseCellId } from './helpers';
 
-// Register all Formula.js functions that don't exist in HyperFormula
-Object.keys(formulajs).forEach(key => {
-    try {
-        const fn = (formulajs as any)[key];
-        if (typeof fn === 'function') {
-            // HyperFormula.registerFunction throws if the function name is reserved or already registered
-            HyperFormula.registerFunction(key.toUpperCase(), fn);
+const toFlatValues = (arg: unknown): unknown[] => {
+  if (arg instanceof SimpleRangeValue) {
+    return arg.valuesFromTopLeftCorner().flat();
+  }
+  return [arg];
+};
+
+const toMatrixValues = (arg: unknown): unknown[][] => {
+  if (arg instanceof SimpleRangeValue) {
+    return arg.data;
+  }
+  return [[arg]];
+};
+
+const compareLoose = (a: unknown, b: unknown): number => {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a ?? '').toLowerCase().localeCompare(String(b ?? '').toLowerCase());
+};
+
+const wildcardMatch = (value: unknown, pattern: string): boolean => {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return new RegExp(`^${escaped}$`, 'i').test(String(value ?? ''));
+};
+
+class LatticeExcelPlugin extends FunctionPlugin {
+  static implementedFunctions = {
+    XLOOKUP: {
+      method: 'xlookup',
+      parameters: [
+        { argumentType: FunctionArgumentType.ANY },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.ANY, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    CONCAT: {
+      method: 'concat',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    TEXTJOIN: {
+      method: 'textjoin',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.BOOLEAN },
+        { argumentType: FunctionArgumentType.ANY },
+      ],
+      repeatLastArgs: 1,
+    },
+    VALUE: {
+      method: 'valueFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+    },
+    RANK: {
+      method: 'rankFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    MODE: {
+      method: 'modeFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    IRR: {
+      method: 'irrFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    UNIQUE: {
+      method: 'uniqueFn',
+      arraySizeMethod: 'uniqueFnArraySize',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
+        { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
+      ],
+    },
+    SORT: {
+      method: 'sortFn',
+      arraySizeMethod: 'sortFnArraySize',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
+      ],
+    },
+  };
+
+  xlookup(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('XLOOKUP'),
+      (
+        lookupValue: unknown,
+        lookupRange: SimpleRangeValue,
+        returnRange: SimpleRangeValue,
+        ifNotFound?: any,
+        matchMode = 0,
+        searchMode = 1
+      ): any => {
+        const lArr = lookupRange.valuesFromTopLeftCorner().flat();
+        const rArr = returnRange.valuesFromTopLeftCorner().flat();
+        const reverse = searchMode === -1;
+        const indices = lArr.map((_, i) => i);
+        if (reverse) indices.reverse();
+
+        let matchedIdx = -1;
+        for (const i of indices) {
+          const item = lArr[i];
+          if (matchMode === 2) {
+            if (wildcardMatch(item, String(lookupValue ?? ''))) {
+              matchedIdx = i;
+              break;
+            }
+          } else if (
+            item === lookupValue ||
+            (typeof item === 'string' &&
+              typeof lookupValue === 'string' &&
+              item.toLowerCase() === lookupValue.toLowerCase())
+          ) {
+            matchedIdx = i;
+            break;
+          }
         }
-    } catch (e) {
-        // Ignore registration errors for existing/duplicate functions
-    }
-});
+
+        if (matchedIdx === -1 && (matchMode === -1 || matchMode === 1)) {
+          let bestIdx = -1;
+          for (const i of indices) {
+            const cmp = compareLoose(lArr[i], lookupValue);
+            if (matchMode === -1 && cmp < 0) {
+              if (bestIdx === -1 || compareLoose(lArr[i], lArr[bestIdx]) > 0) bestIdx = i;
+            } else if (matchMode === 1 && cmp > 0) {
+              if (bestIdx === -1 || compareLoose(lArr[i], lArr[bestIdx]) < 0) bestIdx = i;
+            }
+          }
+          matchedIdx = bestIdx;
+        }
+
+        if (matchedIdx !== -1 && matchedIdx < rArr.length) {
+          return rArr[matchedIdx] ?? '';
+        }
+        return ifNotFound !== undefined ? ifNotFound : new CellError(ErrorType.NA);
+      }
+    );
+  }
+
+  concat(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('CONCAT'), (...args: unknown[]) =>
+      args.flatMap(toFlatValues).map((v) => (v === null || v === undefined ? '' : String(v))).join('')
+    );
+  }
+
+  textjoin(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('TEXTJOIN'),
+      (delimiter: string, ignoreEmpty: boolean, ...args: unknown[]) => {
+        const flat = args
+          .flatMap(toFlatValues)
+          .map((v) => (v === null || v === undefined ? '' : String(v)))
+          .filter((s) => (!ignoreEmpty ? true : s !== ''));
+        return flat.join(delimiter ?? '');
+      }
+    );
+  }
+
+  valueFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('VALUE'), (arg: unknown) => {
+      if (typeof arg === 'number') return arg;
+      const raw = String(arg ?? '').trim();
+      if (!raw) return new CellError(ErrorType.VALUE);
+      const isPercent = raw.endsWith('%');
+      const cleaned = raw.replace(/[$,%\s]/g, '');
+      const num = Number(cleaned);
+      if (Number.isNaN(num)) return new CellError(ErrorType.VALUE);
+      return isPercent ? num / 100 : num;
+    });
+  }
+
+  rankFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('RANK'),
+      (num: number, ref: SimpleRangeValue, order = 0) => {
+        const nums = ref
+          .valuesFromTopLeftCorner()
+          .flat()
+          .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+        if (!nums.includes(num)) return new CellError(ErrorType.NA);
+        const sorted = [...nums].sort((a, b) => (order === 0 ? b - a : a - b));
+        return sorted.indexOf(num) + 1;
+      }
+    );
+  }
+
+  modeFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('MODE'), (...args: unknown[]) => {
+      const nums = args
+        .flatMap(toFlatValues)
+        .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+      if (nums.length === 0) return new CellError(ErrorType.NA);
+      const counts = new Map<number, number>();
+      let bestVal = nums[0];
+      let bestCount = 0;
+      for (const n of nums) {
+        const c = (counts.get(n) || 0) + 1;
+        counts.set(n, c);
+        if (c > bestCount) {
+          bestCount = c;
+          bestVal = n;
+        }
+      }
+      if (bestCount <= 1) return new CellError(ErrorType.NA);
+      return bestVal;
+    });
+  }
+
+  irrFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('IRR'),
+      (range: SimpleRangeValue, guess = 0.1) => {
+        const nums = range
+          .valuesFromTopLeftCorner()
+          .flat()
+          .filter((v): v is number => typeof v === 'number' && !Number.isNaN(v));
+        if (nums.length < 2) return new CellError(ErrorType.NUM);
+        try {
+          const result = (formulajs as any).IRR(nums, guess);
+          if (result instanceof Error || typeof result !== 'number' || Number.isNaN(result)) {
+            return new CellError(ErrorType.NUM);
+          }
+          return result;
+        } catch {
+          return new CellError(ErrorType.NUM);
+        }
+      }
+    );
+  }
+
+  uniqueFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('UNIQUE'),
+      (range: SimpleRangeValue, byCol = false, exactlyOnce = false) => {
+        const matrix = toMatrixValues(range);
+        if (byCol) {
+          const cols = matrix[0]?.length || 0;
+          const colKeys = Array.from({ length: cols }, (_, c) =>
+            JSON.stringify(matrix.map((r) => r[c] ?? null))
+          );
+          const counts = new Map<string, number>();
+          colKeys.forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
+          const seen = new Set<string>();
+          const keepCols: number[] = [];
+          colKeys.forEach((k, idx) => {
+            if (exactlyOnce && counts.get(k) !== 1) return;
+            if (!seen.has(k)) {
+              seen.add(k);
+              keepCols.push(idx);
+            }
+          });
+          if (keepCols.length === 0) return new CellError(ErrorType.NA);
+          return SimpleRangeValue.onlyValues(matrix.map((r) => keepCols.map((c) => r[c] as any)));
+        }
+
+        const counts = new Map<string, number>();
+        const rowKeys = matrix.map((r) => JSON.stringify(r));
+        rowKeys.forEach((k) => counts.set(k, (counts.get(k) || 0) + 1));
+        const seen = new Set<string>();
+        const outRows: any[][] = [];
+        matrix.forEach((row, idx) => {
+          const k = rowKeys[idx];
+          if (exactlyOnce && counts.get(k) !== 1) return;
+          if (!seen.has(k)) {
+            seen.add(k);
+            outRows.push(row as any[]);
+          }
+        });
+        if (outRows.length === 0) return new CellError(ErrorType.NA);
+        return SimpleRangeValue.onlyValues(outRows);
+      }
+    );
+  }
+
+  uniqueFnArraySize(ast: any, state: any) {
+    if (!ast?.args?.length) return { width: 1, height: 1 };
+    return this.arraySizeForAst(ast.args[0], state);
+  }
+
+  sortFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('SORT'),
+      (range: SimpleRangeValue, sortIndex = 1, sortOrder = 1) => {
+        const matrix = toMatrixValues(range).map((r) => [...r]);
+        const colIdx = Math.max(0, Math.floor(sortIndex) - 1);
+        const dir = sortOrder < 0 ? -1 : 1;
+        matrix.sort((a, b) => compareLoose(a[colIdx], b[colIdx]) * dir);
+        return SimpleRangeValue.onlyValues(matrix as any[][]);
+      }
+    );
+  }
+
+  sortFnArraySize(ast: any, state: any) {
+    if (!ast?.args?.length) return { width: 1, height: 1 };
+    return this.arraySizeForAst(ast.args[0], state);
+  }
+}
+
+try {
+  HyperFormula.registerFunctionPlugin(LatticeExcelPlugin, {
+    enGB: {
+      XLOOKUP: 'XLOOKUP',
+      CONCAT: 'CONCAT',
+      TEXTJOIN: 'TEXTJOIN',
+      VALUE: 'VALUE',
+      RANK: 'RANK',
+      MODE: 'MODE',
+      IRR: 'IRR',
+      UNIQUE: 'UNIQUE',
+      SORT: 'SORT',
+    },
+  });
+} catch {
+  // Plugin may already be registered across HMR reloads
+}
 
 // Initialize HyperFormula instance
 const hfInstance = HyperFormula.buildEmpty({
   licenseKey: 'gpl-v3',
   useArrayArithmetic: true,
-  useColumnIndex: false, 
+  useColumnIndex: false,
 });
+
+try {
+  hfInstance.addNamedExpression('TRUE', '=TRUE()');
+  hfInstance.addNamedExpression('FALSE', '=FALSE()');
+} catch {
+  // Named expressions already registered
+}
 
 // Cache sheet names to IDs to reduce HF lookups
 const sheetIdMap = new Map<string, number>();

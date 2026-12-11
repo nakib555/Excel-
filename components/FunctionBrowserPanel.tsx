@@ -10,6 +10,7 @@ import {
   Clock,
   Sparkles,
   FunctionSquare,
+  DollarSign,
   type LucideIcon
 } from 'lucide-react';
 import { cn } from '../utils';
@@ -23,7 +24,8 @@ export type FunctionBrowserCategory =
   | 'Text'
   | 'Logical'
   | 'Date'
-  | 'Lookup';
+  | 'Lookup'
+  | 'Financial';
 
 const POPULAR_FN_NAMES = [
   'SUM',
@@ -32,14 +34,17 @@ const POPULAR_FN_NAMES = [
   'COUNTA',
   'IF',
   'SUMIF',
+  'SUMIFS',
   'COUNTIF',
   'MAX',
   'MIN',
   'VLOOKUP',
   'XLOOKUP',
   'ROUND',
-  'CONCATENATE',
+  'CONCAT',
+  'TEXTJOIN',
   'IFERROR',
+  'PMT',
   'TODAY',
 ];
 
@@ -52,6 +57,7 @@ const CATEGORIES: { id: FunctionBrowserCategory; label: string; icon: LucideIcon
   { id: 'Text', label: 'Text', icon: Type },
   { id: 'Date', label: 'Date', icon: Calendar },
   { id: 'Lookup', label: 'Lookup', icon: Database },
+  { id: 'Financial', label: 'Finance', icon: DollarSign },
 ];
 
 interface FunctionBrowserPanelProps {
@@ -67,7 +73,7 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
   onSelectFunction,
   layout = 'split',
   maxHeightClass = 'max-h-[260px]',
-  searchPlaceholder = 'Search 40+ functions (SUM, IF, VLOOKUP...)',
+  searchPlaceholder = 'Search 95+ Excel functions (SUM, IF, XLOOKUP, PMT...)',
   autoFocusSearch = false,
   className,
 }) => {
@@ -153,7 +159,7 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
                     setCategory(cat.id);
                   }}
                   className={cn(
-                    'min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer',
+                    'min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
                     isActive
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
@@ -178,7 +184,7 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
                     e.stopPropagation();
                     onSelectFunction(fn.name);
                   }}
-                  className="w-full text-left px-3 py-2.5 hover:bg-blue-50/80 active:bg-blue-100/70 transition-colors flex items-start justify-between gap-3 cursor-pointer group"
+                  className="w-full text-left px-3 py-2 hover:bg-blue-50/80 active:bg-blue-100/70 transition-colors flex items-start justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">

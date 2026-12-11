@@ -172,6 +172,7 @@ export const AppRoot: React.FC = () => {
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   const [formatPainterStyle, setFormatPainterStyle] = useState<CellStyle | null>(null);
   const [showMobileEditor, setShowMobileEditor] = useState(false);
+  const [mobileEditorInitialView, setMobileEditorInitialView] = useState<'edit' | 'functions'>('edit');
   const [mobileDrawerState, setMobileDrawerState] = useState<{ open: boolean; tab: MobileDrawerTab }>({
     open: false,
     tab: 'format'
@@ -525,18 +526,49 @@ export const AppRoot: React.FC = () => {
     [cellHandlers, formatPainterStyle, styleHandlers]
   );
 
+  // Force Center State for Search/Goto & Mobile Split Docking
+  const [forceCenter, setForceCenter] = useState(false);
+
+  const openMobileEditorPanel = useCallback(
+    (view: 'edit' | 'functions' = 'edit') => {
+      setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setMobileEditorInitialView(view);
+      if (view === 'functions' && activeCell) {
+        const existing = cells[activeCell]?.raw || '';
+        const draft = existing.startsWith('=') ? existing : `=${existing}`;
+        handleFormulaSessionChange({
+          cellId: activeCell,
+          draft,
+          cursor: draft.length,
+          source: 'mobile',
+        });
+      }
+      setShowMobileEditor(true);
+      setForceCenter(true);
+    },
+    [activeCell, cells, handleFormulaSessionChange]
+  );
+
+  const toggleMobileToolsPanel = useCallback((tab: MobileDrawerTab, allowToggleOff = true) => {
+    setShowMobileEditor(false);
+    setMobileDrawerState((prev) => {
+      if (allowToggleOff && prev.open && prev.tab === tab) {
+        return { ...prev, open: false };
+      }
+      return { open: true, tab };
+    });
+    setForceCenter(true);
+  }, []);
+
   const handleGridCellDoubleClick = useCallback(
     (id: string) => {
       cellHandlers.handleCellDoubleClick(id);
       if (typeof window !== 'undefined' && (window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches)) {
-        setShowMobileEditor(true);
+        openMobileEditorPanel('edit');
       }
     },
-    [cellHandlers]
+    [cellHandlers, openMobileEditorPanel]
   );
-
-  // Force Center State for Search/Goto
-  const [forceCenter, setForceCenter] = useState(false);
 
   // Search & Replace Handlers
   const handleSearchAll = useCallback(
@@ -952,7 +984,7 @@ export const AppRoot: React.FC = () => {
             }}
             selectedCell={activeCell}
             onNameBoxSubmit={handleGoTo}
-            onOpenMobileEditor={() => setShowMobileEditor(true)}
+            onOpenMobileEditor={() => openMobileEditorPanel('edit')}
             activeSheetName={activeSheet.name}
             formulaSession={formulaSession}
             onFormulaSessionChange={handleFormulaSessionChange}
@@ -961,7 +993,7 @@ export const AppRoot: React.FC = () => {
       </div>
 
       {/* Main Grid Surface */}
-      <main className="flex-1 overflow-hidden relative z-0">
+      <main className="flex-1 min-h-0 overflow-hidden relative z-0">
         <Suspense fallback={<GridSkeleton />}>
           <Grid
             size={gridSize}
@@ -1005,9 +1037,130 @@ export const AppRoot: React.FC = () => {
             formulaSession={formulaSession}
             onFormulaSessionChange={handleFormulaSessionChange}
             onFormulaPointRange={handleFormulaPointRange}
+            activeSheetName={activeSheet.name}
           />
         </Suspense>
       </main>
+
+      {/* Anchored Non-Overlay Mobile Split Panels (Sheet remains visible & interactive above) */}
+      <MobileCellEditorSheet
+        isOpen={showMobileEditor}
+        initialView={mobileEditorInitialView}
+        onClose={() => setShowMobileEditor(false)}
+        cellId={activeCell}
+        rawValue={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+        calculatedValue={activeCell && cells[activeCell] ? cells[activeCell].value : undefined}
+        activeSheetName={activeSheet.name}
+        cells={cells}
+        currentStyle={activeStyle}
+        onToggleStyle={styleHandlers.handleStyleChange}
+        formulaSession={formulaSession}
+        onFormulaSessionChange={handleFormulaSessionChange}
+        onSave={(cellId, newValue) => {
+          if (previewRevisionId) {
+            notify('Exit preview mode to edit cells.', 'warning');
+            return;
+          }
+          updateCell(cellId, newValue);
+        }}
+        onNavigate={(dir) => navigationHandlers.handleNavigate(dir, false)}
+      />
+
+      <MobileToolsDrawer
+        isOpen={mobileDrawerState.open}
+        initialTab={mobileDrawerState.tab}
+        onClose={() => setMobileDrawerState((prev) => ({ ...prev, open: false }))}
+        activeCell={activeCell}
+        activeSheetName={activeSheet.name}
+        currentStyle={activeStyle}
+        sheets={displayedSheets}
+        activeSheetId={activeSheet.id}
+        zoom={zoom}
+        showGridlines={showGridlines}
+        isAutoSave={isAutoSave}
+        isFormatPainterActive={!!formatPainterStyle}
+        activeTable={activeTable}
+        onToggleStyle={styleHandlers.handleStyleChange}
+        onApplyStyle={styleHandlers.handleApplyFullStyle}
+        onApplyBorder={styleHandlers.handleApplyBorder}
+        onMerge={cellHandlers.handleMerge}
+        onMergeStyles={() => dialogs.setShowMergeStyles(true)}
+        onOpenFormatDialog={dialogs.handleOpenFormatDialog}
+        onClear={cellHandlers.handleClear}
+        onSort={cellHandlers.handleSort}
+        onToggleFilter={cellHandlers.handleToggleFilter}
+        onAutoSum={cellHandlers.handleAutoSum}
+        onDataValidation={handleDataValidation}
+        onInsertComment={handleOpenCommentDialog}
+        onDeleteComment={cellHandlers.handleDeleteComment}
+        onInsertLink={cellHandlers.handleInsertLink}
+        onInsertCheckbox={cellHandlers.handleInsertCheckbox}
+        onInsertTable={() =>
+          tableHandlers.handleFormatAsTable({
+            name: 'TableStyleMedium2',
+            headerBg: '#2563eb',
+            headerColor: '#ffffff',
+            rowOddBg: '#eff6ff',
+            rowEvenBg: '#ffffff',
+            category: 'Medium'
+          })
+        }
+        onFormatAsTable={tableHandlers.handleFormatAsTable}
+        onTableOptionChange={tableHandlers.handleTableOptionChange}
+        onConvertToRange={tableHandlers.handleConvertToRange}
+        onToggleAI={() => dialogs.setShowAI(true)}
+        onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
+        onSelectSpecial={cellHandlers.handleSelectSpecial}
+        onInsertCells={cellHandlers.handleInsertCells}
+        onDeleteCells={cellHandlers.handleDeleteCells}
+        onInsertRow={cellHandlers.handleInsertRow}
+        onInsertColumn={cellHandlers.handleInsertColumn}
+        onDeleteRow={cellHandlers.handleDeleteRow}
+        onDeleteColumn={cellHandlers.handleDeleteColumn}
+        onFormatRowHeight={resizeHandlers.handleFormatRowHeight}
+        onFormatColWidth={resizeHandlers.handleFormatColWidth}
+        onHideRow={resizeHandlers.handleHideRow}
+        onHideCol={resizeHandlers.handleHideCol}
+        onUnhideRow={resizeHandlers.handleUnhideRow}
+        onUnhideCol={resizeHandlers.handleUnhideCol}
+        onAutoFitCol={resizeHandlers.autoFitSelectionCols}
+        onAutoFitRow={resizeHandlers.autoFitSelectionRows}
+        onResizeRow={resizeHandlers.resizeActiveRow}
+        onResizeCol={resizeHandlers.resizeActiveCol}
+        onResetSize={resizeHandlers.handleResetActiveResize}
+        onSwitchSheet={setActiveSheetId}
+        onAddSheet={cellHandlers.handleAddSheet}
+        onRenameSheet={handleRenameSheetPrompt}
+        onDuplicateSheet={() => cellHandlers.handleDuplicateSheet(activeSheet.id)}
+        onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheet.id)}
+        onNewWorkbook={handleNewWorkbook}
+        onImportCSV={() => setShowImportCSV(true)}
+        onExport={handleExport}
+        onExportCSV={handleExportCSV}
+        onSave={handleSave}
+        onToggleAutoSave={handleToggleAutoSave}
+        onToggleHistory={() => dialogs.setShowHistory(true)}
+        onOpenShortcuts={() => setShowShortcuts(true)}
+        onOpenFunctions={() => openMobileEditorPanel('functions')}
+        onZoomChange={setZoom}
+        onToggleGridlines={() => setShowGridlines((prev) => !prev)}
+        onCopy={clipboardHandlers.handleCopy}
+        onCut={clipboardHandlers.handleCut}
+        onPaste={clipboardHandlers.handlePaste}
+        onPasteSpecial={clipboardHandlers.handlePasteSpecial}
+        onFormatPainter={handleToggleFormatPainter}
+        onApplyCFRule={cellHandlers.handleApplyCFRule}
+        onClearRules={cellHandlers.handleClearRules}
+        onFillDirection={cellHandlers.handleDirectionalFill}
+        onInsertChart={cellHandlers.handleInsertChart}
+        onInsertSparkline={cellHandlers.handleInsertSparkline}
+        onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
+        onTextToColumns={cellHandlers.handleTextToColumns}
+        showFormulas={showFormulas}
+        onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
+        freezeHeaderRow={freezeHeaderRow}
+        onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+      />
 
       {/* Desktop/Tablet Sheet Tabs */}
       <div className="flex-shrink-0 z-40">
@@ -1048,88 +1201,36 @@ export const AppRoot: React.FC = () => {
       <MobileBottomBar
         activeSheetName={activeSheet.name}
         activeCell={activeCell}
-        onOpenSheets={() => setMobileDrawerState({ open: true, tab: 'sheets' })}
-        onOpenEditor={() => setShowMobileEditor(true)}
-        onOpenTools={() => setMobileDrawerState({ open: true, tab: 'format' })}
-        onOpenFind={() => dialogs.setFindReplaceState({ open: true, mode: 'find' })}
-      />
-
-      {/* Mobile Touch Cell & Formula Editor Sheet */}
-      <MobileCellEditorSheet
-        isOpen={showMobileEditor}
-        onClose={() => setShowMobileEditor(false)}
-        cellId={activeCell}
-        rawValue={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
-        calculatedValue={activeCell && cells[activeCell] ? cells[activeCell].value : undefined}
-        activeSheetName={activeSheet.name}
-        formulaSession={formulaSession}
-        onFormulaSessionChange={handleFormulaSessionChange}
-        onSave={(cellId, newValue) => {
-          if (previewRevisionId) {
-            notify('Exit preview mode to edit cells.', 'warning');
-            return;
+        stats={selectionStats}
+        hasActiveTable={!!activeTable}
+        activePanel={
+          showMobileEditor
+            ? mobileEditorInitialView === 'functions'
+              ? 'fx'
+              : 'editor'
+            : mobileDrawerState.open
+            ? mobileDrawerState.tab === 'sheets'
+              ? 'sheets'
+              : 'tools'
+            : null
+        }
+        onOpenSheets={() => toggleMobileToolsPanel('sheets')}
+        onOpenEditor={() => {
+          if (showMobileEditor && mobileEditorInitialView === 'edit') {
+            setShowMobileEditor(false);
+          } else {
+            openMobileEditorPanel('edit');
           }
-          updateCell(cellId, newValue);
         }}
-        onNavigate={(dir) => navigationHandlers.handleNavigate(dir, false)}
-      />
-
-      {/* Mobile Touch Workspace Tools Drawer */}
-      <MobileToolsDrawer
-        isOpen={mobileDrawerState.open}
-        initialTab={mobileDrawerState.tab}
-        onClose={() => setMobileDrawerState((prev) => ({ ...prev, open: false }))}
-        activeCell={activeCell}
-        currentStyle={activeStyle}
-        sheets={displayedSheets}
-        activeSheetId={activeSheet.id}
-        zoom={zoom}
-        showGridlines={showGridlines}
-        onToggleStyle={styleHandlers.handleStyleChange}
-        onOpenFormatDialog={dialogs.handleOpenFormatDialog}
-        onClear={cellHandlers.handleClear}
-        onSort={cellHandlers.handleSort}
-        onToggleFilter={cellHandlers.handleToggleFilter}
-        onAutoSum={cellHandlers.handleAutoSum}
-        onDataValidation={handleDataValidation}
-        onInsertComment={handleOpenCommentDialog}
-        onInsertCheckbox={cellHandlers.handleInsertCheckbox}
-        onToggleAI={() => dialogs.setShowAI(true)}
-        onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
-        onInsertRow={cellHandlers.handleInsertRow}
-        onInsertColumn={cellHandlers.handleInsertColumn}
-        onDeleteRow={cellHandlers.handleDeleteRow}
-        onDeleteColumn={cellHandlers.handleDeleteColumn}
-        onAutoFitCol={resizeHandlers.autoFitSelectionCols}
-        onAutoFitRow={resizeHandlers.autoFitSelectionRows}
-        onResizeRow={resizeHandlers.resizeActiveRow}
-        onResizeCol={resizeHandlers.resizeActiveCol}
-        onResetSize={resizeHandlers.handleResetActiveResize}
-        onSwitchSheet={setActiveSheetId}
-        onAddSheet={cellHandlers.handleAddSheet}
-        onRenameSheet={handleRenameSheetPrompt}
-        onDuplicateSheet={() => cellHandlers.handleDuplicateSheet(activeSheet.id)}
-        onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheet.id)}
-        onImportCSV={() => setShowImportCSV(true)}
-        onExport={handleExport}
-        onExportCSV={handleExportCSV}
-        onSave={handleSave}
-        onToggleHistory={() => dialogs.setShowHistory(true)}
-        onOpenShortcuts={() => setShowShortcuts(true)}
-        onZoomChange={setZoom}
-        onToggleGridlines={() => setShowGridlines((prev) => !prev)}
-        onCopy={clipboardHandlers.handleCopy}
-        onCut={clipboardHandlers.handleCut}
-        onPaste={clipboardHandlers.handlePaste}
-        onApplyCFRule={cellHandlers.handleApplyCFRule}
-        onFillDirection={cellHandlers.handleDirectionalFill}
-        onInsertChart={cellHandlers.handleInsertChart}
-        onInsertSparkline={cellHandlers.handleInsertSparkline}
-        onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
-        showFormulas={showFormulas}
-        onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
-        freezeHeaderRow={freezeHeaderRow}
-        onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+        onOpenFunctions={() => {
+          if (showMobileEditor && mobileEditorInitialView === 'functions') {
+            setShowMobileEditor(false);
+          } else {
+            openMobileEditorPanel('functions');
+          }
+        }}
+        onOpenTools={() => toggleMobileToolsPanel(activeTable ? 'table' : 'format')}
+        onOpenFind={() => dialogs.setFindReplaceState({ open: true, mode: 'find' })}
       />
 
       {/* History Sidebar */}

@@ -71,6 +71,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showExpandedFunctions, setShowExpandedFunctions] = useState(true);
   const [showFunctionMenu, setShowFunctionMenu] = useState(false);
+  const [isMobileFocused, setIsMobileFocused] = useState(false);
 
   // Autocomplete State
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -440,7 +441,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   return (
     <div className="border-b border-slate-200 bg-white z-30 transition-all">
       {/* Compact Primary Formula Bar Row */}
-      <div className="flex items-center px-2 md:px-4 h-10 gap-1.5 md:gap-3">
+      <div className="flex items-center px-2 md:px-4 h-9 md:h-10 gap-1.5 md:gap-3">
         {/* Name Box */}
         <Tooltip content="Cell Address — type any coordinate (e.g. D25) and press Enter">
           <div className="relative group flex items-center flex-shrink-0">
@@ -448,7 +449,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               ref={nameBoxRef}
               type="text"
               aria-label="Cell reference"
-              className="w-[74px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-2 pr-6 text-center uppercase placeholder:text-slate-400"
+              className="w-[66px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-1.5 pr-5 text-center uppercase placeholder:text-slate-400"
               value={nameBoxValue}
               onChange={(e) => setNameBoxValue(e.target.value)}
               onKeyDown={handleNameBoxKeyDown}
@@ -469,7 +470,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
         {/* Function & Edit Controls */}
         <div className="flex items-center gap-0.5 text-slate-400 flex-shrink-0">
-          <div className="hidden md:flex items-center gap-0.5">
+          <div className="flex items-center gap-0.5">
             <TooltipBtn
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onClick={handleCancelEdit}
@@ -553,6 +554,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             style={{ fontSize: 'max(16px, 0.8125rem)' }}
             value={displayedValue}
             onFocus={() => {
+              setIsMobileFocused(true);
               setInitialCellValue(displayedValue);
               const caret = inputRef.current?.selectionStart ?? displayedValue.length;
               setCursorPos(caret);
@@ -563,7 +565,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
             onKeyDown={handleKeyDown}
             onBlur={() => {
-              setTimeout(() => setSuggestions([]), 180);
+              setTimeout(() => {
+                setSuggestions([]);
+                setIsMobileFocused(false);
+              }, 180);
             }}
             placeholder={selectedCell ? 'Enter value or =formula (e.g. =SUM(B2:B4))...' : ''}
             disabled={!selectedCell}
@@ -661,6 +666,40 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
           </button>
         </Tooltip>
       </div>
+
+      {/* Mobile Inline Operator & Live Preview Strip when focused */}
+      {(isMobileFocused || formulaSession?.source === 'formulabar') && (
+        <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/90">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {OPERATOR_KEYS.map((op) => (
+              <button
+                key={op}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertOperatorToken(op)}
+                className={cn(
+                  'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
+                  op === '='
+                    ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
+                    : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
+                )}
+              >
+                {op}
+              </button>
+            ))}
+          </div>
+          {livePreview && (
+            <span
+              className={cn(
+                'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
+                livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
+              )}
+            >
+              = {livePreview.value || '0'}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Expanded Desktop & Tablet Workbench (Multiline Editor + Integrated Function List) */}
       {isExpanded && (
@@ -809,16 +848,16 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         suggestions.length === 0 &&
         createPortal(
           <div
-            className="fixed z-[9998] bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/70 shadow-2xl rounded-lg px-3 py-1.5 text-xs font-mono flex items-center flex-wrap gap-1 pointer-events-none animate-in fade-in zoom-in-95 duration-100 max-w-[calc(100vw-16px)]"
+            className="fixed z-[9998] bg-white/95 backdrop-blur-md text-slate-800 border border-slate-200 shadow-xl rounded-xl px-3 py-1.5 text-xs font-mono flex items-center flex-wrap gap-1 pointer-events-none animate-in fade-in zoom-in-95 duration-100 max-w-[calc(100vw-16px)] ring-1 ring-slate-900/5"
             style={{
               top: helpTop,
               left: helpLeft,
             }}
           >
-            <span className="w-4 h-4 rounded bg-blue-600 text-white font-serif italic text-[10px] flex items-center justify-center font-bold">
+            <span className="w-4 h-4 rounded bg-blue-50 text-blue-700 font-serif italic text-[10px] flex items-center justify-center font-bold">
               fx
             </span>
-            <span className="font-bold text-slate-100">{activeFunctionHelp.name}(</span>
+            <span className="font-bold text-slate-900">{activeFunctionHelp.name}(</span>
             {activeFunctionHelp.definition.params.length > 0 ? (
               activeFunctionHelp.definition.params.map((param, idx) => {
                 const isActive =
@@ -827,7 +866,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                   <span
                     key={idx}
                     className={
-                      isActive ? 'text-blue-300 font-bold underline px-0.5' : 'text-slate-400 font-normal px-0.5'
+                      isActive ? 'text-blue-700 font-bold underline px-0.5' : 'text-slate-400 font-normal px-0.5'
                     }
                   >
                     {param}
@@ -838,7 +877,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             ) : (
               <span className="text-slate-400 font-normal">no arguments</span>
             )}
-            <span className="font-bold text-slate-100">)</span>
+            <span className="font-bold text-slate-900">)</span>
           </div>,
           document.body
         )}

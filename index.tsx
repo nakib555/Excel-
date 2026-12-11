@@ -1,4 +1,5 @@
-import React, { Component, ErrorInfo, ReactNode, Suspense, lazy } from 'react';
+import './utils/patchResizeObserver';
+import React, { Component, ErrorInfo, ReactNode, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import { AppSkeleton } from './components/Skeletons';
