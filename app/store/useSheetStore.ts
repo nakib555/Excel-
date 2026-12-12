@@ -4,9 +4,29 @@ import { temporal } from 'zundo';
 import { Sheet, GridSize, CellData } from '../../types';
 import { getInitialSheets } from '../state/sheet.initial';
 import { INITIAL_ROWS, INITIAL_COLS } from '../constants/grid.constants';
-import { updateCellInHF, getCellValueFromHF, parseCellId, getCellId } from '../../utils';
+import {
+  updateCellInHF,
+  getCellValueFromHF,
+  parseCellId,
+  getCellId,
+  syncWorkbookToHyperFormula,
+} from '../../utils';
 
 export const WORKBOOK_STORAGE_KEY = 'lattice_workbook_v1';
+
+const recalcFormulaValuesInSheets = (sheets: Sheet[]) => {
+  sheets.forEach((sheet) => {
+    Object.keys(sheet.cells || {}).forEach((cid) => {
+      const cell = sheet.cells[cid];
+      if (cell?.raw?.startsWith('=')) {
+        sheet.cells[cid] = {
+          ...cell,
+          value: getCellValueFromHF(cid, sheet.name),
+        };
+      }
+    });
+  });
+};
 
 const loadSavedWorkbook = (): { sheets: Sheet[]; activeSheetId: string } => {
   try {
@@ -18,20 +38,8 @@ const loadSavedWorkbook = (): { sheets: Sheet[]; activeSheetId: string } => {
           const validActive = parsed.sheets.some((s: Sheet) => s.id === parsed.activeSheetId)
             ? parsed.activeSheetId
             : parsed.sheets[0].id;
-          // Hydrate HyperFormula engine with restored cells
-          parsed.sheets.forEach((sheet: Sheet) => {
-            Object.values(sheet.cells || {}).forEach((cell: CellData) => {
-              if (!cell.raw?.startsWith('=')) {
-                updateCellInHF(cell.id, cell.raw || '', sheet.name);
-              }
-            });
-            Object.values(sheet.cells || {}).forEach((cell: CellData) => {
-              if (cell.raw?.startsWith('=')) {
-                updateCellInHF(cell.id, cell.raw, sheet.name);
-                cell.value = getCellValueFromHF(cell.id, sheet.name);
-              }
-            });
-          });
+          syncWorkbookToHyperFormula(parsed.sheets, { clearRemovedSheets: true, clearSheetContents: true });
+          recalcFormulaValuesInSheets(parsed.sheets);
           return { sheets: parsed.sheets, activeSheetId: validActive };
         }
       }
@@ -50,26 +58,25 @@ interface SheetState {
   activeSheetId: string;
   gridSize: GridSize;
   zoom: number;
-  
+
   // Actions
   setActiveSheetId: (id: string) => void;
   setGridSize: (size: GridSize) => void;
   setZoom: (zoom: number | ((prev: number) => number)) => void;
   setSheets: (sheets: Sheet[] | ((prev: Sheet[]) => Sheet[])) => void;
   resetWorkbook: () => void;
-  
+
   // Cell Operations
   updateCell: (id: string, value: string) => void;
   importCSV: (rows: string[][], startCellId: string, overwriteSheet: boolean) => void;
   importWorkbook: (sheetsMap: Record<string, string[][]>) => void;
   selectCell: (id: string, isShift?: boolean) => void;
   selectRange: (startId: string, endId: string) => void;
-  
+
   // Computed helpers (optional, can be selectors)
   getActiveSheet: () => Sheet | undefined;
 }
 
-// Ensure stable store creation
 export const useSheetStore = create<SheetState>()(
   temporal(
     (set, get) => ({
@@ -84,16 +91,18 @@ export const useSheetStore = create<SheetState>()(
       },
 
       setActiveSheetId: (id) => set({ activeSheetId: id }),
-      
-      setGridSize: (size) => set({ gridSize: size }),
-      
-      setZoom: (zoomArg) => set((state) => ({
-        zoom: typeof zoomArg === 'function' ? zoomArg(state.zoom) : zoomArg
-      })),
 
-      setSheets: (sheetsArg) => set((state) => ({
-        sheets: typeof sheetsArg === 'function' ? sheetsArg(state.sheets) : sheetsArg
-      })),
+      setGridSize: (size) => set({ gridSize: size }),
+
+      setZoom: (zoomArg) =>
+        set((state) => ({
+          zoom: typeof zoomArg === 'function' ? zoomArg(state.zoom) : zoomArg,
+        })),
+
+      setSheets: (sheetsArg) =>
+        set((state) => ({
+          sheets: typeof sheetsArg === 'function' ? sheetsArg(state.sheets) : sheetsArg,
+        })),
 
       resetWorkbook: () => {
         const freshSheet: Sheet = {
@@ -109,64 +118,61 @@ export const useSheetStore = create<SheetState>()(
           selectionAnchor: 'A1',
           selectionRange: ['A1'],
           columnWidths: {},
-          rowHeights: {}
+          rowHeights: {},
         };
+        syncWorkbookToHyperFormula([freshSheet], { clearRemovedSheets: true, clearSheetContents: true });
         set({
           sheets: [freshSheet],
           activeSheetId: freshSheet.id,
           gridSize: { rows: INITIAL_ROWS, cols: INITIAL_COLS },
-          zoom: 1
+          zoom: 1,
         });
       },
 
       updateCell: (id, rawValue) => {
         const state = get();
-        const activeSheet = state.sheets.find(s => s.id === state.activeSheetId);
+        const activeSheet = state.sheets.find((s) => s.id === state.activeSheetId);
         if (!activeSheet) return;
 
-        // 1. Update HyperFormula
         updateCellInHF(id, rawValue, activeSheet.name);
-        
-        // 2. Calculate Value
-        let calculatedValue = rawValue;
-        if (rawValue.startsWith('=')) {
-            calculatedValue = getCellValueFromHF(id, activeSheet.name);
-        }
 
-        // 3. Update Store
+        const calculatedValue = rawValue.startsWith('=')
+          ? getCellValueFromHF(id, activeSheet.name)
+          : rawValue;
+
         set((prev) => ({
           sheets: prev.sheets.map((sheet) => {
             if (sheet.id !== prev.activeSheetId) return sheet;
-            
+
             const nextCells = { ...sheet.cells };
-            
             nextCells[id] = {
               ...(nextCells[id] || { id }),
               raw: rawValue,
-              value: calculatedValue
+              value: calculatedValue,
             };
 
-            // Re-evaluate simple dependencies
-            Object.keys(nextCells).forEach(cid => {
-                if(nextCells[cid].raw.startsWith('=')) {
-                    nextCells[cid].value = getCellValueFromHF(cid, activeSheet.name);
-                }
+            Object.keys(nextCells).forEach((cid) => {
+              if (nextCells[cid].raw?.startsWith('=')) {
+                nextCells[cid] = {
+                  ...nextCells[cid],
+                  value: getCellValueFromHF(cid, activeSheet.name),
+                };
+              }
             });
 
             return { ...sheet, cells: nextCells };
-          })
+          }),
         }));
       },
 
       importCSV: (rows, startCellId, overwriteSheet) => {
         const state = get();
-        const activeSheet = state.sheets.find(s => s.id === state.activeSheetId);
+        const activeSheet = state.sheets.find((s) => s.id === state.activeSheetId);
         if (!activeSheet) return;
 
         const startPos = parseCellId(startCellId) || { row: 0, col: 0 };
         const nextCells = overwriteSheet ? {} : { ...activeSheet.cells };
 
-        // 1. Batch update HyperFormula and prepare cell state
         rows.forEach((row, rIdx) => {
           const targetRow = startPos.row + rIdx;
           if (targetRow >= state.gridSize.rows) return;
@@ -176,46 +182,57 @@ export const useSheetStore = create<SheetState>()(
             if (targetCol >= state.gridSize.cols) return;
 
             const cellId = getCellId(targetCol, targetRow);
-            
-            // Update HyperFormula
-            updateCellInHF(cellId, value, activeSheet.name);
-
-            // Calculate Value
-            let calculatedValue = value;
-            if (value.startsWith('=')) {
-                calculatedValue = getCellValueFromHF(cellId, activeSheet.name);
-            }
-
             nextCells[cellId] = {
               ...(nextCells[cellId] || { id: cellId }),
               raw: value,
-              value: calculatedValue
+              value,
             };
           });
         });
 
-        // 2. Re-evaluate simple dependencies
-        Object.keys(nextCells).forEach(cid => {
-            if (nextCells[cid].raw.startsWith('=')) {
-                nextCells[cid].value = getCellValueFromHF(cid, activeSheet.name);
-            }
+        if (overwriteSheet) {
+          syncWorkbookToHyperFormula([{ name: activeSheet.name, cells: nextCells }], {
+            clearSheetContents: true,
+          });
+        } else {
+          Object.values(nextCells).forEach((cell) => {
+            if (!cell.raw?.startsWith('=')) updateCellInHF(cell.id, cell.raw || '', activeSheet.name);
+          });
+          Object.values(nextCells).forEach((cell) => {
+            if (cell.raw?.startsWith('=')) updateCellInHF(cell.id, cell.raw, activeSheet.name);
+          });
+        }
+
+        Object.keys(nextCells).forEach((cid) => {
+          if (nextCells[cid].raw?.startsWith('=')) {
+            nextCells[cid] = {
+              ...nextCells[cid],
+              value: getCellValueFromHF(cid, activeSheet.name),
+            };
+          }
         });
 
-        // 3. Update Store
         set((prev) => ({
           sheets: prev.sheets.map((sheet) => {
             if (sheet.id !== prev.activeSheetId) return sheet;
             return { ...sheet, cells: nextCells };
-          })
+          }),
         }));
       },
 
       importWorkbook: (sheetsMap) => {
         const state = get();
         const newSheets: Sheet[] = [];
+        const usedIds = new Set<string>();
 
-        Object.entries(sheetsMap).forEach(([sheetName, rows]) => {
-          const sheetId = sheetName.toLowerCase().replace(/[^a-z0-9]/g, '_') || `sheet_${Date.now()}`;
+        Object.entries(sheetsMap).forEach(([sheetName, rows], sheetIdx) => {
+          const baseSlug = sheetName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'sheet';
+          let sheetId = `${baseSlug}_${Date.now()}_${sheetIdx}`;
+          while (usedIds.has(sheetId)) {
+            sheetId = `${baseSlug}_${Date.now()}_${sheetIdx}_${usedIds.size}`;
+          }
+          usedIds.add(sheetId);
+
           const nextCells: Record<string, CellData> = {};
 
           rows.forEach((row, rIdx) => {
@@ -223,29 +240,12 @@ export const useSheetStore = create<SheetState>()(
             row.forEach((value, cIdx) => {
               if (cIdx >= state.gridSize.cols) return;
               const cellId = getCellId(cIdx, rIdx);
-
-              // Update HyperFormula for this sheet context
-              updateCellInHF(cellId, value, sheetName);
-
-              // Calculate Value
-              let calculatedValue = value;
-              if (value.startsWith('=')) {
-                  calculatedValue = getCellValueFromHF(cellId, sheetName);
-              }
-
               nextCells[cellId] = {
                 id: cellId,
                 raw: value,
-                value: calculatedValue
+                value,
               };
             });
-          });
-
-          // Re-evaluate dependencies for this sheet
-          Object.keys(nextCells).forEach(cid => {
-              if (nextCells[cid].raw.startsWith('=')) {
-                  nextCells[cid].value = getCellValueFromHF(cid, sheetName);
-              }
           });
 
           const newSheet: Sheet = {
@@ -261,16 +261,18 @@ export const useSheetStore = create<SheetState>()(
             selectionAnchor: 'A1',
             selectionRange: ['A1'],
             columnWidths: {},
-            rowHeights: {}
+            rowHeights: {},
           };
 
           newSheets.push(newSheet);
         });
 
         if (newSheets.length > 0) {
+          syncWorkbookToHyperFormula(newSheets, { clearRemovedSheets: true, clearSheetContents: true });
+          recalcFormulaValuesInSheets(newSheets);
           set({
             sheets: newSheets,
-            activeSheetId: newSheets[0].id
+            activeSheetId: newSheets[0].id,
           });
         }
       },
@@ -279,30 +281,30 @@ export const useSheetStore = create<SheetState>()(
         set((prev) => ({
           sheets: prev.sheets.map((sheet) => {
             if (sheet.id !== prev.activeSheetId) return sheet;
-            
+
             let anchor = sheet.selectionAnchor;
             let active = sheet.activeCell;
-            
+
             if (!isShift || !anchor) {
-                anchor = id;
-                active = id;
+              anchor = id;
+              active = id;
             }
-            
-            let newSelection = [id];
-            
+
+            const newSelection = [id];
+
             return {
-                ...sheet,
-                activeCell: active,
-                selectionAnchor: anchor,
-                selectionRange: newSelection
+              ...sheet,
+              activeCell: active,
+              selectionAnchor: anchor,
+              selectionRange: newSelection,
             };
-          })
+          }),
         }));
       },
 
-      selectRange: (startId, endId) => {
-         // Placeholder for logic if needed
-      }
+      selectRange: (_startId, _endId) => {
+        // Placeholder for logic if needed
+      },
     }),
     {
       limit: 50,
@@ -316,16 +318,20 @@ export const useSheetStore = create<SheetState>()(
             const numSteps = typeof steps === 'number' && !isNaN(steps) && steps > 0 ? Math.floor(steps) : 1;
             if (get().pastStates && get().pastStates.length > 0) {
               originalState.undo(numSteps);
+              const restored = useSheetStore.getState().sheets;
+              syncWorkbookToHyperFormula(restored, { clearRemovedSheets: true, clearSheetContents: true });
             }
           },
           redo: (steps = 1) => {
             const numSteps = typeof steps === 'number' && !isNaN(steps) && steps > 0 ? Math.floor(steps) : 1;
             if (get().futureStates && get().futureStates.length > 0) {
               originalState.redo(numSteps);
+              const restored = useSheetStore.getState().sheets;
+              syncWorkbookToHyperFormula(restored, { clearRemovedSheets: true, clearSheetContents: true });
             }
-          }
+          },
         };
-      }
+      },
     }
   )
 );

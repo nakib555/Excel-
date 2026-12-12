@@ -6,9 +6,14 @@ interface UseKeyboardShortcutsProps {
   activeCell: CellId | null;
   cells: any;
   isLiveEditing?: boolean;
+  isModalOpen?: boolean;
   onBlockedWhileEditing?: () => void;
   onCellChange: (id: string, val: string) => void;
   onNavigate: (dir: any, isShift: boolean) => void;
+  onJumpToEdge?: (dir: any, isShift: boolean) => void;
+  onSmartSelectAll?: () => void;
+  onSelectColumns?: () => void;
+  onSelectRows?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
   onCopy?: () => void;
@@ -32,14 +37,35 @@ const isFormElement = (target: EventTarget | null): boolean => {
   );
 };
 
+const isInteractiveOrOverlayTarget = (target: EventTarget | null): boolean => {
+  if (isFormElement(target)) return true;
+  const el = target as HTMLElement | null;
+  if (el) {
+    if (el.tagName === 'BUTTON' || el.tagName === 'A' || el.closest('button, a, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) {
+      return true;
+    }
+  }
+  if (typeof document !== 'undefined') {
+    if (document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="menu"], [role="listbox"]')) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export const useKeyboardShortcuts = ({
   selectionRange,
   activeCell,
   cells,
   isLiveEditing = false,
+  isModalOpen = false,
   onBlockedWhileEditing,
   onCellChange,
   onNavigate,
+  onJumpToEdge,
+  onSmartSelectAll,
+  onSelectColumns,
+  onSelectRows,
   onUndo,
   onRedo,
   onCopy,
@@ -51,11 +77,14 @@ export const useKeyboardShortcuts = ({
   onToggleStyle,
   onFillDirection
 }: UseKeyboardShortcutsProps) => {
+  const shouldIgnoreGridShortcut = (target: EventTarget | null) =>
+    isModalOpen || isLiveEditing || isInteractiveOrOverlayTarget(target);
+
   // Delete / Backspace
   useHotkeys(
     ['delete', 'backspace'],
     (e) => {
-      if (isFormElement(e.target) || isLiveEditing) return;
+      if (shouldIgnoreGridShortcut(e.target)) return;
 
       if (selectionRange && selectionRange.length > 0) {
         e.preventDefault();
@@ -66,31 +95,42 @@ export const useKeyboardShortcuts = ({
       }
     },
     { enableOnFormTags: false },
-    [selectionRange, activeCell, isLiveEditing, onCellChange]
+    [selectionRange, activeCell, isLiveEditing, isModalOpen, onCellChange]
   );
 
-  // Navigation (Arrows)
-  useHotkeys('up', (e) => { if (isLiveEditing) return; e.preventDefault(); onNavigate('up', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, onNavigate]);
-  useHotkeys('down', (e) => { if (isLiveEditing) return; e.preventDefault(); onNavigate('down', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, onNavigate]);
-  useHotkeys('left', (e) => { if (isLiveEditing) return; e.preventDefault(); onNavigate('left', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, onNavigate]);
-  useHotkeys('right', (e) => { if (isLiveEditing) return; e.preventDefault(); onNavigate('right', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, onNavigate]);
+  // Navigation (Arrows + Shift+Arrows)
+  useHotkeys('up', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate('up', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
+  useHotkeys('down', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate('down', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
+  useHotkeys('left', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate('left', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
+  useHotkeys('right', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate('right', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
+
+  // Excel Ctrl/Cmd+Arrow & Ctrl/Cmd+Shift+Arrow (Jump / Extend to Data Edge)
+  useHotkeys(['ctrl+up', 'meta+up', 'ctrl+shift+up', 'meta+shift+up'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); (onJumpToEdge || onNavigate)('up', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onJumpToEdge, onNavigate]);
+  useHotkeys(['ctrl+down', 'meta+down', 'ctrl+shift+down', 'meta+shift+down'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); (onJumpToEdge || onNavigate)('down', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onJumpToEdge, onNavigate]);
+  useHotkeys(['ctrl+left', 'meta+left', 'ctrl+shift+left', 'meta+shift+left'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); (onJumpToEdge || onNavigate)('left', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onJumpToEdge, onNavigate]);
+  useHotkeys(['ctrl+right', 'meta+right', 'ctrl+shift+right', 'meta+shift+right'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); (onJumpToEdge || onNavigate)('right', e.shiftKey); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onJumpToEdge, onNavigate]);
+
+  // Excel Ctrl+A (Smart Region / Select All), Ctrl+Space (Column), Shift+Space (Row)
+  useHotkeys(['ctrl+a', 'meta+a'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onSmartSelectAll?.(); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onSmartSelectAll]);
+  useHotkeys(['ctrl+space', 'meta+space'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onSelectColumns?.(); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onSelectColumns]);
+  useHotkeys('shift+space', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onSelectRows?.(); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onSelectRows]);
 
   // Tab / Enter
   useHotkeys(
     'tab',
     (e) => {
-      if (isFormElement(e.target) || isLiveEditing) return;
+      if (shouldIgnoreGridShortcut(e.target)) return;
       e.preventDefault();
       onNavigate(e.shiftKey ? 'left' : 'right', false);
     },
     { enableOnFormTags: false },
-    [isLiveEditing, onNavigate]
+    [isLiveEditing, isModalOpen, onNavigate]
   );
-  useHotkeys('enter', (e) => { if (isLiveEditing) return; e.preventDefault(); onNavigate(e.shiftKey ? 'up' : 'down', false); }, { enableOnFormTags: false }, [isLiveEditing, onNavigate]);
+  useHotkeys('enter', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate(e.shiftKey ? 'up' : 'down', false); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
 
   // Undo / Redo — NEVER hijack native text undo while typing in an input/textarea or live cell edit
   useHotkeys('ctrl+z, meta+z', (e) => {
-    if (isFormElement(e.target)) return;
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target)) return;
     if (isLiveEditing) {
       e.preventDefault();
       onBlockedWhileEditing?.();
@@ -98,10 +138,10 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onUndo?.();
-  }, { enableOnFormTags: false }, [isLiveEditing, onBlockedWhileEditing, onUndo]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onUndo]);
 
   useHotkeys('ctrl+y, meta+y, ctrl+shift+z, meta+shift+z', (e) => {
-    if (isFormElement(e.target)) return;
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target)) return;
     if (isLiveEditing) {
       e.preventDefault();
       onBlockedWhileEditing?.();
@@ -109,49 +149,49 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onRedo?.();
-  }, { enableOnFormTags: false }, [isLiveEditing, onBlockedWhileEditing, onRedo]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onRedo]);
 
   // Clipboard (Ctrl+C, Ctrl+X, Ctrl+V)
   useHotkeys(['meta+c', 'ctrl+c'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onCopy?.();
-  }, { enableOnFormTags: false }, [isLiveEditing, onCopy]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onCopy]);
 
   useHotkeys(['meta+x', 'ctrl+x'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onCut?.();
-  }, { enableOnFormTags: false }, [isLiveEditing, onCut]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onCut]);
 
   useHotkeys(['meta+v', 'ctrl+v'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onPaste?.();
-  }, { enableOnFormTags: false }, [isLiveEditing, onPaste]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onPaste]);
 
   // Bold, Italic, Underline
   useHotkeys(['ctrl+b', 'meta+b'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onToggleStyle?.('bold', undefined);
-  }, { enableOnFormTags: false }, [isLiveEditing, onToggleStyle]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onToggleStyle]);
 
   useHotkeys(['ctrl+i', 'meta+i'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onToggleStyle?.('italic', undefined);
-  }, { enableOnFormTags: false }, [isLiveEditing, onToggleStyle]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onToggleStyle]);
 
   useHotkeys(['ctrl+u', 'meta+u'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onToggleStyle?.('underline', undefined);
-  }, { enableOnFormTags: false }, [isLiveEditing, onToggleStyle]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onToggleStyle]);
 
   // Find, Replace, Go To, Format Cells, Fill Down/Right — guard while live editing
   useHotkeys(['ctrl+f', 'meta+f'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -160,10 +200,10 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onFindReplace?.('find');
-  }, { enableOnFormTags: true }, [isLiveEditing, onBlockedWhileEditing, onFindReplace]);
+  }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+h', 'meta+h'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -172,10 +212,10 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onFindReplace?.('replace');
-  }, { enableOnFormTags: true }, [isLiveEditing, onBlockedWhileEditing, onFindReplace]);
+  }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+g', 'meta+g'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -184,10 +224,10 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onFindReplace?.('goto');
-  }, { enableOnFormTags: true }, [isLiveEditing, onBlockedWhileEditing, onFindReplace]);
+  }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+1', 'meta+1'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -196,25 +236,25 @@ export const useKeyboardShortcuts = ({
     }
     e.preventDefault();
     onOpenFormatDialog?.();
-  }, { enableOnFormTags: true }, [isLiveEditing, onBlockedWhileEditing, onOpenFormatDialog]);
+  }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onOpenFormatDialog]);
 
   useHotkeys(['ctrl+d', 'meta+d'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onFillDirection?.('down');
-  }, { enableOnFormTags: false }, [isLiveEditing, onFillDirection]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onFillDirection]);
 
   useHotkeys(['ctrl+r', 'meta+r'], (e) => {
-    if (isFormElement(e.target) || isLiveEditing) return;
+    if (shouldIgnoreGridShortcut(e.target)) return;
     e.preventDefault();
     onFillDirection?.('right');
-  }, { enableOnFormTags: false }, [isLiveEditing, onFillDirection]);
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onFillDirection]);
 
   // Checkbox toggle (Space)
   useHotkeys(
     'space',
     (e) => {
-      if (isFormElement(e.target) || isLiveEditing) return;
+      if (shouldIgnoreGridShortcut(e.target)) return;
 
       if (activeCell) {
         const cell = cells[activeCell];
@@ -226,19 +266,19 @@ export const useKeyboardShortcuts = ({
       }
     },
     { enableOnFormTags: false },
-    [activeCell, cells, isLiveEditing, onCellChange]
+    [activeCell, cells, isLiveEditing, isModalOpen, onCellChange]
   );
 
   // Keyboard Shortcuts Dialog (Ctrl+/ or ?)
   useHotkeys(
     ['ctrl+/, meta+/, ?'],
     (e) => {
-      if (isFormElement(e.target) || isLiveEditing) return;
+      if (shouldIgnoreGridShortcut(e.target)) return;
       e.preventDefault();
       onOpenShortcuts?.();
     },
     { enableOnFormTags: false },
-    [isLiveEditing, onOpenShortcuts]
+    [isLiveEditing, isModalOpen, onOpenShortcuts]
   );
 };
 

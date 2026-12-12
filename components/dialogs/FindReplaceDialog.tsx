@@ -1,8 +1,8 @@
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Search, Replace, ArrowRight, Check, MapPin, List, Eye } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cn } from '../../utils';
+import { cn, parseCellId, useOverlayLayer, useBackdropDismiss } from '../../utils';
 import { Tooltip } from '../shared';
 
 interface SearchResult {
@@ -17,7 +17,6 @@ interface FindReplaceDialogProps {
   onFind: (query: string, matchCase: boolean, matchEntire: boolean) => void;
   onReplace: (query: string, replaceWith: string, matchCase: boolean, matchEntire: boolean, replaceAll: boolean) => void;
   onGoTo: (reference: string) => void;
-  // New props for preview
   onSearchAll?: (query: string, matchCase: boolean) => SearchResult[];
   onGetCellData?: (id: string) => { value: string, raw: string } | null;
   onHighlight?: (id: string) => void;
@@ -33,40 +32,47 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
   const [matchCase, setMatchCase] = useState(false);
   const [matchEntire, setMatchEntire] = useState(false);
   const [gotoRef, setGotoRef] = useState('');
+  const [gotoError, setGotoError] = useState<string | null>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [gotoPreview, setGotoPreview] = useState<{ id: string, value: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
         setActiveTab(initialMode);
         setFindText('');
+        setReplaceText('');
         setResults([]);
         setGotoRef('');
+        setGotoError(null);
         setGotoPreview(null);
         setTimeout(() => inputRef.current?.focus(), 100);
+    } else if (isOpen && wasOpenRef.current) {
+        setActiveTab(initialMode);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialMode]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-        }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  useOverlayLayer({
+      isOpen,
+      onClose,
+      trapFocus: true,
+      restoreFocus: true,
+      containerRef: dialogRef,
+      initialFocusRef: inputRef,
+  });
+
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   // Debounced Search for Find/Replace
   useEffect(() => {
+      if (!isOpen) return;
       if ((activeTab === 'find' || activeTab === 'replace') && onSearchAll) {
           const timer = setTimeout(() => {
               if (findText.trim().length > 0) {
                   const matches = onSearchAll(findText, matchCase);
-                  // Filter for matchEntire if needed (though typically user hits Find Next for strictness, preview can be loose)
                   const filtered = matchEntire 
                     ? matches.filter(m => matchCase ? m.content === findText : m.content.toLowerCase() === findText.toLowerCase())
                     : matches;
@@ -77,30 +83,24 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
           }, 300);
           return () => clearTimeout(timer);
       }
-  }, [findText, matchCase, matchEntire, activeTab, onSearchAll]);
+  }, [isOpen, findText, matchCase, matchEntire, activeTab, onSearchAll]);
 
   // Debounced Preview for Go To
   useEffect(() => {
+      if (!isOpen) return;
       if (activeTab === 'goto' && onGetCellData) {
           const timer = setTimeout(() => {
-              // Basic validation for A1 notation
-              if (/^[A-Z]+[0-9]+$/i.test(gotoRef)) {
-                  const data = onGetCellData(gotoRef.toUpperCase());
-                  if (data) {
-                      setGotoPreview({ id: gotoRef.toUpperCase(), value: data.value });
-                  } else {
-                      // Valid coord but empty
-                      setGotoPreview({ id: gotoRef.toUpperCase(), value: '(Empty)' });
-                  }
+              const trimmed = gotoRef.trim().toUpperCase();
+              if (/^[A-Z]+[0-9]+$/.test(trimmed) && parseCellId(trimmed)) {
+                  const data = onGetCellData(trimmed);
+                  setGotoPreview({ id: trimmed, value: data ? data.value : '(Empty)' });
               } else {
                   setGotoPreview(null);
               }
           }, 200);
           return () => clearTimeout(timer);
       }
-  }, [gotoRef, activeTab, onGetCellData]);
-
-  if (!isOpen) return null;
+  }, [isOpen, gotoRef, activeTab, onGetCellData]);
 
   const TABS = [
       { id: 'find', label: 'Find', icon: Search },
@@ -123,15 +123,39 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
       if (onHighlight) onHighlight(id);
   };
 
+  const handleGoToSubmit = () => {
+      const normalized = gotoRef.trim().toUpperCase();
+      if (!normalized || !parseCellId(normalized)) {
+          setGotoError('Enter a valid cell reference (e.g. A1, C12).');
+          inputRef.current?.focus();
+          return;
+      }
+      setGotoError(null);
+      onGoTo(normalized);
+  };
+
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-        <AnimatePresence>
-            {isOpen && (
+    <AnimatePresence>
+        {isOpen && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onMouseDown={backdropHandlers.onMouseDown}
+                onClick={backdropHandlers.onClick}
+                className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+            >
                 <motion.div 
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Find & Select"
                     initial={{ opacity: 0, scale: 0.95, y: 10 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 10 }}
                     transition={{ type: "spring", duration: 0.5, bounce: 0.3 }}
+                    onClick={(e) => e.stopPropagation()}
                     className="bg-white w-full max-w-[480px] rounded-2xl shadow-2xl overflow-hidden ring-1 ring-black/5 flex flex-col relative max-h-[85vh]"
                 >
                     {/* Header */}
@@ -139,6 +163,8 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         <span className="text-lg font-bold text-slate-800 tracking-tight">Find & Select</span>
                         <Tooltip content="Close">
                             <button 
+                                type="button"
+                                aria-label="Close"
                                 onClick={onClose}
                                 className="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                             >
@@ -156,7 +182,11 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                 return (
                                     <Tooltip key={tab.id} content={tab.label} delayDuration={500}>
                                         <button
-                                            onClick={() => setActiveTab(tab.id as any)}
+                                            type="button"
+                                            onClick={() => {
+                                                setActiveTab(tab.id as any);
+                                                setGotoError(null);
+                                            }}
                                             className={cn(
                                                 "flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-[13px] font-semibold transition-all relative z-10",
                                                 isActive ? "text-slate-800 shadow-sm" : "text-slate-500 hover:text-slate-700"
@@ -201,12 +231,28 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                     ref={inputRef}
                                                     type="text" 
                                                     value={gotoRef}
-                                                    onChange={(e) => setGotoRef(e.target.value)}
-                                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base font-medium focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 transition-all placeholder:text-slate-400 text-slate-800 uppercase"
-                                                    placeholder="e.g. A1, SalesData..."
-                                                    onKeyDown={(e) => e.key === 'Enter' && onGoTo(gotoRef)}
+                                                    onChange={(e) => {
+                                                        setGotoRef(e.target.value);
+                                                        if (gotoError) setGotoError(null);
+                                                    }}
+                                                    className={cn(
+                                                        "w-full px-4 py-3 bg-slate-50 border rounded-xl text-base font-medium focus:outline-none focus:ring-4 transition-all placeholder:text-slate-400 text-slate-800 uppercase",
+                                                        gotoError
+                                                            ? "border-red-400 focus:border-red-500 focus:ring-red-500/10"
+                                                            : "border-slate-200 focus:border-primary-500 focus:ring-primary-500/10"
+                                                    )}
+                                                    placeholder="e.g. A1, C12..."
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleGoToSubmit();
+                                                        }
+                                                    }}
                                                 />
                                             </div>
+                                            {gotoError && (
+                                                <p role="alert" className="text-xs font-medium text-red-600 ml-1">{gotoError}</p>
+                                            )}
                                         </div>
 
                                         {/* Go To Preview Card */}
@@ -223,7 +269,12 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                             <span className="text-sm text-slate-500 truncate border-l border-slate-200 pl-2">{gotoPreview.value}</span>
                                                         </div>
                                                     </div>
-                                                    <button onClick={() => onGoTo(gotoRef)} className="p-2 hover:bg-slate-50 rounded-lg text-primary-600 transition-colors">
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`Go to ${gotoPreview.id}`}
+                                                        onClick={handleGoToSubmit}
+                                                        className="p-2 hover:bg-slate-50 rounded-lg text-primary-600 transition-colors"
+                                                    >
                                                         <ArrowRight size={20} />
                                                     </button>
                                                 </div>
@@ -249,7 +300,12 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                     onChange={(e) => setFindText(e.target.value)}
                                                     className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 transition-all text-slate-800"
                                                     placeholder="Search text or number..."
-                                                    onKeyDown={(e) => e.key === 'Enter' && onFind(findText, matchCase, matchEntire)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            onFind(findText, matchCase, matchEntire);
+                                                        }
+                                                    }}
                                                 />
                                             </div>
                                         </div>
@@ -313,7 +369,15 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                                     {highlightMatch(res.content, findText)}
                                                                 </span>
                                                                 <Tooltip content="Highlight">
-                                                                    <button className="opacity-0 group-hover:opacity-100 p-1 text-primary-500 hover:bg-white rounded transition-all">
+                                                                    <button
+                                                                        type="button"
+                                                                        aria-label={`Highlight ${res.id}`}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            handleResultClick(res.id);
+                                                                        }}
+                                                                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 p-1 text-primary-500 hover:bg-white rounded transition-all"
+                                                                    >
                                                                         <Eye size={14} />
                                                                     </button>
                                                                 </Tooltip>
@@ -343,6 +407,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                     <div className="p-5 bg-slate-50 border-t border-slate-100 flex justify-end gap-3 flex-shrink-0">
                         {activeTab === 'find' && (
                             <button 
+                                type="button"
                                 onClick={() => onFind(findText, matchCase, matchEntire)}
                                 className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
                             >
@@ -352,12 +417,14 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         {activeTab === 'replace' && (
                             <>
                                 <button 
+                                    type="button"
                                     onClick={() => onReplace(findText, replaceText, matchCase, matchEntire, true)}
                                     className="px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                 >
                                     Replace All
                                 </button>
                                 <button 
+                                    type="button"
                                     onClick={() => onReplace(findText, replaceText, matchCase, matchEntire, false)}
                                     className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                 >
@@ -367,7 +434,8 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         )}
                         {activeTab === 'goto' && (
                             <button 
-                                onClick={() => onGoTo(gotoRef)}
+                                type="button"
+                                onClick={handleGoToSubmit}
                                 className="px-8 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
                             >
                                 Go <ArrowRight size={16} />
@@ -375,9 +443,9 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         )}
                     </div>
                 </motion.div>
-            )}
-        </AnimatePresence>
-    </div>
+            </motion.div>
+        )}
+    </AnimatePresence>
   );
 };
 

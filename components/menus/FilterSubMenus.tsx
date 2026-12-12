@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ColumnFilterCriteria } from '../../types';
 
 const Separator = () => <div className="h-[1px] bg-slate-100 my-1 mx-3" />;
@@ -71,6 +71,11 @@ export const NumberFilterMenu = ({
   );
   const [value, setValue] = useState(activeCondition?.value || '');
 
+  useEffect(() => {
+    setOperator(activeCondition?.operator || 'greaterThan');
+    setValue(activeCondition?.value || '');
+  }, [activeCondition]);
+
   const PRESETS: { label: string; op: 'equals' | 'notEquals' | 'contains' | 'greaterThan' | 'lessThan' }[] = [
     { label: 'Equals...', op: 'equals' },
     { label: 'Does Not Equal...', op: 'notEquals' },
@@ -104,6 +109,13 @@ export const NumberFilterMenu = ({
           type="text"
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && value.trim()) {
+              e.preventDefault();
+              e.stopPropagation();
+              onApplyCondition?.({ operator, value: value.trim() });
+            }
+          }}
           placeholder="Value or threshold..."
           className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-md focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
         />

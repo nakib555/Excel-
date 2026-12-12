@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { RibbonButton, SmartDropdown, Tooltip } from '../../shared';
 import { createPortal } from 'react-dom';
-import { cn, useSmartPosition } from '../../../../utils';
+import { cn, useSmartPosition, useOverlayLayer } from '../../../../utils';
 import { DropdownListSkeleton } from '../../../Skeletons';
 
 const HighlightCellsMenu = lazy(() => import('./CFMenus').then((m) => ({ default: m.HighlightCellsMenu })));
@@ -37,6 +37,15 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const [isMobile, setIsMobile] = useState(false);
 
+  const closeTimerRef = useRef<number | null>(null);
+
+  const clearSubMenuTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     const checkMobile = () => {
       const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -48,14 +57,43 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!open) setActiveSubMenu(null);
+    if (!open) {
+      clearSubMenuTimer();
+      setActiveSubMenu(null);
+    }
+    return clearSubMenuTimer;
   }, [open]);
 
+  // Register open submenu above SmartDropdown so Escape closes only the submenu first
+  useOverlayLayer({
+    isOpen: Boolean(open && activeSubMenu && !isMobile),
+    onClose: () => {
+      clearSubMenuTimer();
+      setActiveSubMenu(null);
+    },
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  const openDesktopSubMenu = (id: string) => {
+    clearSubMenuTimer();
+    setActiveSubMenu(id);
+  };
+
+  const scheduleCloseSubMenu = () => {
+    clearSubMenuTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setActiveSubMenu(null);
+    }, 150);
+  };
+
   const toggleSubMenu = (id: string) => {
+    clearSubMenuTimer();
     setActiveSubMenu((prev) => (prev === id ? null : id));
   };
 
   const closeAll = () => {
+    clearSubMenuTimer();
     setActiveSubMenu(null);
     setOpen(false);
   };
@@ -110,7 +148,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'highlight'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('highlight')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('highlight')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('highlight')}
           >
             <Suspense fallback={<DropdownListSkeleton />}>
@@ -124,7 +164,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'topbottom'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('topbottom')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('topbottom')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('topbottom')}
           >
             <Suspense fallback={<DropdownListSkeleton />}>
@@ -138,7 +180,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'databars'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('databars')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('databars')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('databars')}
           >
             <Suspense fallback={<DropdownListSkeleton />}>
@@ -152,7 +196,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'colorscales'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('colorscales')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('colorscales')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('colorscales')}
           >
             <Suspense fallback={<DropdownListSkeleton />}>
@@ -166,7 +212,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'iconsets'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('iconsets')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('iconsets')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('iconsets')}
           >
             <Suspense fallback={<DropdownListSkeleton />}>
@@ -184,7 +232,9 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
             hasSubMenu
             isMobile={isMobile}
             isActive={activeSubMenu === 'clear'}
-            onMouseEnter={() => !isMobile && setActiveSubMenu('clear')}
+            onMouseEnter={() => !isMobile && openDesktopSubMenu('clear')}
+            onMouseLeave={() => !isMobile && scheduleCloseSubMenu()}
+            onSubmenuMouseEnter={() => !isMobile && clearSubMenuTimer()}
             onClick={() => toggleSubMenu('clear')}
           >
             <div className="flex flex-col py-1 min-w-[200px]">
@@ -223,6 +273,8 @@ interface CFMenuItemProps {
   isMobile?: boolean;
   isActive?: boolean;
   onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+  onSubmenuMouseEnter?: () => void;
   onClick?: () => void;
   children?: React.ReactNode;
 }
@@ -234,6 +286,8 @@ const CFMenuItem: React.FC<CFMenuItemProps> = ({
   isMobile,
   isActive,
   onMouseEnter,
+  onMouseLeave,
+  onSubmenuMouseEnter,
   onClick,
   children,
 }) => {
@@ -254,7 +308,7 @@ const CFMenuItem: React.FC<CFMenuItemProps> = ({
   };
 
   return (
-    <div className="relative" onMouseEnter={onMouseEnter}>
+    <div className="relative" onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
       <button
         type="button"
         ref={itemRef}
@@ -302,6 +356,8 @@ const CFMenuItem: React.FC<CFMenuItemProps> = ({
             width: position.width,
             opacity: position.ready ? 1 : 0,
           }}
+          onMouseEnter={onSubmenuMouseEnter}
+          onMouseLeave={onMouseLeave}
           onMouseDown={(e) => e.stopPropagation()}
         >
           {children}

@@ -1,7 +1,7 @@
 
 import React, { memo, useState, useEffect } from 'react';
 import { Minus, Plus, X, MoveHorizontal, MoveVertical, RotateCcw, BoxSelect, Columns, Rows, MessageSquare } from 'lucide-react';
-import { cn } from '../utils';
+import { cn, useOverlayLayer } from '../utils';
 import { Tooltip } from './shared';
 
 interface MobileResizeToolProps {
@@ -29,18 +29,36 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
     if (isOpen) setResizeMode('cell');
   }, [isOpen, activeCell]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen && !activeCell) {
+      onClose();
+    }
+  }, [isOpen, activeCell, onClose]);
+
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  if (!isOpen || !activeCell) return null;
 
   return (
-    <div className="fixed bottom-[84px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] animate-in slide-in-from-bottom-5 fade-in duration-200 pointer-events-auto">
+    <div
+      role="region"
+      aria-label={`Resize ${activeCell}`}
+      className="fixed bottom-[84px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] animate-in slide-in-from-bottom-5 fade-in duration-200 pointer-events-auto"
+    >
       <div className="h-14 bg-white/95 backdrop-blur-xl border border-slate-200/60 shadow-2xl rounded-full flex items-center px-1.5 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto">
         
         {/* Close Button */}
         <Tooltip content="Close">
             <button 
                 type="button"
+                aria-label="Close resize tool"
                 onClick={onClose}
-                className="flex-shrink-0 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors"
+                className="flex-shrink-0 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
             >
                 <X size={18} />
             </button>
@@ -57,9 +75,11 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                 <Tooltip content="Individual Cell">
                     <button
                         type="button"
+                        aria-label="Resize individual cell"
+                        aria-pressed={resizeMode === 'cell'}
                         onClick={() => setResizeMode('cell')}
                         className={cn(
-                            "p-1.5 rounded-full transition-all",
+                            "p-1.5 rounded-full transition-all cursor-pointer",
                             resizeMode === 'cell' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
@@ -69,9 +89,11 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                 <Tooltip content="Entire Row">
                     <button
                         type="button"
+                        aria-label="Resize entire row"
+                        aria-pressed={resizeMode === 'row'}
                         onClick={() => setResizeMode('row')}
                         className={cn(
-                            "p-1.5 rounded-full transition-all",
+                            "p-1.5 rounded-full transition-all cursor-pointer",
                             resizeMode === 'row' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
@@ -81,9 +103,11 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                 <Tooltip content="Entire Column">
                     <button
                         type="button"
+                        aria-label="Resize entire column"
+                        aria-pressed={resizeMode === 'col'}
                         onClick={() => setResizeMode('col')}
                         className={cn(
-                            "p-1.5 rounded-full transition-all",
+                            "p-1.5 rounded-full transition-all cursor-pointer",
                             resizeMode === 'col' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
                         )}
                     >
@@ -98,10 +122,10 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                     <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
                         <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveHorizontal size={14} /></div>
                         <Tooltip content="Decrease Width">
-                            <button type="button" onClick={() => onResizeCol(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Minus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" aria-label="Decrease column width" onClick={() => onResizeCol(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Minus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                         <Tooltip content="Increase Width">
-                            <button type="button" onClick={() => onResizeCol(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Plus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" aria-label="Increase column width" onClick={() => onResizeCol(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Plus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                     </div>
                 )}
@@ -110,10 +134,10 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                     <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
                         <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveVertical size={14} /></div>
                         <Tooltip content="Decrease Height">
-                            <button type="button" onClick={() => onResizeRow(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Minus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" aria-label="Decrease row height" onClick={() => onResizeRow(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Minus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                         <Tooltip content="Increase Height">
-                            <button type="button" onClick={() => onResizeRow(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400"><Plus size={14} strokeWidth={2.5} /></button>
+                            <button type="button" aria-label="Increase row height" onClick={() => onResizeRow(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Plus size={14} strokeWidth={2.5} /></button>
                         </Tooltip>
                     </div>
                 )}
@@ -129,8 +153,9 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
                 <Tooltip content="Edit Comment">
                     <button
                         type="button"
+                        aria-label="Edit cell comment"
                         onClick={onEditComment}
-                        className="w-8 h-8 flex items-center justify-center text-slate-600 hover:text-yellow-600 hover:bg-yellow-50 rounded-full transition-colors"
+                        className="w-8 h-8 flex items-center justify-center text-slate-600 hover:text-yellow-600 hover:bg-yellow-50 rounded-full transition-colors cursor-pointer"
                     >
                         <MessageSquare size={16} />
                     </button>
@@ -140,8 +165,9 @@ const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
              <Tooltip content="Reset to Default">
                 <button
                     type="button"
+                    aria-label="Reset cell size to default"
                     onClick={onReset}
-                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors active:rotate-180 duration-500"
+                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors active:rotate-180 duration-500 cursor-pointer"
                 >
                     <RotateCcw size={16} />
                 </button>

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { Tooltip } from './shared';
 import { Edit2, Trash2, Copy, MoreHorizontal } from 'lucide-react';
-import { usePointPosition } from '../utils';
+import { usePointPosition, useOverlayLayer } from '../utils';
 
 interface SheetTabItemProps {
     id: string;
@@ -53,23 +53,31 @@ const SheetTabItem = ({
         }
     }, [isEditing]);
 
+    useOverlayLayer({
+        isOpen: isMenuOpen,
+        onClose: () => onCloseMenu?.(),
+        containerRef: menuRef,
+        trapFocus: false,
+        restoreFocus: false,
+    });
+
     useEffect(() => {
         if (!isMenuOpen) return;
         const handleOutside = (e: MouseEvent | TouchEvent) => {
-            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+            const target = e.target as Node;
+            if (
+                menuRef.current &&
+                !menuRef.current.contains(target) &&
+                (!tabRef.current || !tabRef.current.contains(target))
+            ) {
                 onCloseMenu?.();
             }
         };
-        const handleKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onCloseMenu?.();
-        };
         window.addEventListener('mousedown', handleOutside);
         window.addEventListener('touchstart', handleOutside, { passive: true });
-        window.addEventListener('keydown', handleKey);
         return () => {
             window.removeEventListener('mousedown', handleOutside);
             window.removeEventListener('touchstart', handleOutside);
-            window.removeEventListener('keydown', handleKey);
         };
     }, [isMenuOpen, onCloseMenu]);
 
@@ -85,8 +93,12 @@ const SheetTabItem = ({
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter') {
+            e.preventDefault();
+            e.stopPropagation();
             handleCommitRename();
         } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
             setEditValue(name);
             setIsEditing(false);
         }

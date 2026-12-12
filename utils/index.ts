@@ -9,3 +9,4 @@ export * from './xlsx';
 export * from './gridFilter';
 export * from './chartData';
 export * from './formulaSelection';
+export * from './useOverlayLayer';

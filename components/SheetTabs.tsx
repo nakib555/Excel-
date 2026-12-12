@@ -45,17 +45,15 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
     setMenuPos(null);
   }, []);
 
-  // Global listener to close active menu on click outside
+  // Global listener to close active menu on secondary contextmenu click outside
   useEffect(() => {
     if (!openMenuSheetId) return;
     const handleDismiss = () => {
       setOpenMenuSheetId(null);
       setMenuPos(null);
     };
-    window.addEventListener('click', handleDismiss);
     window.addEventListener('contextmenu', handleDismiss);
     return () => {
-      window.removeEventListener('click', handleDismiss);
       window.removeEventListener('contextmenu', handleDismiss);
     };
   }, [openMenuSheetId]);

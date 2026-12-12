@@ -5,17 +5,29 @@ import { GoogleGenAI } from '@google/genai';
 
 const PORT = 3000;
 const HOST = '0.0.0.0';
+const MAX_PROMPT_LENGTH = 8000;
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
 
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
   app.post('/api/ai', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       if (!prompt) {
         return res.status(400).json({ error: 'Prompt is required.' });
+      }
+      if (prompt.length > MAX_PROMPT_LENGTH) {
+        return res.status(400).json({ error: `Prompt must be at most ${MAX_PROMPT_LENGTH} characters.` });
       }
 
       const apiKey = process.env.GEMINI_API_KEY;
@@ -51,9 +63,8 @@ Do not include markdown formatting (like \`\`\`json). Just raw content.`,
       const text = response.text ? response.text.trim() : '';
       return res.json({ text });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to generate content';
       console.error('AI route error:', error);
-      return res.status(500).json({ error: message });
+      return res.status(500).json({ error: 'Failed to generate AI content. Please try again.' });
     }
   });
 

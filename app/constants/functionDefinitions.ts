@@ -1,962 +1,433 @@
+export type FunctionCategory =
+  | 'Math'
+  | 'Statistical'
+  | 'Text'
+  | 'Logical'
+  | 'Date'
+  | 'Lookup'
+  | 'Financial'
+  | 'Engineering'
+  | 'Database'
+  | 'Information';
+
 export interface FunctionDefinition {
   name: string;
-  category: 'Math' | 'Statistical' | 'Text' | 'Logical' | 'Date' | 'Lookup' | 'Financial';
+  category: FunctionCategory;
   syntax: string;
   description: string;
   params: string[];
   minArgs: number;
 }
 
-export const FUNCTION_DEFINITIONS: Record<string, FunctionDefinition> = {
-  // Math & Trig
-  SUM: {
-    name: 'SUM',
-    category: 'Math',
-    syntax: 'SUM(number1, [number2], ...)',
-    description: 'Adds all the numbers in a range of cells.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  SUMIF: {
-    name: 'SUMIF',
-    category: 'Math',
-    syntax: 'SUMIF(range, criteria, [sum_range])',
-    description: 'Adds the cells specified by a given condition or criteria.',
-    params: ['range', 'criteria', '[sum_range]'],
-    minArgs: 2
-  },
-  SUMIFS: {
-    name: 'SUMIFS',
-    category: 'Math',
-    syntax: 'SUMIFS(sum_range, criteria_range1, criteria1, ...)',
-    description: 'Adds the cells in a range that meet multiple criteria.',
-    params: ['sum_range', 'criteria_range1', 'criteria1', '...'],
-    minArgs: 3
-  },
-  SUMPRODUCT: {
-    name: 'SUMPRODUCT',
-    category: 'Math',
-    syntax: 'SUMPRODUCT(array1, [array2], ...)',
-    description: 'Multiplies corresponding components in the given arrays and returns the sum of those products.',
-    params: ['array1', '[array2]', '...'],
-    minArgs: 1
-  },
-  PRODUCT: {
-    name: 'PRODUCT',
-    category: 'Math',
-    syntax: 'PRODUCT(number1, [number2], ...)',
-    description: 'Multiplies all the numbers given as arguments and returns the product.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  ROUND: {
-    name: 'ROUND',
-    category: 'Math',
-    syntax: 'ROUND(number, num_digits)',
-    description: 'Rounds a number to a specified number of digits.',
-    params: ['number', 'num_digits'],
-    minArgs: 2
-  },
-  ROUNDUP: {
-    name: 'ROUNDUP',
-    category: 'Math',
-    syntax: 'ROUNDUP(number, num_digits)',
-    description: 'Rounds a number up, away from 0 (zero).',
-    params: ['number', 'num_digits'],
-    minArgs: 2
-  },
-  ROUNDDOWN: {
-    name: 'ROUNDDOWN',
-    category: 'Math',
-    syntax: 'ROUNDDOWN(number, num_digits)',
-    description: 'Rounds a number down, toward 0 (zero).',
-    params: ['number', 'num_digits'],
-    minArgs: 2
-  },
-  INT: {
-    name: 'INT',
-    category: 'Math',
-    syntax: 'INT(number)',
-    description: 'Rounds a number down to the nearest integer.',
-    params: ['number'],
-    minArgs: 1
-  },
-  TRUNC: {
-    name: 'TRUNC',
-    category: 'Math',
-    syntax: 'TRUNC(number, [num_digits])',
-    description: 'Truncates a number to an integer by removing the fractional part.',
-    params: ['number', '[num_digits]'],
-    minArgs: 1
-  },
-  CEILING: {
-    name: 'CEILING',
-    category: 'Math',
-    syntax: 'CEILING(number, significance)',
-    description: 'Rounds a number up to the nearest multiple of significance.',
-    params: ['number', 'significance'],
-    minArgs: 2
-  },
-  FLOOR: {
-    name: 'FLOOR',
-    category: 'Math',
-    syntax: 'FLOOR(number, significance)',
-    description: 'Rounds a number down, toward zero, to the nearest multiple of significance.',
-    params: ['number', 'significance'],
-    minArgs: 2
-  },
-  MROUND: {
-    name: 'MROUND',
-    category: 'Math',
-    syntax: 'MROUND(number, multiple)',
-    description: 'Returns a number rounded to the desired multiple.',
-    params: ['number', 'multiple'],
-    minArgs: 2
-  },
-  ABS: {
-    name: 'ABS',
-    category: 'Math',
-    syntax: 'ABS(number)',
-    description: 'Returns the absolute value of a number (without its sign).',
-    params: ['number'],
-    minArgs: 1
-  },
-  SIGN: {
-    name: 'SIGN',
-    category: 'Math',
-    syntax: 'SIGN(number)',
-    description: 'Returns the sign of a number: 1 if positive, 0 if zero, -1 if negative.',
-    params: ['number'],
-    minArgs: 1
-  },
-  SQRT: {
-    name: 'SQRT',
-    category: 'Math',
-    syntax: 'SQRT(number)',
-    description: 'Returns the positive square root of a number.',
-    params: ['number'],
-    minArgs: 1
-  },
-  POWER: {
-    name: 'POWER',
-    category: 'Math',
-    syntax: 'POWER(number, power)',
-    description: 'Returns the result of a number raised to a given power.',
-    params: ['number', 'power'],
-    minArgs: 2
-  },
-  MOD: {
-    name: 'MOD',
-    category: 'Math',
-    syntax: 'MOD(number, divisor)',
-    description: 'Returns the remainder after a number is divided by a divisor.',
-    params: ['number', 'divisor'],
-    minArgs: 2
-  },
-  PI: {
-    name: 'PI',
-    category: 'Math',
-    syntax: 'PI()',
-    description: 'Returns the mathematical constant pi, accurate to 15 digits.',
-    params: [],
-    minArgs: 0
-  },
-  LOG: {
-    name: 'LOG',
-    category: 'Math',
-    syntax: 'LOG(number, [base])',
-    description: 'Returns the logarithm of a number to the base you specify.',
-    params: ['number', '[base]'],
-    minArgs: 1
-  },
-  LOG10: {
-    name: 'LOG10',
-    category: 'Math',
-    syntax: 'LOG10(number)',
-    description: 'Returns the base-10 logarithm of a number.',
-    params: ['number'],
-    minArgs: 1
-  },
-  LN: {
-    name: 'LN',
-    category: 'Math',
-    syntax: 'LN(number)',
-    description: 'Returns the natural logarithm of a number.',
-    params: ['number'],
-    minArgs: 1
-  },
-  EXP: {
-    name: 'EXP',
-    category: 'Math',
-    syntax: 'EXP(number)',
-    description: 'Returns e raised to the power of a given number.',
-    params: ['number'],
-    minArgs: 1
-  },
-  SIN: {
-    name: 'SIN',
-    category: 'Math',
-    syntax: 'SIN(number)',
-    description: 'Returns the sine of the given angle in radians.',
-    params: ['number'],
-    minArgs: 1
-  },
-  COS: {
-    name: 'COS',
-    category: 'Math',
-    syntax: 'COS(number)',
-    description: 'Returns the cosine of the given angle in radians.',
-    params: ['number'],
-    minArgs: 1
-  },
-  TAN: {
-    name: 'TAN',
-    category: 'Math',
-    syntax: 'TAN(number)',
-    description: 'Returns the tangent of the given angle in radians.',
-    params: ['number'],
-    minArgs: 1
-  },
-  RAND: {
-    name: 'RAND',
-    category: 'Math',
-    syntax: 'RAND()',
-    description: 'Returns an evenly distributed random real number greater than or equal to 0 and less than 1.',
-    params: [],
-    minArgs: 0
-  },
-  RANDBETWEEN: {
-    name: 'RANDBETWEEN',
-    category: 'Math',
-    syntax: 'RANDBETWEEN(bottom, top)',
-    description: 'Returns a random integer number between the numbers you specify.',
-    params: ['bottom', 'top'],
-    minArgs: 2
-  },
+const fn = (
+  name: string,
+  category: FunctionCategory,
+  syntax: string,
+  description: string,
+  params: string[],
+  minArgs: number
+): [string, FunctionDefinition] => [name, { name, category, syntax, description, params, minArgs }];
 
-  // Statistical
-  AVERAGE: {
-    name: 'AVERAGE',
-    category: 'Statistical',
-    syntax: 'AVERAGE(number1, [number2], ...)',
-    description: 'Returns the average (arithmetic mean) of the arguments.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  AVERAGEIF: {
-    name: 'AVERAGEIF',
-    category: 'Statistical',
-    syntax: 'AVERAGEIF(range, criteria, [average_range])',
-    description: 'Returns the average (arithmetic mean) of all the cells in a range that meet a given condition.',
-    params: ['range', 'criteria', '[average_range]'],
-    minArgs: 2
-  },
-  MEDIAN: {
-    name: 'MEDIAN',
-    category: 'Statistical',
-    syntax: 'MEDIAN(number1, [number2], ...)',
-    description: 'Returns the median (middle value) of the given numbers.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  MODE: {
-    name: 'MODE',
-    category: 'Statistical',
-    syntax: 'MODE(number1, [number2], ...)',
-    description: 'Returns the most frequently occurring value in an array or range of data.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  STDEV: {
-    name: 'STDEV',
-    category: 'Statistical',
-    syntax: 'STDEV(number1, [number2], ...)',
-    description: 'Estimates standard deviation based on a sample.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  VAR: {
-    name: 'VAR',
-    category: 'Statistical',
-    syntax: 'VAR(number1, [number2], ...)',
-    description: 'Estimates variance based on a sample.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  COUNT: {
-    name: 'COUNT',
-    category: 'Statistical',
-    syntax: 'COUNT(value1, [value2], ...)',
-    description: 'Counts how many numbers are in the list of arguments.',
-    params: ['value1', '[value2]', '...'],
-    minArgs: 1
-  },
-  COUNTA: {
-    name: 'COUNTA',
-    category: 'Statistical',
-    syntax: 'COUNTA(value1, [value2], ...)',
-    description: 'Counts the number of cells that are not empty in a range.',
-    params: ['value1', '[value2]', '...'],
-    minArgs: 1
-  },
-  COUNTBLANK: {
-    name: 'COUNTBLANK',
-    category: 'Statistical',
-    syntax: 'COUNTBLANK(range)',
-    description: 'Counts empty cells in a specified range of cells.',
-    params: ['range'],
-    minArgs: 1
-  },
-  COUNTIF: {
-    name: 'COUNTIF',
-    category: 'Statistical',
-    syntax: 'COUNTIF(range, criteria)',
-    description: 'Counts the number of cells within a range that meet the given condition.',
-    params: ['range', 'criteria'],
-    minArgs: 2
-  },
-  COUNTIFS: {
-    name: 'COUNTIFS',
-    category: 'Statistical',
-    syntax: 'COUNTIFS(criteria_range1, criteria1, ...)',
-    description: 'Counts the number of cells specified by a given set of conditions or criteria.',
-    params: ['criteria_range1', 'criteria1', '...'],
-    minArgs: 2
-  },
-  MAX: {
-    name: 'MAX',
-    category: 'Statistical',
-    syntax: 'MAX(number1, [number2], ...)',
-    description: 'Returns the largest value in a set of values.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  MIN: {
-    name: 'MIN',
-    category: 'Statistical',
-    syntax: 'MIN(number1, [number2], ...)',
-    description: 'Returns the smallest number in a set of values.',
-    params: ['number1', '[number2]', '...'],
-    minArgs: 1
-  },
-  MAXIFS: {
-    name: 'MAXIFS',
-    category: 'Statistical',
-    syntax: 'MAXIFS(max_range, criteria_range1, criteria1, ...)',
-    description: 'Returns the maximum value among cells specified by a given set of conditions.',
-    params: ['max_range', 'criteria_range1', 'criteria1', '...'],
-    minArgs: 3
-  },
-  MINIFS: {
-    name: 'MINIFS',
-    category: 'Statistical',
-    syntax: 'MINIFS(min_range, criteria_range1, criteria1, ...)',
-    description: 'Returns the minimum value among cells specified by a given set of conditions.',
-    params: ['min_range', 'criteria_range1', 'criteria1', '...'],
-    minArgs: 3
-  },
-  LARGE: {
-    name: 'LARGE',
-    category: 'Statistical',
-    syntax: 'LARGE(array, k)',
-    description: 'Returns the k-th largest value in a data set.',
-    params: ['array', 'k'],
-    minArgs: 2
-  },
-  SMALL: {
-    name: 'SMALL',
-    category: 'Statistical',
-    syntax: 'SMALL(array, k)',
-    description: 'Returns the k-th smallest value in a data set.',
-    params: ['array', 'k'],
-    minArgs: 2
-  },
-  RANK: {
-    name: 'RANK',
-    category: 'Statistical',
-    syntax: 'RANK(number, ref, [order])',
-    description: 'Returns the rank of a number in a list of numbers.',
-    params: ['number', 'ref', '[order]'],
-    minArgs: 2
-  },
+const ENTRIES: [string, FunctionDefinition][] = [
+  // --- Math & Trig ---
+  fn('SUM', 'Math', 'SUM(number1, [number2], ...)', 'Adds all the numbers in a range of cells.', ['number1', '[number2]', '...'], 1),
+  fn('SUMIF', 'Math', 'SUMIF(range, criteria, [sum_range])', 'Adds the cells specified by a given condition or criteria.', ['range', 'criteria', '[sum_range]'], 2),
+  fn('SUMIFS', 'Math', 'SUMIFS(sum_range, criteria_range1, criteria1, ...)', 'Adds the cells in a range that meet multiple criteria.', ['sum_range', 'criteria_range1', 'criteria1', '...'], 3),
+  fn('SUMPRODUCT', 'Math', 'SUMPRODUCT(array1, [array2], ...)', 'Multiplies corresponding components in the given arrays and returns the sum of those products.', ['array1', '[array2]', '...'], 1),
+  fn('SUMSQ', 'Math', 'SUMSQ(number1, [number2], ...)', 'Returns the sum of the squares of the arguments.', ['number1', '[number2]', '...'], 1),
+  fn('SUMX2MY2', 'Math', 'SUMX2MY2(array_x, array_y)', 'Returns the sum of the difference of squares of corresponding values in two arrays.', ['array_x', 'array_y'], 2),
+  fn('SUMX2PY2', 'Math', 'SUMX2PY2(array_x, array_y)', 'Returns the sum of the sum of squares of corresponding values in two arrays.', ['array_x', 'array_y'], 2),
+  fn('SUMXMY2', 'Math', 'SUMXMY2(array_x, array_y)', 'Returns the sum of squares of differences of corresponding values in two arrays.', ['array_x', 'array_y'], 2),
+  fn('PRODUCT', 'Math', 'PRODUCT(number1, [number2], ...)', 'Multiplies all the numbers given as arguments and returns the product.', ['number1', '[number2]', '...'], 1),
+  fn('QUOTIENT', 'Math', 'QUOTIENT(numerator, denominator)', 'Returns the integer portion of a division.', ['numerator', 'denominator'], 2),
+  fn('MOD', 'Math', 'MOD(number, divisor)', 'Returns the remainder after a number is divided by a divisor.', ['number', 'divisor'], 2),
+  fn('ABS', 'Math', 'ABS(number)', 'Returns the absolute value of a number (without its sign).', ['number'], 1),
+  fn('SIGN', 'Math', 'SIGN(number)', 'Returns the sign of a number: 1 if positive, 0 if zero, -1 if negative.', ['number'], 1),
+  fn('ROUND', 'Math', 'ROUND(number, num_digits)', 'Rounds a number to a specified number of digits.', ['number', 'num_digits'], 2),
+  fn('ROUNDUP', 'Math', 'ROUNDUP(number, num_digits)', 'Rounds a number up, away from zero.', ['number', 'num_digits'], 2),
+  fn('ROUNDDOWN', 'Math', 'ROUNDDOWN(number, num_digits)', 'Rounds a number down, toward zero.', ['number', 'num_digits'], 2),
+  fn('MROUND', 'Math', 'MROUND(number, multiple)', 'Returns a number rounded to the desired multiple.', ['number', 'multiple'], 2),
+  fn('INT', 'Math', 'INT(number)', 'Rounds a number down to the nearest integer.', ['number'], 1),
+  fn('TRUNC', 'Math', 'TRUNC(number, [num_digits])', 'Truncates a number to an integer by removing the fractional part.', ['number', '[num_digits]'], 1),
+  fn('CEILING', 'Math', 'CEILING(number, [significance])', 'Rounds a number up to the nearest multiple of significance.', ['number', '[significance]'], 1),
+  fn('CEILING.MATH', 'Math', 'CEILING.MATH(number, [significance], [mode])', 'Rounds a number up to the nearest integer or nearest multiple of significance.', ['number', '[significance]', '[mode]'], 1),
+  fn('CEILING.PRECISE', 'Math', 'CEILING.PRECISE(number, [significance])', 'Rounds a number up to the nearest integer or multiple of significance regardless of sign.', ['number', '[significance]'], 1),
+  fn('ISO.CEILING', 'Math', 'ISO.CEILING(number, [significance])', 'Returns a number rounded up to the nearest integer or multiple of significance.', ['number', '[significance]'], 1),
+  fn('FLOOR', 'Math', 'FLOOR(number, [significance])', 'Rounds a number down, toward zero, to the nearest multiple of significance.', ['number', '[significance]'], 1),
+  fn('FLOOR.MATH', 'Math', 'FLOOR.MATH(number, [significance], [mode])', 'Rounds a number down to the nearest integer or multiple of significance.', ['number', '[significance]', '[mode]'], 1),
+  fn('FLOOR.PRECISE', 'Math', 'FLOOR.PRECISE(number, [significance])', 'Rounds a number down to the nearest integer or multiple of significance regardless of sign.', ['number', '[significance]'], 1),
+  fn('EVEN', 'Math', 'EVEN(number)', 'Rounds a number up to the nearest even integer.', ['number'], 1),
+  fn('ODD', 'Math', 'ODD(number)', 'Rounds a number up to the nearest odd integer.', ['number'], 1),
+  fn('SQRT', 'Math', 'SQRT(number)', 'Returns the positive square root of a number.', ['number'], 1),
+  fn('SQRTPI', 'Math', 'SQRTPI(number)', 'Returns the square root of (number * pi).', ['number'], 1),
+  fn('POWER', 'Math', 'POWER(number, power)', 'Returns the result of a number raised to a given power.', ['number', 'power'], 2),
+  fn('EXP', 'Math', 'EXP(number)', 'Returns e raised to the power of a given number.', ['number'], 1),
+  fn('LN', 'Math', 'LN(number)', 'Returns the natural logarithm of a number.', ['number'], 1),
+  fn('LOG', 'Math', 'LOG(number, [base])', 'Returns the logarithm of a number to the base you specify.', ['number', '[base]'], 1),
+  fn('LOG10', 'Math', 'LOG10(number)', 'Returns the base-10 logarithm of a number.', ['number'], 1),
+  fn('PI', 'Math', 'PI()', 'Returns the mathematical constant pi, accurate to 15 digits.', [], 0),
+  fn('DEGREES', 'Math', 'DEGREES(angle)', 'Converts radians into degrees.', ['angle'], 1),
+  fn('RADIANS', 'Math', 'RADIANS(angle)', 'Converts degrees into radians.', ['angle'], 1),
+  fn('SIN', 'Math', 'SIN(number)', 'Returns the sine of the given angle in radians.', ['number'], 1),
+  fn('COS', 'Math', 'COS(number)', 'Returns the cosine of the given angle in radians.', ['number'], 1),
+  fn('TAN', 'Math', 'TAN(number)', 'Returns the tangent of the given angle in radians.', ['number'], 1),
+  fn('ASIN', 'Math', 'ASIN(number)', 'Returns the arcsine of a number in radians.', ['number'], 1),
+  fn('ACOS', 'Math', 'ACOS(number)', 'Returns the arccosine of a number in radians.', ['number'], 1),
+  fn('ATAN', 'Math', 'ATAN(number)', 'Returns the arctangent of a number in radians.', ['number'], 1),
+  fn('ATAN2', 'Math', 'ATAN2(x_num, y_num)', 'Returns the arctangent from x- and y-coordinates.', ['x_num', 'y_num'], 2),
+  fn('SINH', 'Math', 'SINH(number)', 'Returns the hyperbolic sine of a number.', ['number'], 1),
+  fn('COSH', 'Math', 'COSH(number)', 'Returns the hyperbolic cosine of a number.', ['number'], 1),
+  fn('TANH', 'Math', 'TANH(number)', 'Returns the hyperbolic tangent of a number.', ['number'], 1),
+  fn('ASINH', 'Math', 'ASINH(number)', 'Returns the inverse hyperbolic sine of a number.', ['number'], 1),
+  fn('ACOSH', 'Math', 'ACOSH(number)', 'Returns the inverse hyperbolic cosine of a number.', ['number'], 1),
+  fn('ATANH', 'Math', 'ATANH(number)', 'Returns the inverse hyperbolic tangent of a number.', ['number'], 1),
+  fn('COT', 'Math', 'COT(number)', 'Returns the cotangent of an angle in radians.', ['number'], 1),
+  fn('COTH', 'Math', 'COTH(number)', 'Returns the hyperbolic cotangent of a number.', ['number'], 1),
+  fn('CSC', 'Math', 'CSC(number)', 'Returns the cosecant of an angle in radians.', ['number'], 1),
+  fn('CSCH', 'Math', 'CSCH(number)', 'Returns the hyperbolic cosecant of an angle.', ['number'], 1),
+  fn('SEC', 'Math', 'SEC(number)', 'Returns the secant of an angle in radians.', ['number'], 1),
+  fn('SECH', 'Math', 'SECH(number)', 'Returns the hyperbolic secant of an angle.', ['number'], 1),
+  fn('ACOT', 'Math', 'ACOT(number)', 'Returns the principal value of the arccotangent of a number.', ['number'], 1),
+  fn('ACOTH', 'Math', 'ACOTH(number)', 'Returns the inverse hyperbolic cotangent of a number.', ['number'], 1),
+  fn('FACT', 'Math', 'FACT(number)', 'Returns the factorial of a number.', ['number'], 1),
+  fn('FACTDOUBLE', 'Math', 'FACTDOUBLE(number)', 'Returns the double factorial of a number.', ['number'], 1),
+  fn('COMBIN', 'Math', 'COMBIN(number, number_chosen)', 'Returns the number of combinations for a given number of items.', ['number', 'number_chosen'], 2),
+  fn('COMBINA', 'Math', 'COMBINA(number, number_chosen)', 'Returns the number of combinations with repetitions for a given number of items.', ['number', 'number_chosen'], 2),
+  fn('PERMUT', 'Math', 'PERMUT(number, number_chosen)', 'Returns the number of permutations for a given number of objects.', ['number', 'number_chosen'], 2),
+  fn('PERMUTATIONA', 'Math', 'PERMUTATIONA(number, number_chosen)', 'Returns the number of permutations with repetitions for a given number of objects.', ['number', 'number_chosen'], 2),
+  fn('MULTINOMIAL', 'Math', 'MULTINOMIAL(number1, [number2], ...)', 'Returns the multinomial of a set of numbers.', ['number1', '[number2]', '...'], 1),
+  fn('GCD', 'Math', 'GCD(number1, [number2], ...)', 'Returns the greatest common divisor of two or more integers.', ['number1', '[number2]', '...'], 1),
+  fn('LCM', 'Math', 'LCM(number1, [number2], ...)', 'Returns the least common multiple of integers.', ['number1', '[number2]', '...'], 1),
+  fn('RAND', 'Math', 'RAND()', 'Returns an evenly distributed random real number greater than or equal to 0 and less than 1.', [], 0),
+  fn('RANDBETWEEN', 'Math', 'RANDBETWEEN(bottom, top)', 'Returns a random integer number between the numbers you specify.', ['bottom', 'top'], 2),
+  fn('RANDARRAY', 'Math', 'RANDARRAY([rows], [columns], [min], [max], [whole_number])', 'Returns an array of random numbers between 0 and 1 or within bounds.', ['[rows]', '[columns]', '[min]', '[max]', '[whole_number]'], 0),
+  fn('SEQUENCE', 'Math', 'SEQUENCE(rows, [columns], [start], [step])', 'Generates a list of sequential numbers in an array.', ['rows', '[columns]', '[start]', '[step]'], 1),
+  fn('MMULT', 'Math', 'MMULT(array1, array2)', 'Returns the matrix product of two arrays.', ['array1', 'array2'], 2),
+  fn('MUNIT', 'Math', 'MUNIT(dimension)', 'Returns the unit matrix for the specified dimension.', ['dimension'], 1),
+  fn('SERIESSUM', 'Math', 'SERIESSUM(x, n, m, coefficients)', 'Returns the sum of a power series based on the formula.', ['x', 'n', 'm', 'coefficients'], 4),
+  fn('ARABIC', 'Math', 'ARABIC(text)', 'Converts a Roman numeral to Arabic as a number.', ['text'], 1),
+  fn('ROMAN', 'Math', 'ROMAN(number, [form])', 'Converts an Arabic numeral to Roman as text.', ['number', '[form]'], 1),
+  fn('BASE', 'Math', 'BASE(number, radix, [min_length])', 'Converts a number into a text representation with the given radix (base).', ['number', 'radix', '[min_length]'], 2),
+  fn('DECIMAL', 'Math', 'DECIMAL(text, radix)', 'Converts a text representation of a number in a given base into a decimal number.', ['text', 'radix'], 2),
+  fn('SUBTOTAL', 'Math', 'SUBTOTAL(function_num, ref1, [ref2], ...)', 'Returns a subtotal in a list or database.', ['function_num', 'ref1', '[ref2]', '...'], 2),
+  fn('AGGREGATE', 'Math', 'AGGREGATE(function_num, options, ref1, [ref2], ...)', 'Returns an aggregate in a list or database with error/hidden-row options.', ['function_num', 'options', 'ref1', '[ref2]', '...'], 3),
 
-  // Logical
-  IF: {
-    name: 'IF',
-    category: 'Logical',
-    syntax: 'IF(logical_test, value_if_true, [value_if_false])',
-    description: 'Specifies a logical test to perform and returns one value for TRUE and another for FALSE.',
-    params: ['logical_test', 'value_if_true', '[value_if_false]'],
-    minArgs: 2
-  },
-  IFS: {
-    name: 'IFS',
-    category: 'Logical',
-    syntax: 'IFS(logical_test1, value_if_true1, ...)',
-    description: 'Checks whether one or more conditions are met and returns a value that corresponds to the first TRUE condition.',
-    params: ['logical_test1', 'value_if_true1', '...'],
-    minArgs: 2
-  },
-  SWITCH: {
-    name: 'SWITCH',
-    category: 'Logical',
-    syntax: 'SWITCH(expression, value1, result1, [default_or_value2], ...)',
-    description: 'Evaluates an expression against a list of values and returns the matching result.',
-    params: ['expression', 'value1', 'result1', '[default_or_value2]', '...'],
-    minArgs: 3
-  },
-  IFERROR: {
-    name: 'IFERROR',
-    category: 'Logical',
-    syntax: 'IFERROR(value, value_if_error)',
-    description: 'Returns a value you specify if a formula evaluates to an error; otherwise, returns the result of the formula.',
-    params: ['value', 'value_if_error'],
-    minArgs: 2
-  },
-  IFNA: {
-    name: 'IFNA',
-    category: 'Logical',
-    syntax: 'IFNA(value, value_if_na)',
-    description: 'Returns the value you specify if the expression resolves to #N/A; otherwise returns the result.',
-    params: ['value', 'value_if_na'],
-    minArgs: 2
-  },
-  AND: {
-    name: 'AND',
-    category: 'Logical',
-    syntax: 'AND(logical1, [logical2], ...)',
-    description: 'Checks whether all arguments are TRUE, and returns TRUE if all arguments are TRUE.',
-    params: ['logical1', '[logical2]', '...'],
-    minArgs: 1
-  },
-  OR: {
-    name: 'OR',
-    category: 'Logical',
-    syntax: 'OR(logical1, [logical2], ...)',
-    description: 'Checks whether any of the arguments are TRUE, and returns TRUE or FALSE.',
-    params: ['logical1', '[logical2]', '...'],
-    minArgs: 1
-  },
-  XOR: {
-    name: 'XOR',
-    category: 'Logical',
-    syntax: 'XOR(logical1, [logical2], ...)',
-    description: 'Returns a logical Exclusive Or of all arguments.',
-    params: ['logical1', '[logical2]', '...'],
-    minArgs: 1
-  },
-  NOT: {
-    name: 'NOT',
-    category: 'Logical',
-    syntax: 'NOT(logical)',
-    description: 'Reverses the value of its argument. Changes FALSE to TRUE, or TRUE to FALSE.',
-    params: ['logical'],
-    minArgs: 1
-  },
-  ISBLANK: {
-    name: 'ISBLANK',
-    category: 'Logical',
-    syntax: 'ISBLANK(value)',
-    description: 'Returns TRUE if the referenced cell is empty.',
-    params: ['value'],
-    minArgs: 1
-  },
-  ISNUMBER: {
-    name: 'ISNUMBER',
-    category: 'Logical',
-    syntax: 'ISNUMBER(value)',
-    description: 'Returns TRUE if the value is a number.',
-    params: ['value'],
-    minArgs: 1
-  },
-  ISTEXT: {
-    name: 'ISTEXT',
-    category: 'Logical',
-    syntax: 'ISTEXT(value)',
-    description: 'Returns TRUE if the value is text.',
-    params: ['value'],
-    minArgs: 1
-  },
-  ISERROR: {
-    name: 'ISERROR',
-    category: 'Logical',
-    syntax: 'ISERROR(value)',
-    description: 'Returns TRUE if the value refers to any error value.',
-    params: ['value'],
-    minArgs: 1
-  },
-  TRUE: {
-    name: 'TRUE',
-    category: 'Logical',
-    syntax: 'TRUE()',
-    description: 'Returns the logical value TRUE.',
-    params: [],
-    minArgs: 0
-  },
-  FALSE: {
-    name: 'FALSE',
-    category: 'Logical',
-    syntax: 'FALSE()',
-    description: 'Returns the logical value FALSE.',
-    params: [],
-    minArgs: 0
-  },
+  // --- Statistical & Forecasting ---
+  fn('AVERAGE', 'Statistical', 'AVERAGE(number1, [number2], ...)', 'Returns the average (arithmetic mean) of the arguments.', ['number1', '[number2]', '...'], 1),
+  fn('AVERAGEA', 'Statistical', 'AVERAGEA(value1, [value2], ...)', 'Returns the average of arguments including numbers, text, and logical values.', ['value1', '[value2]', '...'], 1),
+  fn('AVERAGEIF', 'Statistical', 'AVERAGEIF(range, criteria, [average_range])', 'Returns the average of all the cells in a range that meet a given condition.', ['range', 'criteria', '[average_range]'], 2),
+  fn('AVERAGEIFS', 'Statistical', 'AVERAGEIFS(average_range, criteria_range1, criteria1, ...)', 'Returns the average of all cells that meet multiple criteria.', ['average_range', 'criteria_range1', 'criteria1', '...'], 3),
+  fn('MEDIAN', 'Statistical', 'MEDIAN(number1, [number2], ...)', 'Returns the median (middle value) of the given numbers.', ['number1', '[number2]', '...'], 1),
+  fn('MODE', 'Statistical', 'MODE(number1, [number2], ...)', 'Returns the most frequently occurring value in an array or range of data.', ['number1', '[number2]', '...'], 1),
+  fn('MODE.SNGL', 'Statistical', 'MODE.SNGL(number1, [number2], ...)', 'Returns the most frequently occurring value in an array or range of data.', ['number1', '[number2]', '...'], 1),
+  fn('MODE.MULT', 'Statistical', 'MODE.MULT(number1, [number2], ...)', 'Returns a vertical array of the most frequently occurring values in a range.', ['number1', '[number2]', '...'], 1),
+  fn('STDEV', 'Statistical', 'STDEV(number1, [number2], ...)', 'Estimates standard deviation based on a sample.', ['number1', '[number2]', '...'], 1),
+  fn('STDEV.S', 'Statistical', 'STDEV.S(number1, [number2], ...)', 'Estimates standard deviation based on a sample.', ['number1', '[number2]', '...'], 1),
+  fn('STDEV.P', 'Statistical', 'STDEV.P(number1, [number2], ...)', 'Calculates standard deviation based on the entire population.', ['number1', '[number2]', '...'], 1),
+  fn('STDEVA', 'Statistical', 'STDEVA(value1, [value2], ...)', 'Estimates standard deviation based on a sample including text and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('STDEVPA', 'Statistical', 'STDEVPA(value1, [value2], ...)', 'Calculates standard deviation based on the entire population including text and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('VAR', 'Statistical', 'VAR(number1, [number2], ...)', 'Estimates variance based on a sample.', ['number1', '[number2]', '...'], 1),
+  fn('VAR.S', 'Statistical', 'VAR.S(number1, [number2], ...)', 'Estimates variance based on a sample.', ['number1', '[number2]', '...'], 1),
+  fn('VAR.P', 'Statistical', 'VAR.P(number1, [number2], ...)', 'Calculates variance based on the entire population.', ['number1', '[number2]', '...'], 1),
+  fn('VARA', 'Statistical', 'VARA(value1, [value2], ...)', 'Estimates variance based on a sample including text and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('VARPA', 'Statistical', 'VARPA(value1, [value2], ...)', 'Calculates variance based on the entire population including text and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('COUNT', 'Statistical', 'COUNT(value1, [value2], ...)', 'Counts how many numbers are in the list of arguments.', ['value1', '[value2]', '...'], 1),
+  fn('COUNTA', 'Statistical', 'COUNTA(value1, [value2], ...)', 'Counts the number of cells that are not empty in a range.', ['value1', '[value2]', '...'], 1),
+  fn('COUNTBLANK', 'Statistical', 'COUNTBLANK(range)', 'Counts empty cells in a specified range of cells.', ['range'], 1),
+  fn('COUNTIF', 'Statistical', 'COUNTIF(range, criteria)', 'Counts the number of cells within a range that meet the given condition.', ['range', 'criteria'], 2),
+  fn('COUNTIFS', 'Statistical', 'COUNTIFS(criteria_range1, criteria1, ...)', 'Counts the number of cells specified by a given set of conditions or criteria.', ['criteria_range1', 'criteria1', '...'], 2),
+  fn('COUNTUNIQUE', 'Statistical', 'COUNTUNIQUE(value1, [value2], ...)', 'Counts the number of unique values in a list of specified values and ranges.', ['value1', '[value2]', '...'], 1),
+  fn('MAX', 'Statistical', 'MAX(number1, [number2], ...)', 'Returns the largest value in a set of values.', ['number1', '[number2]', '...'], 1),
+  fn('MAXA', 'Statistical', 'MAXA(value1, [value2], ...)', 'Returns the largest value in a list of arguments including numbers, text, and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('MAXIFS', 'Statistical', 'MAXIFS(max_range, criteria_range1, criteria1, ...)', 'Returns the maximum value among cells specified by a given set of conditions.', ['max_range', 'criteria_range1', 'criteria1', '...'], 3),
+  fn('MIN', 'Statistical', 'MIN(number1, [number2], ...)', 'Returns the smallest number in a set of values.', ['number1', '[number2]', '...'], 1),
+  fn('MINA', 'Statistical', 'MINA(value1, [value2], ...)', 'Returns the smallest value in a list of arguments including numbers, text, and logicals.', ['value1', '[value2]', '...'], 1),
+  fn('MINIFS', 'Statistical', 'MINIFS(min_range, criteria_range1, criteria1, ...)', 'Returns the minimum value among cells specified by a given set of conditions.', ['min_range', 'criteria_range1', 'criteria1', '...'], 3),
+  fn('LARGE', 'Statistical', 'LARGE(array, k)', 'Returns the k-th largest value in a data set.', ['array', 'k'], 2),
+  fn('SMALL', 'Statistical', 'SMALL(array, k)', 'Returns the k-th smallest value in a data set.', ['array', 'k'], 2),
+  fn('RANK', 'Statistical', 'RANK(number, ref, [order])', 'Returns the rank of a number in a list of numbers.', ['number', 'ref', '[order]'], 2),
+  fn('RANK.EQ', 'Statistical', 'RANK.EQ(number, ref, [order])', 'Returns the rank of a number in a list of numbers.', ['number', 'ref', '[order]'], 2),
+  fn('RANK.AVG', 'Statistical', 'RANK.AVG(number, ref, [order])', 'Returns the rank of a number in a list of numbers, averaging ties.', ['number', 'ref', '[order]'], 2),
+  fn('PERCENTILE', 'Statistical', 'PERCENTILE(array, k)', 'Returns the k-th percentile of values in a range.', ['array', 'k'], 2),
+  fn('PERCENTILE.INC', 'Statistical', 'PERCENTILE.INC(array, k)', 'Returns the k-th percentile of values in a range (inclusive 0..1).', ['array', 'k'], 2),
+  fn('PERCENTILE.EXC', 'Statistical', 'PERCENTILE.EXC(array, k)', 'Returns the k-th percentile of values in a range (exclusive 0..1).', ['array', 'k'], 2),
+  fn('QUARTILE', 'Statistical', 'QUARTILE(array, quart)', 'Returns the quartile of a data set.', ['array', 'quart'], 2),
+  fn('QUARTILE.INC', 'Statistical', 'QUARTILE.INC(array, quart)', 'Returns the quartile of a data set based on inclusive percentile values.', ['array', 'quart'], 2),
+  fn('QUARTILE.EXC', 'Statistical', 'QUARTILE.EXC(array, quart)', 'Returns the quartile of a data set based on exclusive percentile values.', ['array', 'quart'], 2),
+  fn('PERCENTRANK', 'Statistical', 'PERCENTRANK(array, x, [significance])', 'Returns the rank of a value in a data set as a percentage.', ['array', 'x', '[significance]'], 2),
+  fn('PERCENTRANK.INC', 'Statistical', 'PERCENTRANK.INC(array, x, [significance])', 'Returns the inclusive percentage rank of a value in a data set.', ['array', 'x', '[significance]'], 2),
+  fn('PERCENTRANK.EXC', 'Statistical', 'PERCENTRANK.EXC(array, x, [significance])', 'Returns the exclusive percentage rank of a value in a data set.', ['array', 'x', '[significance]'], 2),
+  fn('CORREL', 'Statistical', 'CORREL(array1, array2)', 'Returns the correlation coefficient between two data sets.', ['array1', 'array2'], 2),
+  fn('PEARSON', 'Statistical', 'PEARSON(array1, array2)', 'Returns the Pearson product moment correlation coefficient.', ['array1', 'array2'], 2),
+  fn('COVARIANCE.P', 'Statistical', 'COVARIANCE.P(array1, array2)', 'Returns population covariance.', ['array1', 'array2'], 2),
+  fn('COVARIANCE.S', 'Statistical', 'COVARIANCE.S(array1, array2)', 'Returns sample covariance.', ['array1', 'array2'], 2),
+  fn('SLOPE', 'Statistical', 'SLOPE(known_y_s, known_x_s)', 'Returns the slope of the linear regression line through data points.', ['known_y_s', 'known_x_s'], 2),
+  fn('INTERCEPT', 'Statistical', 'INTERCEPT(known_y_s, known_x_s)', 'Calculates the point at which a line will intersect the y-axis.', ['known_y_s', 'known_x_s'], 2),
+  fn('RSQ', 'Statistical', 'RSQ(known_y_s, known_x_s)', 'Returns the square of the Pearson product moment correlation coefficient.', ['known_y_s', 'known_x_s'], 2),
+  fn('STEYX', 'Statistical', 'STEYX(known_y_s, known_x_s)', 'Returns the standard error of the predicted y-value for each x in the regression.', ['known_y_s', 'known_x_s'], 2),
+  fn('FORECAST', 'Statistical', 'FORECAST(x, known_y_s, known_x_s)', 'Calculates or predicts a future value using existing values.', ['x', 'known_y_s', 'known_x_s'], 3),
+  fn('FORECAST.LINEAR', 'Statistical', 'FORECAST.LINEAR(x, known_y_s, known_x_s)', 'Calculates or predicts a future value along a linear trend.', ['x', 'known_y_s', 'known_x_s'], 3),
+  fn('TREND', 'Statistical', 'TREND(known_y_s, [known_x_s], [new_x_s], [const])', 'Returns values along a linear trend.', ['known_y_s', '[known_x_s]', '[new_x_s]', '[const]'], 1),
+  fn('GROWTH', 'Statistical', 'GROWTH(known_y_s, [known_x_s], [new_x_s], [const])', 'Calculates predicted exponential growth by using existing data.', ['known_y_s', '[known_x_s]', '[new_x_s]', '[const]'], 1),
+  fn('LINEST', 'Statistical', 'LINEST(known_y_s, [known_x_s], [const], [stats])', 'Calculates the statistics for a line using the least squares method.', ['known_y_s', '[known_x_s]', '[const]', '[stats]'], 1),
+  fn('LOGEST', 'Statistical', 'LOGEST(known_y_s, [known_x_s], [const], [stats])', 'Calculates an exponential curve that fits your data and returns an array describing it.', ['known_y_s', '[known_x_s]', '[const]', '[stats]'], 1),
+  fn('TRIMMEAN', 'Statistical', 'TRIMMEAN(array, percent)', 'Returns the mean of the interior of a data set.', ['array', 'percent'], 2),
+  fn('GEOMEAN', 'Statistical', 'GEOMEAN(number1, [number2], ...)', 'Returns the geometric mean of positive numbers.', ['number1', '[number2]', '...'], 1),
+  fn('HARMEAN', 'Statistical', 'HARMEAN(number1, [number2], ...)', 'Returns the harmonic mean of a data set.', ['number1', '[number2]', '...'], 1),
+  fn('AVEDEV', 'Statistical', 'AVEDEV(number1, [number2], ...)', 'Returns the average of the absolute deviations of data points from their mean.', ['number1', '[number2]', '...'], 1),
+  fn('DEVSQ', 'Statistical', 'DEVSQ(number1, [number2], ...)', 'Returns the sum of squares of deviations.', ['number1', '[number2]', '...'], 1),
+  fn('SKEW', 'Statistical', 'SKEW(number1, [number2], ...)', 'Returns the skewness of a distribution.', ['number1', '[number2]', '...'], 1),
+  fn('SKEW.P', 'Statistical', 'SKEW.P(number1, [number2], ...)', 'Returns the skewness of a distribution based on a population.', ['number1', '[number2]', '...'], 1),
+  fn('KURT', 'Statistical', 'KURT(number1, [number2], ...)', 'Returns the kurtosis of a data set.', ['number1', '[number2]', '...'], 1),
+  fn('FREQUENCY', 'Statistical', 'FREQUENCY(data_array, bins_array)', 'Calculates how often values occur within a range of values and returns a vertical array.', ['data_array', 'bins_array'], 2),
+  fn('PROB', 'Statistical', 'PROB(x_range, prob_range, lower_limit, [upper_limit])', 'Returns the probability that values in a range are between two limits.', ['x_range', 'prob_range', 'lower_limit', '[upper_limit]'], 3),
+  fn('STANDARDIZE', 'Statistical', 'STANDARDIZE(x, mean, standard_dev)', 'Returns a normalized value from a distribution.', ['x', 'mean', 'standard_dev'], 3),
+  fn('CONFIDENCE.NORM', 'Statistical', 'CONFIDENCE.NORM(alpha, standard_dev, size)', 'Returns the confidence interval for a population mean using a normal distribution.', ['alpha', 'standard_dev', 'size'], 3),
+  fn('CONFIDENCE.T', 'Statistical', 'CONFIDENCE.T(alpha, standard_dev, size)', 'Returns the confidence interval for a population mean using a Student t distribution.', ['alpha', 'standard_dev', 'size'], 3),
+  fn('NORM.DIST', 'Statistical', 'NORM.DIST(x, mean, standard_dev, cumulative)', 'Returns the normal distribution for the specified mean and standard deviation.', ['x', 'mean', 'standard_dev', 'cumulative'], 4),
+  fn('NORM.INV', 'Statistical', 'NORM.INV(probability, mean, standard_dev)', 'Returns the inverse of the normal cumulative distribution.', ['probability', 'mean', 'standard_dev'], 3),
+  fn('NORM.S.DIST', 'Statistical', 'NORM.S.DIST(z, cumulative)', 'Returns the standard normal distribution.', ['z', 'cumulative'], 2),
+  fn('NORM.S.INV', 'Statistical', 'NORM.S.INV(probability)', 'Returns the inverse of the standard normal cumulative distribution.', ['probability'], 1),
+  fn('BINOM.DIST', 'Statistical', 'BINOM.DIST(number_s, trials, probability_s, cumulative)', 'Returns the individual term binomial distribution probability.', ['number_s', 'trials', 'probability_s', 'cumulative'], 4),
+  fn('BINOM.INV', 'Statistical', 'BINOM.INV(trials, probability_s, alpha)', 'Returns the smallest value for which the cumulative binomial distribution >= criterion.', ['trials', 'probability_s', 'alpha'], 3),
+  fn('POISSON.DIST', 'Statistical', 'POISSON.DIST(x, mean, cumulative)', 'Returns the Poisson distribution.', ['x', 'mean', 'cumulative'], 3),
+  fn('EXPON.DIST', 'Statistical', 'EXPON.DIST(x, lambda, cumulative)', 'Returns the exponential distribution.', ['x', 'lambda', 'cumulative'], 3),
+  fn('CHISQ.DIST', 'Statistical', 'CHISQ.DIST(x, deg_freedom, cumulative)', 'Returns the chi-squared distribution.', ['x', 'deg_freedom', 'cumulative'], 3),
+  fn('CHISQ.INV', 'Statistical', 'CHISQ.INV(probability, deg_freedom)', 'Returns the inverse of the left-tailed probability of the chi-squared distribution.', ['probability', 'deg_freedom'], 2),
+  fn('CHISQ.TEST', 'Statistical', 'CHISQ.TEST(actual_range, expected_range)', 'Returns the test for independence.', ['actual_range', 'expected_range'], 2),
+  fn('T.DIST', 'Statistical', 'T.DIST(x, deg_freedom, cumulative)', 'Returns the Student t-distribution.', ['x', 'deg_freedom', 'cumulative'], 3),
+  fn('T.DIST.2T', 'Statistical', 'T.DIST.2T(x, deg_freedom)', 'Returns the two-tailed Student t-distribution.', ['x', 'deg_freedom'], 2),
+  fn('T.DIST.RT', 'Statistical', 'T.DIST.RT(x, deg_freedom)', 'Returns the right-tailed Student t-distribution.', ['x', 'deg_freedom'], 2),
+  fn('T.INV', 'Statistical', 'T.INV(probability, deg_freedom)', 'Returns the left-tailed inverse of the Student t-distribution.', ['probability', 'deg_freedom'], 2),
+  fn('T.INV.2T', 'Statistical', 'T.INV.2T(probability, deg_freedom)', 'Returns the two-tailed inverse of the Student t-distribution.', ['probability', 'deg_freedom'], 2),
+  fn('T.TEST', 'Statistical', 'T.TEST(array1, array2, tails, type)', 'Returns the probability associated with a Student t-test.', ['array1', 'array2', 'tails', 'type'], 4),
+  fn('F.DIST', 'Statistical', 'F.DIST(x, deg_freedom1, deg_freedom2, cumulative)', 'Returns the F probability distribution.', ['x', 'deg_freedom1', 'deg_freedom2', 'cumulative'], 4),
+  fn('F.INV', 'Statistical', 'F.INV(probability, deg_freedom1, deg_freedom2)', 'Returns the inverse of the F probability distribution.', ['probability', 'deg_freedom1', 'deg_freedom2'], 3),
+  fn('F.TEST', 'Statistical', 'F.TEST(array1, array2)', 'Returns the result of an F-test.', ['array1', 'array2'], 2),
+  fn('Z.TEST', 'Statistical', 'Z.TEST(array, x, [sigma])', 'Returns the one-tailed P-value of a z-test.', ['array', 'x', '[sigma]'], 2),
+  fn('FISHER', 'Statistical', 'FISHER(x)', 'Returns the Fisher transformation at x.', ['x'], 1),
+  fn('FISHERINV', 'Statistical', 'FISHERINV(y)', 'Returns the inverse of the Fisher transformation.', ['y'], 1),
+  fn('GAMMA', 'Statistical', 'GAMMA(number)', 'Returns the Gamma function value.', ['number'], 1),
+  fn('GAMMALN', 'Statistical', 'GAMMALN(x)', 'Returns the natural logarithm of the gamma function.', ['x'], 1),
+  fn('PHI', 'Statistical', 'PHI(x)', 'Returns the value of the density function for a standard normal distribution.', ['x'], 1),
+  fn('GAUSS', 'Statistical', 'GAUSS(z)', 'Calculates 0.5 less than the standard normal cumulative distribution.', ['z'], 1),
 
-  // Lookup & Reference
-  VLOOKUP: {
-    name: 'VLOOKUP',
-    category: 'Lookup',
-    syntax: 'VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])',
-    description: 'Looks for a value in the leftmost column of a table, and returns a value in the same row from a specified column.',
-    params: ['lookup_value', 'table_array', 'col_index_num', '[range_lookup]'],
-    minArgs: 3
-  },
-  HLOOKUP: {
-    name: 'HLOOKUP',
-    category: 'Lookup',
-    syntax: 'HLOOKUP(lookup_value, table_array, row_index_num, [range_lookup])',
-    description: 'Looks for a value in the top row of a table or array of values and returns the value in the same column for a specified row.',
-    params: ['lookup_value', 'table_array', 'row_index_num', '[range_lookup]'],
-    minArgs: 3
-  },
-  XLOOKUP: {
-    name: 'XLOOKUP',
-    category: 'Lookup',
-    syntax: 'XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])',
-    description: 'Searches a range or an array for a match and returns the corresponding item from a second range or array.',
-    params: ['lookup_value', 'lookup_array', 'return_array', '[if_not_found]', '[match_mode]', '[search_mode]'],
-    minArgs: 3
-  },
-  INDEX: {
-    name: 'INDEX',
-    category: 'Lookup',
-    syntax: 'INDEX(array, row_num, [column_num])',
-    description: 'Returns the value of a cell in a table based on the row and column numbers you specify.',
-    params: ['array', 'row_num', '[column_num]'],
-    minArgs: 2
-  },
-  MATCH: {
-    name: 'MATCH',
-    category: 'Lookup',
-    syntax: 'MATCH(lookup_value, lookup_array, [match_type])',
-    description: 'Returns the relative position of an item in an array that matches a specified value in a specified order.',
-    params: ['lookup_value', 'lookup_array', '[match_type]'],
-    minArgs: 2
-  },
-  CHOOSE: {
-    name: 'CHOOSE',
-    category: 'Lookup',
-    syntax: 'CHOOSE(index_num, value1, [value2], ...)',
-    description: 'Uses index_num to return a value from the list of value arguments.',
-    params: ['index_num', 'value1', '[value2]', '...'],
-    minArgs: 2
-  },
-  ROW: {
-    name: 'ROW',
-    category: 'Lookup',
-    syntax: 'ROW([reference])',
-    description: 'Returns the row number of a reference.',
-    params: ['[reference]'],
-    minArgs: 0
-  },
-  COLUMN: {
-    name: 'COLUMN',
-    category: 'Lookup',
-    syntax: 'COLUMN([reference])',
-    description: 'Returns the column number of the given cell reference.',
-    params: ['[reference]'],
-    minArgs: 0
-  },
-  ROWS: {
-    name: 'ROWS',
-    category: 'Lookup',
-    syntax: 'ROWS(array)',
-    description: 'Returns the number of rows in a reference or array.',
-    params: ['array'],
-    minArgs: 1
-  },
-  COLUMNS: {
-    name: 'COLUMNS',
-    category: 'Lookup',
-    syntax: 'COLUMNS(array)',
-    description: 'Returns the number of columns in a reference or array.',
-    params: ['array'],
-    minArgs: 1
-  },
-  UNIQUE: {
-    name: 'UNIQUE',
-    category: 'Lookup',
-    syntax: 'UNIQUE(array, [by_col], [exactly_once])',
-    description: 'Returns a list of unique values in a list or range.',
-    params: ['array', '[by_col]', '[exactly_once]'],
-    minArgs: 1
-  },
-  SORT: {
-    name: 'SORT',
-    category: 'Lookup',
-    syntax: 'SORT(array, [sort_index], [sort_order], [by_col])',
-    description: 'Sorts the contents of a range or array.',
-    params: ['array', '[sort_index]', '[sort_order]', '[by_col]'],
-    minArgs: 1
-  },
-  FILTER: {
-    name: 'FILTER',
-    category: 'Lookup',
-    syntax: 'FILTER(array, include, [if_empty])',
-    description: 'Filters a range of data based on criteria you define.',
-    params: ['array', 'include', '[if_empty]'],
-    minArgs: 2
-  },
+  // --- Logical ---
+  fn('IF', 'Logical', 'IF(logical_test, value_if_true, [value_if_false])', 'Specifies a logical test to perform and returns one value for TRUE and another for FALSE.', ['logical_test', 'value_if_true', '[value_if_false]'], 2),
+  fn('IFS', 'Logical', 'IFS(logical_test1, value_if_true1, ...)', 'Checks whether one or more conditions are met and returns a value corresponding to the first TRUE condition.', ['logical_test1', 'value_if_true1', '...'], 2),
+  fn('SWITCH', 'Logical', 'SWITCH(expression, value1, result1, [default_or_value2], ...)', 'Evaluates an expression against a list of values and returns the matching result.', ['expression', 'value1', 'result1', '[default_or_value2]', '...'], 3),
+  fn('IFERROR', 'Logical', 'IFERROR(value, value_if_error)', 'Returns a value you specify if a formula evaluates to an error; otherwise, returns the result.', ['value', 'value_if_error'], 2),
+  fn('IFNA', 'Logical', 'IFNA(value, value_if_na)', 'Returns the value you specify if the expression resolves to #N/A; otherwise returns the result.', ['value', 'value_if_na'], 2),
+  fn('AND', 'Logical', 'AND(logical1, [logical2], ...)', 'Checks whether all arguments are TRUE, and returns TRUE if all arguments are TRUE.', ['logical1', '[logical2]', '...'], 1),
+  fn('OR', 'Logical', 'OR(logical1, [logical2], ...)', 'Checks whether any of the arguments are TRUE, and returns TRUE or FALSE.', ['logical1', '[logical2]', '...'], 1),
+  fn('XOR', 'Logical', 'XOR(logical1, [logical2], ...)', 'Returns a logical Exclusive Or of all arguments.', ['logical1', '[logical2]', '...'], 1),
+  fn('NOT', 'Logical', 'NOT(logical)', 'Reverses the value of its argument. Changes FALSE to TRUE, or TRUE to FALSE.', ['logical'], 1),
+  fn('TRUE', 'Logical', 'TRUE()', 'Returns the logical value TRUE.', [], 0),
+  fn('FALSE', 'Logical', 'FALSE()', 'Returns the logical value FALSE.', [], 0),
 
-  // Text
-  CONCAT: {
-    name: 'CONCAT',
-    category: 'Text',
-    syntax: 'CONCAT(text1, [text2], ...)',
-    description: 'Combines the text from multiple ranges and/or strings.',
-    params: ['text1', '[text2]', '...'],
-    minArgs: 1
-  },
-  CONCATENATE: {
-    name: 'CONCATENATE',
-    category: 'Text',
-    syntax: 'CONCATENATE(text1, [text2], ...)',
-    description: 'Joins several text strings into one text string.',
-    params: ['text1', '[text2]', '...'],
-    minArgs: 1
-  },
-  TEXTJOIN: {
-    name: 'TEXTJOIN',
-    category: 'Text',
-    syntax: 'TEXTJOIN(delimiter, ignore_empty, text1, [text2], ...)',
-    description: 'Combines text from multiple ranges/strings with a specified delimiter.',
-    params: ['delimiter', 'ignore_empty', 'text1', '[text2]', '...'],
-    minArgs: 3
-  },
-  LEFT: {
-    name: 'LEFT',
-    category: 'Text',
-    syntax: 'LEFT(text, [num_chars])',
-    description: 'Returns the specified number of characters from the start of a text string.',
-    params: ['text', '[num_chars]'],
-    minArgs: 1
-  },
-  RIGHT: {
-    name: 'RIGHT',
-    category: 'Text',
-    syntax: 'RIGHT(text, [num_chars])',
-    description: 'Returns the specified number of characters from the end of a text string.',
-    params: ['text', '[num_chars]'],
-    minArgs: 1
-  },
-  MID: {
-    name: 'MID',
-    category: 'Text',
-    syntax: 'MID(text, start_num, num_chars)',
-    description: 'Returns a specific number of characters from a text string, starting at the position you specify.',
-    params: ['text', 'start_num', 'num_chars'],
-    minArgs: 3
-  },
-  LEN: {
-    name: 'LEN',
-    category: 'Text',
-    syntax: 'LEN(text)',
-    description: 'Returns the number of characters in a text string.',
-    params: ['text'],
-    minArgs: 1
-  },
-  TRIM: {
-    name: 'TRIM',
-    category: 'Text',
-    syntax: 'TRIM(text)',
-    description: 'Removes all spaces from text except for single spaces between words.',
-    params: ['text'],
-    minArgs: 1
-  },
-  UPPER: {
-    name: 'UPPER',
-    category: 'Text',
-    syntax: 'UPPER(text)',
-    description: 'Converts all letters in a text string to uppercase.',
-    params: ['text'],
-    minArgs: 1
-  },
-  LOWER: {
-    name: 'LOWER',
-    category: 'Text',
-    syntax: 'LOWER(text)',
-    description: 'Converts all letters in a text string to lowercase.',
-    params: ['text'],
-    minArgs: 1
-  },
-  PROPER: {
-    name: 'PROPER',
-    category: 'Text',
-    syntax: 'PROPER(text)',
-    description: 'Capitalizes the first letter in each word of a text value.',
-    params: ['text'],
-    minArgs: 1
-  },
-  FIND: {
-    name: 'FIND',
-    category: 'Text',
-    syntax: 'FIND(find_text, within_text, [start_num])',
-    description: 'Locates one text string within a second text string (case-sensitive).',
-    params: ['find_text', 'within_text', '[start_num]'],
-    minArgs: 2
-  },
-  SEARCH: {
-    name: 'SEARCH',
-    category: 'Text',
-    syntax: 'SEARCH(find_text, within_text, [start_num])',
-    description: 'Locates one text string within a second text string (case-insensitive).',
-    params: ['find_text', 'within_text', '[start_num]'],
-    minArgs: 2
-  },
-  SUBSTITUTE: {
-    name: 'SUBSTITUTE',
-    category: 'Text',
-    syntax: 'SUBSTITUTE(text, old_text, new_text, [instance_num])',
-    description: 'Substitutes new_text for old_text in a text string.',
-    params: ['text', 'old_text', 'new_text', '[instance_num]'],
-    minArgs: 3
-  },
-  REPLACE: {
-    name: 'REPLACE',
-    category: 'Text',
-    syntax: 'REPLACE(old_text, start_num, num_chars, new_text)',
-    description: 'Replaces part of a text string, based on the number of characters you specify.',
-    params: ['old_text', 'start_num', 'num_chars', 'new_text'],
-    minArgs: 4
-  },
-  REPT: {
-    name: 'REPT',
-    category: 'Text',
-    syntax: 'REPT(text, number_times)',
-    description: 'Repeats text a given number of times.',
-    params: ['text', 'number_times'],
-    minArgs: 2
-  },
-  TEXT: {
-    name: 'TEXT',
-    category: 'Text',
-    syntax: 'TEXT(value, format_text)',
-    description: 'Converts a value to text in a specific number format.',
-    params: ['value', 'format_text'],
-    minArgs: 2
-  },
-  VALUE: {
-    name: 'VALUE',
-    category: 'Text',
-    syntax: 'VALUE(text)',
-    description: 'Converts a text string that represents a number to a number.',
-    params: ['text'],
-    minArgs: 1
-  },
-  EXACT: {
-    name: 'EXACT',
-    category: 'Text',
-    syntax: 'EXACT(text1, text2)',
-    description: 'Checks two text strings and returns TRUE if they are exactly the same.',
-    params: ['text1', 'text2'],
-    minArgs: 2
-  },
+  // --- Information ---
+  fn('ISBLANK', 'Information', 'ISBLANK(value)', 'Returns TRUE if the referenced cell is empty.', ['value'], 1),
+  fn('ISNUMBER', 'Information', 'ISNUMBER(value)', 'Returns TRUE if the value is a number.', ['value'], 1),
+  fn('ISTEXT', 'Information', 'ISTEXT(value)', 'Returns TRUE if the value is text.', ['value'], 1),
+  fn('ISNONTEXT', 'Information', 'ISNONTEXT(value)', 'Returns TRUE if the value is not text.', ['value'], 1),
+  fn('ISLOGICAL', 'Information', 'ISLOGICAL(value)', 'Returns TRUE if the value is a logical value.', ['value'], 1),
+  fn('ISERROR', 'Information', 'ISERROR(value)', 'Returns TRUE if the value refers to any error value.', ['value'], 1),
+  fn('ISERR', 'Information', 'ISERR(value)', 'Returns TRUE if the value is any error value except #N/A.', ['value'], 1),
+  fn('ISNA', 'Information', 'ISNA(value)', 'Returns TRUE if the value is the #N/A error value.', ['value'], 1),
+  fn('ISFORMULA', 'Information', 'ISFORMULA(reference)', 'Checks whether there is a reference to a cell that contains a formula.', ['reference'], 1),
+  fn('ISREF', 'Information', 'ISREF(value)', 'Returns TRUE if the value is a reference.', ['value'], 1),
+  fn('ISEVEN', 'Information', 'ISEVEN(number)', 'Returns TRUE if the number is even.', ['number'], 1),
+  fn('ISODD', 'Information', 'ISODD(number)', 'Returns TRUE if the number is odd.', ['number'], 1),
+  fn('N', 'Information', 'N(value)', 'Returns a value converted to a number.', ['value'], 1),
+  fn('T', 'Information', 'T(value)', 'Returns the text referred to by value, or empty string if not text.', ['value'], 1),
+  fn('TYPE', 'Information', 'TYPE(value)', 'Returns a number indicating the data type of a value.', ['value'], 1),
+  fn('ERROR.TYPE', 'Information', 'ERROR.TYPE(error_val)', 'Returns a number corresponding to one of the error values.', ['error_val'], 1),
+  fn('NA', 'Information', 'NA()', 'Returns the error value #N/A.', [], 0),
+  fn('FORMULATEXT', 'Information', 'FORMULATEXT(reference)', 'Returns the formula at the given reference as text.', ['reference'], 1),
+  fn('SHEET', 'Information', 'SHEET([value])', 'Returns the sheet number of the referenced sheet.', ['[value]'], 0),
+  fn('SHEETS', 'Information', 'SHEETS([reference])', 'Returns the number of sheets in a reference.', ['[reference]'], 0),
 
-  // Date & Time
-  TODAY: {
-    name: 'TODAY',
-    category: 'Date',
-    syntax: 'TODAY()',
-    description: 'Returns the serial number of the current date.',
-    params: [],
-    minArgs: 0
-  },
-  NOW: {
-    name: 'NOW',
-    category: 'Date',
-    syntax: 'NOW()',
-    description: 'Returns the current date and time formatted as a date and time.',
-    params: [],
-    minArgs: 0
-  },
-  DATE: {
-    name: 'DATE',
-    category: 'Date',
-    syntax: 'DATE(year, month, day)',
-    description: 'Returns the sequential serial number that represents a particular date.',
-    params: ['year', 'month', 'day'],
-    minArgs: 3
-  },
-  TIME: {
-    name: 'TIME',
-    category: 'Date',
-    syntax: 'TIME(hour, minute, second)',
-    description: 'Returns the decimal number for a particular time.',
-    params: ['hour', 'minute', 'second'],
-    minArgs: 3
-  },
-  YEAR: {
-    name: 'YEAR',
-    category: 'Date',
-    syntax: 'YEAR(serial_number)',
-    description: 'Returns the year corresponding to a date (1900–9999).',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  MONTH: {
-    name: 'MONTH',
-    category: 'Date',
-    syntax: 'MONTH(serial_number)',
-    description: 'Returns the month of a date represented by a serial number (1 to 12).',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  DAY: {
-    name: 'DAY',
-    category: 'Date',
-    syntax: 'DAY(serial_number)',
-    description: 'Returns the day of the month, a number from 1 to 31.',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  HOUR: {
-    name: 'HOUR',
-    category: 'Date',
-    syntax: 'HOUR(serial_number)',
-    description: 'Returns the hour of a time value (0 to 23).',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  MINUTE: {
-    name: 'MINUTE',
-    category: 'Date',
-    syntax: 'MINUTE(serial_number)',
-    description: 'Returns the minutes of a time value (0 to 59).',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  SECOND: {
-    name: 'SECOND',
-    category: 'Date',
-    syntax: 'SECOND(serial_number)',
-    description: 'Returns the seconds of a time value (0 to 59).',
-    params: ['serial_number'],
-    minArgs: 1
-  },
-  DATEDIF: {
-    name: 'DATEDIF',
-    category: 'Date',
-    syntax: 'DATEDIF(start_date, end_date, unit)',
-    description: 'Calculates the number of days, months, or years between two dates.',
-    params: ['start_date', 'end_date', 'unit'],
-    minArgs: 3
-  },
-  DAYS: {
-    name: 'DAYS',
-    category: 'Date',
-    syntax: 'DAYS(end_date, start_date)',
-    description: 'Returns the number of days between two dates.',
-    params: ['end_date', 'start_date'],
-    minArgs: 2
-  },
-  EDATE: {
-    name: 'EDATE',
-    category: 'Date',
-    syntax: 'EDATE(start_date, months)',
-    description: 'Returns the serial number that represents the date that is the indicated number of months before or after a date.',
-    params: ['start_date', 'months'],
-    minArgs: 2
-  },
-  EOMONTH: {
-    name: 'EOMONTH',
-    category: 'Date',
-    syntax: 'EOMONTH(start_date, months)',
-    description: 'Returns the serial number for the last day of the month that is the indicated number of months before or after start_date.',
-    params: ['start_date', 'months'],
-    minArgs: 2
-  },
-  WEEKDAY: {
-    name: 'WEEKDAY',
-    category: 'Date',
-    syntax: 'WEEKDAY(serial_number, [return_type])',
-    description: 'Returns the day of the week corresponding to a date.',
-    params: ['serial_number', '[return_type]'],
-    minArgs: 1
-  },
-  WEEKNUM: {
-    name: 'WEEKNUM',
-    category: 'Date',
-    syntax: 'WEEKNUM(serial_number, [return_type])',
-    description: 'Returns the week number of a specific date.',
-    params: ['serial_number', '[return_type]'],
-    minArgs: 1
-  },
-  NETWORKDAYS: {
-    name: 'NETWORKDAYS',
-    category: 'Date',
-    syntax: 'NETWORKDAYS(start_date, end_date, [holidays])',
-    description: 'Returns the number of whole working days between start_date and end_date.',
-    params: ['start_date', 'end_date', '[holidays]'],
-    minArgs: 2
-  },
+  // --- Lookup & Reference ---
+  fn('VLOOKUP', 'Lookup', 'VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])', 'Looks for a value in the leftmost column of a table and returns a value in the same row.', ['lookup_value', 'table_array', 'col_index_num', '[range_lookup]'], 3),
+  fn('HLOOKUP', 'Lookup', 'HLOOKUP(lookup_value, table_array, row_index_num, [range_lookup])', 'Looks for a value in the top row of a table and returns a value in the same column.', ['lookup_value', 'table_array', 'row_index_num', '[range_lookup]'], 3),
+  fn('XLOOKUP', 'Lookup', 'XLOOKUP(lookup_value, lookup_array, return_array, [if_not_found], [match_mode], [search_mode])', 'Searches a range or array for a match and returns the corresponding item from a second range.', ['lookup_value', 'lookup_array', 'return_array', '[if_not_found]', '[match_mode]', '[search_mode]'], 3),
+  fn('XMATCH', 'Lookup', 'XMATCH(lookup_value, lookup_array, [match_mode], [search_mode])', 'Searches for a specified item in an array or range and returns its relative position.', ['lookup_value', 'lookup_array', '[match_mode]', '[search_mode]'], 2),
+  fn('LOOKUP', 'Lookup', 'LOOKUP(lookup_value, lookup_vector, [result_vector])', 'Looks up a value in a one-row or one-column range or in an array.', ['lookup_value', 'lookup_vector', '[result_vector]'], 2),
+  fn('INDEX', 'Lookup', 'INDEX(array, row_num, [column_num])', 'Returns the value of a cell in a table based on row and column numbers.', ['array', 'row_num', '[column_num]'], 2),
+  fn('MATCH', 'Lookup', 'MATCH(lookup_value, lookup_array, [match_type])', 'Returns the relative position of an item in an array that matches a specified value.', ['lookup_value', 'lookup_array', '[match_type]'], 2),
+  fn('OFFSET', 'Lookup', 'OFFSET(reference, rows, cols, [height], [width])', 'Returns a reference to a range that is a specified number of rows and columns from a cell.', ['reference', 'rows', 'cols', '[height]', '[width]'], 3),
+  fn('INDIRECT', 'Lookup', 'INDIRECT(ref_text, [a1])', 'Returns the reference specified by a text string.', ['ref_text', '[a1]'], 1),
+  fn('ADDRESS', 'Lookup', 'ADDRESS(row_num, column_num, [abs_num], [a1], [sheet_text])', 'Obtains the address of a cell in a worksheet given row and column numbers.', ['row_num', 'column_num', '[abs_num]', '[a1]', '[sheet_text]'], 2),
+  fn('CHOOSE', 'Lookup', 'CHOOSE(index_num, value1, [value2], ...)', 'Uses index_num to return a value from the list of value arguments.', ['index_num', 'value1', '[value2]', '...'], 2),
+  fn('ROW', 'Lookup', 'ROW([reference])', 'Returns the row number of a reference.', ['[reference]'], 0),
+  fn('COLUMN', 'Lookup', 'COLUMN([reference])', 'Returns the column number of the given cell reference.', ['[reference]'], 0),
+  fn('ROWS', 'Lookup', 'ROWS(array)', 'Returns the number of rows in a reference or array.', ['array'], 1),
+  fn('COLUMNS', 'Lookup', 'COLUMNS(array)', 'Returns the number of columns in a reference or array.', ['array'], 1),
+  fn('TRANSPOSE', 'Lookup', 'TRANSPOSE(array)', 'Returns a vertical range of cells as a horizontal range, or vice versa.', ['array'], 1),
+  fn('HYPERLINK', 'Lookup', 'HYPERLINK(link_location, [friendly_name])', 'Creates a shortcut or jump that opens a document or web page.', ['link_location', '[friendly_name]'], 1),
+  fn('UNIQUE', 'Lookup', 'UNIQUE(array, [by_col], [exactly_once])', 'Returns a list of unique values in a list or range.', ['array', '[by_col]', '[exactly_once]'], 1),
+  fn('SORT', 'Lookup', 'SORT(array, [sort_index], [sort_order], [by_col])', 'Sorts the contents of a range or array.', ['array', '[sort_index]', '[sort_order]', '[by_col]'], 1),
+  fn('SORTBY', 'Lookup', 'SORTBY(array, by_array1, [sort_order1], ...)', 'Sorts the contents of a range or array based on the values in a corresponding range.', ['array', 'by_array1', '[sort_order1]', '...'], 2),
+  fn('FILTER', 'Lookup', 'FILTER(array, include, [if_empty])', 'Filters a range of data based on criteria you define.', ['array', 'include', '[if_empty]'], 2),
+  fn('VSTACK', 'Lookup', 'VSTACK(array1, [array2], ...)', 'Appends arrays vertically and in sequence to return a larger array.', ['array1', '[array2]', '...'], 1),
+  fn('HSTACK', 'Lookup', 'HSTACK(array1, [array2], ...)', 'Appends arrays horizontally and in sequence to return a larger array.', ['array1', '[array2]', '...'], 1),
+  fn('TAKE', 'Lookup', 'TAKE(array, rows, [columns])', 'Returns a specified number of contiguous rows or columns from the start or end of an array.', ['array', 'rows', '[columns]'], 2),
+  fn('DROP', 'Lookup', 'DROP(array, rows, [columns])', 'Excludes a specified number of rows or columns from the start or end of an array.', ['array', 'rows', '[columns]'], 2),
+  fn('CHOOSECOLS', 'Lookup', 'CHOOSECOLS(array, col_num1, [col_num2], ...)', 'Returns the specified columns from an array.', ['array', 'col_num1', '[col_num2]', '...'], 2),
+  fn('CHOOSEROWS', 'Lookup', 'CHOOSEROWS(array, row_num1, [row_num2], ...)', 'Returns the specified rows from an array.', ['array', 'row_num1', '[row_num2]', '...'], 2),
+  fn('EXPAND', 'Lookup', 'EXPAND(array, rows, [columns], [pad_with])', 'Expands or pads an array to specified row and column dimensions.', ['array', 'rows', '[columns]', '[pad_with]'], 2),
+  fn('TOCOL', 'Lookup', 'TOCOL(array, [ignore], [scan_by_column])', 'Returns the array in a single column.', ['array', '[ignore]', '[scan_by_column]'], 1),
+  fn('TOROW', 'Lookup', 'TOROW(array, [ignore], [scan_by_column])', 'Returns the array in a single row.', ['array', '[ignore]', '[scan_by_column]'], 1),
+  fn('WRAPROWS', 'Lookup', 'WRAPROWS(vector, wrap_count, [pad_with])', 'Wraps the provided row or column of values by rows after a specified number of elements.', ['vector', 'wrap_count', '[pad_with]'], 2),
+  fn('WRAPCOLS', 'Lookup', 'WRAPCOLS(vector, wrap_count, [pad_with])', 'Wraps the provided row or column of values by columns after a specified number of elements.', ['vector', 'wrap_count', '[pad_with]'], 2),
 
-  // Financial
-  PMT: {
-    name: 'PMT',
-    category: 'Financial',
-    syntax: 'PMT(rate, nper, pv, [fv], [type])',
-    description: 'Calculates the payment for a loan based on constant payments and a constant interest rate.',
-    params: ['rate', 'nper', 'pv', '[fv]', '[type]'],
-    minArgs: 3
-  },
-  FV: {
-    name: 'FV',
-    category: 'Financial',
-    syntax: 'FV(rate, nper, pmt, [pv], [type])',
-    description: 'Calculates the future value of an investment based on a constant interest rate.',
-    params: ['rate', 'nper', 'pmt', '[pv]', '[type]'],
-    minArgs: 3
-  },
-  PV: {
-    name: 'PV',
-    category: 'Financial',
-    syntax: 'PV(rate, nper, pmt, [fv], [type])',
-    description: 'Calculates the present value of a loan or an investment.',
-    params: ['rate', 'nper', 'pmt', '[fv]', '[type]'],
-    minArgs: 3
-  },
-  RATE: {
-    name: 'RATE',
-    category: 'Financial',
-    syntax: 'RATE(nper, pmt, pv, [fv], [type], [guess])',
-    description: 'Returns the interest rate per period of an annuity.',
-    params: ['nper', 'pmt', 'pv', '[fv]', '[type]', '[guess]'],
-    minArgs: 3
-  },
-  NPER: {
-    name: 'NPER',
-    category: 'Financial',
-    syntax: 'NPER(rate, pmt, pv, [fv], [type])',
-    description: 'Returns the number of periods for an investment based on periodic, constant payments.',
-    params: ['rate', 'pmt', 'pv', '[fv]', '[type]'],
-    minArgs: 3
-  },
-  NPV: {
-    name: 'NPV',
-    category: 'Financial',
-    syntax: 'NPV(rate, value1, [value2], ...)',
-    description: 'Calculates the net present value of an investment by using a discount rate and future payments.',
-    params: ['rate', 'value1', '[value2]', '...'],
-    minArgs: 2
-  },
-  IRR: {
-    name: 'IRR',
-    category: 'Financial',
-    syntax: 'IRR(values, [guess])',
-    description: 'Returns the internal rate of return for a series of cash flows.',
-    params: ['values', '[guess]'],
-    minArgs: 1
-  }
-};
+  // --- Text ---
+  fn('CONCAT', 'Text', 'CONCAT(text1, [text2], ...)', 'Combines the text from multiple ranges and/or strings.', ['text1', '[text2]', '...'], 1),
+  fn('CONCATENATE', 'Text', 'CONCATENATE(text1, [text2], ...)', 'Joins several text strings into one text string.', ['text1', '[text2]', '...'], 1),
+  fn('TEXTJOIN', 'Text', 'TEXTJOIN(delimiter, ignore_empty, text1, [text2], ...)', 'Combines text from multiple ranges/strings with a specified delimiter.', ['delimiter', 'ignore_empty', 'text1', '[text2]', '...'], 3),
+  fn('TEXTBEFORE', 'Text', 'TEXTBEFORE(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])', 'Returns text that occurs before a given character or string.', ['text', 'delimiter', '[instance_num]', '[match_mode]', '[match_end]', '[if_not_found]'], 2),
+  fn('TEXTAFTER', 'Text', 'TEXTAFTER(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])', 'Returns text that occurs after a given character or string.', ['text', 'delimiter', '[instance_num]', '[match_mode]', '[match_end]', '[if_not_found]'], 2),
+  fn('TEXTSPLIT', 'Text', 'TEXTSPLIT(text, [col_delimiter], [row_delimiter], [ignore_empty], [match_mode], [pad_with])', 'Splits text strings by using column and row delimiters.', ['text', '[col_delimiter]', '[row_delimiter]', '[ignore_empty]', '[match_mode]', '[pad_with]'], 2),
+  fn('VALUETOTEXT', 'Text', 'VALUETOTEXT(value, [format])', 'Returns text from any specified value.', ['value', '[format]'], 1),
+  fn('ARRAYTOTEXT', 'Text', 'ARRAYTOTEXT(array, [format])', 'Returns an array of text values from any specified range.', ['array', '[format]'], 1),
+  fn('LEFT', 'Text', 'LEFT(text, [num_chars])', 'Returns the specified number of characters from the start of a text string.', ['text', '[num_chars]'], 1),
+  fn('RIGHT', 'Text', 'RIGHT(text, [num_chars])', 'Returns the specified number of characters from the end of a text string.', ['text', '[num_chars]'], 1),
+  fn('MID', 'Text', 'MID(text, start_num, num_chars)', 'Returns a specific number of characters from a text string starting at start_num.', ['text', 'start_num', 'num_chars'], 3),
+  fn('LEN', 'Text', 'LEN(text)', 'Returns the number of characters in a text string.', ['text'], 1),
+  fn('TRIM', 'Text', 'TRIM(text)', 'Removes all spaces from text except for single spaces between words.', ['text'], 1),
+  fn('CLEAN', 'Text', 'CLEAN(text)', 'Removes all nonprintable characters from text.', ['text'], 1),
+  fn('UPPER', 'Text', 'UPPER(text)', 'Converts all letters in a text string to uppercase.', ['text'], 1),
+  fn('LOWER', 'Text', 'LOWER(text)', 'Converts all letters in a text string to lowercase.', ['text'], 1),
+  fn('PROPER', 'Text', 'PROPER(text)', 'Capitalizes the first letter in each word of a text value.', ['text'], 1),
+  fn('FIND', 'Text', 'FIND(find_text, within_text, [start_num])', 'Locates one text string within a second text string (case-sensitive).', ['find_text', 'within_text', '[start_num]'], 2),
+  fn('SEARCH', 'Text', 'SEARCH(find_text, within_text, [start_num])', 'Locates one text string within a second text string (case-insensitive).', ['find_text', 'within_text', '[start_num]'], 2),
+  fn('SUBSTITUTE', 'Text', 'SUBSTITUTE(text, old_text, new_text, [instance_num])', 'Substitutes new_text for old_text in a text string.', ['text', 'old_text', 'new_text', '[instance_num]'], 3),
+  fn('REPLACE', 'Text', 'REPLACE(old_text, start_num, num_chars, new_text)', 'Replaces part of a text string based on character position.', ['old_text', 'start_num', 'num_chars', 'new_text'], 4),
+  fn('REPT', 'Text', 'REPT(text, number_times)', 'Repeats text a given number of times.', ['text', 'number_times'], 2),
+  fn('TEXT', 'Text', 'TEXT(value, format_text)', 'Converts a value to text in a specific number format.', ['value', 'format_text'], 2),
+  fn('VALUE', 'Text', 'VALUE(text)', 'Converts a text string that represents a number to a number.', ['text'], 1),
+  fn('NUMBERVALUE', 'Text', 'NUMBERVALUE(text, [decimal_separator], [group_separator])', 'Converts text to number in a locale-independent manner.', ['text', '[decimal_separator]', '[group_separator]'], 1),
+  fn('DOLLAR', 'Text', 'DOLLAR(number, [decimals])', 'Converts a number to text using currency format.', ['number', '[decimals]'], 1),
+  fn('FIXED', 'Text', 'FIXED(number, [decimals], [no_commas])', 'Formats a number as text with a fixed number of decimals.', ['number', '[decimals]', '[no_commas]'], 1),
+  fn('EXACT', 'Text', 'EXACT(text1, text2)', 'Checks two text strings and returns TRUE if they are exactly the same.', ['text1', 'text2'], 2),
+  fn('CHAR', 'Text', 'CHAR(number)', 'Returns the character specified by the code number.', ['number'], 1),
+  fn('CODE', 'Text', 'CODE(text)', 'Returns a numeric code for the first character in a text string.', ['text'], 1),
+  fn('UNICHAR', 'Text', 'UNICHAR(number)', 'Returns the Unicode character referenced by the given numeric value.', ['number'], 1),
+  fn('UNICODE', 'Text', 'UNICODE(text)', 'Returns the number (code point) corresponding to the first character of the text.', ['text'], 1),
+
+  // --- Date & Time ---
+  fn('TODAY', 'Date', 'TODAY()', 'Returns the serial number of the current date.', [], 0),
+  fn('NOW', 'Date', 'NOW()', 'Returns the current date and time formatted as a serial number.', [], 0),
+  fn('DATE', 'Date', 'DATE(year, month, day)', 'Returns the sequential serial number that represents a particular date.', ['year', 'month', 'day'], 3),
+  fn('TIME', 'Date', 'TIME(hour, minute, second)', 'Returns the decimal number for a particular time.', ['hour', 'minute', 'second'], 3),
+  fn('DATEVALUE', 'Date', 'DATEVALUE(date_text)', 'Converts a date stored as text to a serial number.', ['date_text'], 1),
+  fn('TIMEVALUE', 'Date', 'TIMEVALUE(time_text)', 'Converts a time stored as text to a decimal serial number.', ['time_text'], 1),
+  fn('YEAR', 'Date', 'YEAR(serial_number)', 'Returns the year corresponding to a date (1900–9999).', ['serial_number'], 1),
+  fn('MONTH', 'Date', 'MONTH(serial_number)', 'Returns the month of a date represented by a serial number (1 to 12).', ['serial_number'], 1),
+  fn('DAY', 'Date', 'DAY(serial_number)', 'Returns the day of the month, a number from 1 to 31.', ['serial_number'], 1),
+  fn('HOUR', 'Date', 'HOUR(serial_number)', 'Returns the hour of a time value (0 to 23).', ['serial_number'], 1),
+  fn('MINUTE', 'Date', 'MINUTE(serial_number)', 'Returns the minutes of a time value (0 to 59).', ['serial_number'], 1),
+  fn('SECOND', 'Date', 'SECOND(serial_number)', 'Returns the seconds of a time value (0 to 59).', ['serial_number'], 1),
+  fn('DATEDIF', 'Date', 'DATEDIF(start_date, end_date, unit)', 'Calculates the number of days, months, or years between two dates.', ['start_date', 'end_date', 'unit'], 3),
+  fn('DAYS', 'Date', 'DAYS(end_date, start_date)', 'Returns the number of days between two dates.', ['end_date', 'start_date'], 2),
+  fn('DAYS360', 'Date', 'DAYS360(start_date, end_date, [method])', 'Calculates the number of days between two dates based on a 360-day year.', ['start_date', 'end_date', '[method]'], 2),
+  fn('EDATE', 'Date', 'EDATE(start_date, months)', 'Returns the serial number of the date that is the indicated number of months before or after.', ['start_date', 'months'], 2),
+  fn('EOMONTH', 'Date', 'EOMONTH(start_date, months)', 'Returns the serial number for the last day of the month months before or after start_date.', ['start_date', 'months'], 2),
+  fn('WEEKDAY', 'Date', 'WEEKDAY(serial_number, [return_type])', 'Returns the day of the week corresponding to a date.', ['serial_number', '[return_type]'], 1),
+  fn('WEEKNUM', 'Date', 'WEEKNUM(serial_number, [return_type])', 'Returns the week number of a specific date.', ['serial_number', '[return_type]'], 1),
+  fn('ISOWEEKNUM', 'Date', 'ISOWEEKNUM(date)', 'Returns the ISO week number of the year for a given date.', ['date'], 1),
+  fn('NETWORKDAYS', 'Date', 'NETWORKDAYS(start_date, end_date, [holidays])', 'Returns the number of whole working days between start_date and end_date.', ['start_date', 'end_date', '[holidays]'], 2),
+  fn('NETWORKDAYS.INTL', 'Date', 'NETWORKDAYS.INTL(start_date, end_date, [weekend], [holidays])', 'Returns whole workdays between two dates using custom weekend parameters.', ['start_date', 'end_date', '[weekend]', '[holidays]'], 2),
+  fn('WORKDAY', 'Date', 'WORKDAY(start_date, days, [holidays])', 'Returns a date that is the indicated number of working days before or after a date.', ['start_date', 'days', '[holidays]'], 2),
+  fn('WORKDAY.INTL', 'Date', 'WORKDAY.INTL(start_date, days, [weekend], [holidays])', 'Returns a date a specified number of workdays away with custom weekend days.', ['start_date', 'days', '[weekend]', '[holidays]'], 2),
+  fn('YEARFRAC', 'Date', 'YEARFRAC(start_date, end_date, [basis])', 'Calculates the fraction of the year represented by the number of whole days between two dates.', ['start_date', 'end_date', '[basis]'], 2),
+
+  // --- Financial ---
+  fn('PMT', 'Financial', 'PMT(rate, nper, pv, [fv], [type])', 'Calculates the payment for a loan based on constant payments and a constant interest rate.', ['rate', 'nper', 'pv', '[fv]', '[type]'], 3),
+  fn('PPMT', 'Financial', 'PPMT(rate, per, nper, pv, [fv], [type])', 'Returns the payment on the principal for a given period of an investment.', ['rate', 'per', 'nper', 'pv', '[fv]', '[type]'], 4),
+  fn('IPMT', 'Financial', 'IPMT(rate, per, nper, pv, [fv], [type])', 'Returns the interest payment for a given period for an investment.', ['rate', 'per', 'nper', 'pv', '[fv]', '[type]'], 4),
+  fn('CUMIPMT', 'Financial', 'CUMIPMT(rate, nper, pv, start_period, end_period, type)', 'Returns the cumulative interest paid on a loan between start_period and end_period.', ['rate', 'nper', 'pv', 'start_period', 'end_period', 'type'], 6),
+  fn('CUMPRINC', 'Financial', 'CUMPRINC(rate, nper, pv, start_period, end_period, type)', 'Returns the cumulative principal paid on a loan between start_period and end_period.', ['rate', 'nper', 'pv', 'start_period', 'end_period', 'type'], 6),
+  fn('ISPMT', 'Financial', 'ISPMT(rate, per, nper, pv)', 'Calculates the interest paid during a specific period of an investment.', ['rate', 'per', 'nper', 'pv'], 4),
+  fn('FV', 'Financial', 'FV(rate, nper, pmt, [pv], [type])', 'Calculates the future value of an investment based on a constant interest rate.', ['rate', 'nper', 'pmt', '[pv]', '[type]'], 3),
+  fn('FVSCHEDULE', 'Financial', 'FVSCHEDULE(principal, schedule)', 'Returns the future value of an initial principal after applying compound interest rates.', ['principal', 'schedule'], 2),
+  fn('PV', 'Financial', 'PV(rate, nper, pmt, [fv], [type])', 'Calculates the present value of a loan or an investment.', ['rate', 'nper', 'pmt', '[fv]', '[type]'], 3),
+  fn('NPV', 'Financial', 'NPV(rate, value1, [value2], ...)', 'Calculates the net present value of an investment using a discount rate and cash flows.', ['rate', 'value1', '[value2]', '...'], 2),
+  fn('XNPV', 'Financial', 'XNPV(rate, values, dates)', 'Returns the net present value for a schedule of cash flows that is not necessarily periodic.', ['rate', 'values', 'dates'], 3),
+  fn('IRR', 'Financial', 'IRR(values, [guess])', 'Returns the internal rate of return for a series of cash flows.', ['values', '[guess]'], 1),
+  fn('XIRR', 'Financial', 'XIRR(values, dates, [guess])', 'Returns the internal rate of return for a schedule of cash flows that is not necessarily periodic.', ['values', 'dates', '[guess]'], 2),
+  fn('MIRR', 'Financial', 'MIRR(values, finance_rate, reinvest_rate)', 'Returns the modified internal rate of return for a series of periodic cash flows.', ['values', 'finance_rate', 'reinvest_rate'], 3),
+  fn('RATE', 'Financial', 'RATE(nper, pmt, pv, [fv], [type], [guess])', 'Returns the interest rate per period of an annuity.', ['nper', 'pmt', 'pv', '[fv]', '[type]', '[guess]'], 3),
+  fn('NPER', 'Financial', 'NPER(rate, pmt, pv, [fv], [type])', 'Returns the number of periods for an investment based on periodic constant payments.', ['rate', 'pmt', 'pv', '[fv]', '[type]'], 3),
+  fn('EFFECT', 'Financial', 'EFFECT(nominal_rate, npery)', 'Returns the effective annual interest rate.', ['nominal_rate', 'npery'], 2),
+  fn('NOMINAL', 'Financial', 'NOMINAL(effect_rate, npery)', 'Returns the annual nominal interest rate.', ['effect_rate', 'npery'], 2),
+  fn('PDURATION', 'Financial', 'PDURATION(rate, pv, fv)', 'Returns the number of periods required by an investment to reach a specified value.', ['rate', 'pv', 'fv'], 3),
+  fn('RRI', 'Financial', 'RRI(nper, pv, fv)', 'Returns an equivalent interest rate for the growth of an investment.', ['nper', 'pv', 'fv'], 3),
+  fn('SLN', 'Financial', 'SLN(cost, salvage, life)', 'Returns the straight-line depreciation of an asset for one period.', ['cost', 'salvage', 'life'], 3),
+  fn('SYD', 'Financial', 'SYD(cost, salvage, life, per)', 'Returns the sum-of-years digits depreciation of an asset for a specified period.', ['cost', 'salvage', 'life', 'per'], 4),
+  fn('DB', 'Financial', 'DB(cost, salvage, life, period, [month])', 'Returns the depreciation of an asset using the fixed-declining balance method.', ['cost', 'salvage', 'life', 'period', '[month]'], 4),
+  fn('DDB', 'Financial', 'DDB(cost, salvage, life, period, [factor])', 'Returns the depreciation of an asset using the double-declining balance method.', ['cost', 'salvage', 'life', 'period', '[factor]'], 4),
+  fn('DOLLARDE', 'Financial', 'DOLLARDE(fractional_dollar, fraction)', 'Converts a dollar price expressed as a fraction into a decimal dollar price.', ['fractional_dollar', 'fraction'], 2),
+  fn('DOLLARFR', 'Financial', 'DOLLARFR(decimal_dollar, fraction)', 'Converts a dollar price expressed as a decimal into a fractional dollar price.', ['decimal_dollar', 'fraction'], 2),
+  fn('ACCRINT', 'Financial', 'ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis])', 'Returns the accrued interest for a security that pays periodic interest.', ['issue', 'first_interest', 'settlement', 'rate', 'par', 'frequency', '[basis]'], 6),
+  fn('DISC', 'Financial', 'DISC(settlement, maturity, pr, redemption, [basis])', 'Returns the discount rate for a security.', ['settlement', 'maturity', 'pr', 'redemption', '[basis]'], 4),
+  fn('COUPDAYS', 'Financial', 'COUPDAYS(settlement, maturity, frequency, [basis])', 'Returns the number of days in the coupon period that contains the settlement date.', ['settlement', 'maturity', 'frequency', '[basis]'], 3),
+  fn('PRICEDISC', 'Financial', 'PRICEDISC(settlement, maturity, discount, redemption, [basis])', 'Returns the price per $100 face value of a discounted security.', ['settlement', 'maturity', 'discount', 'redemption', '[basis]'], 4),
+  fn('TBILLEQ', 'Financial', 'TBILLEQ(settlement, maturity, discount)', 'Returns the bond-equivalent yield for a Treasury bill.', ['settlement', 'maturity', 'discount'], 3),
+  fn('TBILLPRICE', 'Financial', 'TBILLPRICE(settlement, maturity, discount)', 'Returns the price per $100 face value for a Treasury bill.', ['settlement', 'maturity', 'discount'], 3),
+  fn('TBILLYIELD', 'Financial', 'TBILLYIELD(settlement, maturity, pr)', 'Returns the yield for a Treasury bill.', ['settlement', 'maturity', 'pr'], 3),
+
+  // --- Engineering ---
+  fn('CONVERT', 'Engineering', 'CONVERT(number, from_unit, to_unit)', 'Converts a number from one measurement system to another.', ['number', 'from_unit', 'to_unit'], 3),
+  fn('DELTA', 'Engineering', 'DELTA(number1, [number2])', 'Tests whether two values are equal; returns 1 if equal, 0 otherwise.', ['number1', '[number2]'], 1),
+  fn('GESTEP', 'Engineering', 'GESTEP(number, [step])', 'Tests whether a number is greater than a threshold value.', ['number', '[step]'], 1),
+  fn('ERF', 'Engineering', 'ERF(lower_limit, [upper_limit])', 'Returns the error function.', ['lower_limit', '[upper_limit]'], 1),
+  fn('ERFC', 'Engineering', 'ERFC(x)', 'Returns the complementary error function.', ['x'], 1),
+  fn('BIN2DEC', 'Engineering', 'BIN2DEC(number)', 'Converts a binary number to decimal.', ['number'], 1),
+  fn('BIN2HEX', 'Engineering', 'BIN2HEX(number, [places])', 'Converts a binary number to hexadecimal.', ['number', '[places]'], 1),
+  fn('BIN2OCT', 'Engineering', 'BIN2OCT(number, [places])', 'Converts a binary number to octal.', ['number', '[places]'], 1),
+  fn('DEC2BIN', 'Engineering', 'DEC2BIN(number, [places])', 'Converts a decimal number to binary.', ['number', '[places]'], 1),
+  fn('DEC2HEX', 'Engineering', 'DEC2HEX(number, [places])', 'Converts a decimal number to hexadecimal.', ['number', '[places]'], 1),
+  fn('DEC2OCT', 'Engineering', 'DEC2OCT(number, [places])', 'Converts a decimal number to octal.', ['number', '[places]'], 1),
+  fn('HEX2BIN', 'Engineering', 'HEX2BIN(number, [places])', 'Converts a hexadecimal number to binary.', ['number', '[places]'], 1),
+  fn('HEX2DEC', 'Engineering', 'HEX2DEC(number)', 'Converts a hexadecimal number to decimal.', ['number'], 1),
+  fn('HEX2OCT', 'Engineering', 'HEX2OCT(number, [places])', 'Converts a hexadecimal number to octal.', ['number', '[places]'], 1),
+  fn('OCT2BIN', 'Engineering', 'OCT2BIN(number, [places])', 'Converts an octal number to binary.', ['number', '[places]'], 1),
+  fn('OCT2DEC', 'Engineering', 'OCT2DEC(number)', 'Converts an octal number to decimal.', ['number'], 1),
+  fn('OCT2HEX', 'Engineering', 'OCT2HEX(number, [places])', 'Converts an octal number to hexadecimal.', ['number', '[places]'], 1),
+  fn('BITAND', 'Engineering', 'BITAND(number1, number2)', 'Returns a bitwise AND of two numbers.', ['number1', 'number2'], 2),
+  fn('BITOR', 'Engineering', 'BITOR(number1, number2)', 'Returns a bitwise OR of two numbers.', ['number1', 'number2'], 2),
+  fn('BITXOR', 'Engineering', 'BITXOR(number1, number2)', 'Returns a bitwise Exclusive OR of two numbers.', ['number1', 'number2'], 2),
+  fn('BITLSHIFT', 'Engineering', 'BITLSHIFT(number, shift_amount)', 'Returns a value number shifted left by shift_amount bits.', ['number', 'shift_amount'], 2),
+  fn('BITRSHIFT', 'Engineering', 'BITRSHIFT(number, shift_amount)', 'Returns a value number shifted right by shift_amount bits.', ['number', 'shift_amount'], 2),
+  fn('COMPLEX', 'Engineering', 'COMPLEX(real_num, i_num, [suffix])', 'Converts real and imaginary coefficients into a complex number.', ['real_num', 'i_num', '[suffix]'], 2),
+  fn('IMABS', 'Engineering', 'IMABS(inumber)', 'Returns the absolute value (modulus) of a complex number.', ['inumber'], 1),
+  fn('IMAGINARY', 'Engineering', 'IMAGINARY(inumber)', 'Returns the imaginary coefficient of a complex number.', ['inumber'], 1),
+  fn('IMREAL', 'Engineering', 'IMREAL(inumber)', 'Returns the real coefficient of a complex number.', ['inumber'], 1),
+  fn('IMSUM', 'Engineering', 'IMSUM(inumber1, [inumber2], ...)', 'Returns the sum of complex numbers.', ['inumber1', '[inumber2]', '...'], 1),
+  fn('IMSUB', 'Engineering', 'IMSUB(inumber1, inumber2)', 'Returns the difference of two complex numbers.', ['inumber1', 'inumber2'], 2),
+  fn('IMPRODUCT', 'Engineering', 'IMPRODUCT(inumber1, [inumber2], ...)', 'Returns the product of complex numbers.', ['inumber1', '[inumber2]', '...'], 1),
+  fn('IMDIV', 'Engineering', 'IMDIV(inumber1, inumber2)', 'Returns the quotient of two complex numbers.', ['inumber1', 'inumber2'], 2),
+  fn('BESSELJ', 'Engineering', 'BESSELJ(x, n)', 'Returns the Bessel function Jn(x).', ['x', 'n'], 2),
+  fn('BESSELI', 'Engineering', 'BESSELI(x, n)', 'Returns the modified Bessel function In(x).', ['x', 'n'], 2),
+  fn('BESSELK', 'Engineering', 'BESSELK(x, n)', 'Returns the modified Bessel function Kn(x).', ['x', 'n'], 2),
+  fn('BESSELY', 'Engineering', 'BESSELY(x, n)', 'Returns the Bessel function Yn(x).', ['x', 'n'], 2),
+
+  // --- Database ---
+  fn('DSUM', 'Database', 'DSUM(database, field, criteria)', 'Adds the numbers in a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DAVERAGE', 'Database', 'DAVERAGE(database, field, criteria)', 'Averages the values in a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DCOUNT', 'Database', 'DCOUNT(database, field, criteria)', 'Counts the cells that contain numbers in a column of records matching criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DCOUNTA', 'Database', 'DCOUNTA(database, field, criteria)', 'Counts nonblank cells in a column of records matching criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DGET', 'Database', 'DGET(database, field, criteria)', 'Extracts a single value from a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DMAX', 'Database', 'DMAX(database, field, criteria)', 'Returns the largest number in a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DMIN', 'Database', 'DMIN(database, field, criteria)', 'Returns the smallest number in a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DPRODUCT', 'Database', 'DPRODUCT(database, field, criteria)', 'Multiplies the values in a column of records that match the specified criteria.', ['database', 'field', 'criteria'], 3),
+  fn('DSTDEV', 'Database', 'DSTDEV(database, field, criteria)', 'Estimates standard deviation based on a sample of selected database entries.', ['database', 'field', 'criteria'], 3),
+  fn('DSTDEVP', 'Database', 'DSTDEVP(database, field, criteria)', 'Calculates standard deviation based on the entire population of selected database entries.', ['database', 'field', 'criteria'], 3),
+  fn('DVAR', 'Database', 'DVAR(database, field, criteria)', 'Estimates variance based on a sample from selected database entries.', ['database', 'field', 'criteria'], 3),
+  fn('DVARP', 'Database', 'DVARP(database, field, criteria)', 'Calculates variance based on the entire population of selected database entries.', ['database', 'field', 'criteria'], 3),
+];
+
+export const FUNCTION_DEFINITIONS: Record<string, FunctionDefinition> = Object.fromEntries(ENTRIES);
 
 export const FUNCTION_NAMES = Object.keys(FUNCTION_DEFINITIONS).sort();

@@ -10,7 +10,7 @@ import {
   Check,
   Calculator
 } from 'lucide-react';
-import { cn, useSmartPosition } from '../../utils';
+import { cn, useSmartPosition, useOverlayLayer } from '../../utils';
 import { ColumnFilterCriteria } from '../../types';
 import { DropdownListSkeleton } from '../Skeletons';
 
@@ -32,10 +32,14 @@ interface FilterMenuProps {
 
 const SmartSubMenuContent = ({
   children,
-  parentRef
+  parentRef,
+  onMouseEnter,
+  onMouseLeave
 }: {
   children?: React.ReactNode;
   parentRef: React.RefObject<HTMLElement | null>;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const position = useSmartPosition(true, parentRef, menuRef, { axis: 'horizontal', gap: -4 });
@@ -59,6 +63,8 @@ const SmartSubMenuContent = ({
         maxWidth: 'calc(100vw - 16px)',
         width: position.width
       }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <Suspense fallback={<DropdownListSkeleton count={4} />}>{children}</Suspense>
@@ -90,6 +96,28 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
     activeCriteria?.condition
   );
 
+  const wasOpenRef = useRef(false);
+  const subTimerRef = useRef<number | null>(null);
+
+  const clearSubTimer = () => {
+    if (subTimerRef.current !== null) {
+      window.clearTimeout(subTimerRef.current);
+      subTimerRef.current = null;
+    }
+  };
+
+  const openConditionSub = () => {
+    clearSubTimer();
+    setShowConditionSub(true);
+  };
+
+  const scheduleCloseConditionSub = () => {
+    clearSubTimer();
+    subTimerRef.current = window.setTimeout(() => {
+      setShowConditionSub(false);
+    }, 150);
+  };
+
   useEffect(() => {
     const updateViewport = () => {
       const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -97,20 +125,46 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
     };
     updateViewport();
     window.addEventListener('resize', updateViewport);
-    return () => window.removeEventListener('resize', updateViewport);
+    return () => {
+      clearSubTimer();
+      window.removeEventListener('resize', updateViewport);
+    };
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setSearchText('');
-    setShowConditionSub(false);
-    setCondition(activeCriteria?.condition);
-    if (activeCriteria?.selectedValues) {
-      setSelectedSet(new Set(activeCriteria.selectedValues));
-    } else {
-      setSelectedSet(new Set(columnValues));
+    if (isOpen && !wasOpenRef.current) {
+      setSearchText('');
+      setShowConditionSub(false);
+      setCondition(activeCriteria?.condition);
+      if (activeCriteria?.selectedValues) {
+        setSelectedSet(new Set(activeCriteria.selectedValues));
+      } else {
+        setSelectedSet(new Set(columnValues));
+      }
+    } else if (!isOpen && wasOpenRef.current) {
+      clearSubTimer();
+      setShowConditionSub(false);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, columnValues, activeCriteria]);
+
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    containerRef: menuRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  useOverlayLayer({
+    isOpen: Boolean(isOpen && showConditionSub && !isCompactViewport),
+    onClose: () => {
+      clearSubTimer();
+      setShowConditionSub(false);
+    },
+    trapFocus: false,
+    restoreFocus: false,
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -126,19 +180,11 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
         onClose();
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
     document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('touchstart', handleClickOutside, { passive: true });
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('touchstart', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose, triggerRef]);
 
@@ -186,6 +232,8 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
   return createPortal(
     <div
       ref={menuRef}
+      role="dialog"
+      aria-label={`Filter and sort ${columnName}`}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
@@ -248,13 +296,21 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
           <span className="truncate">Clear Filter from "{columnName}"</span>
         </button>
 
-        <div className="relative">
+        <div
+          className="relative"
+          onMouseEnter={() => {
+            if (!isCompactViewport) openConditionSub();
+          }}
+          onMouseLeave={() => {
+            if (!isCompactViewport) scheduleCloseConditionSub();
+          }}
+        >
           <button
             ref={conditionTriggerRef}
             type="button"
-            onClick={() => setShowConditionSub((prev) => !prev)}
-            onMouseEnter={() => {
-              if (!isCompactViewport) setShowConditionSub(true);
+            onClick={() => {
+              clearSubTimer();
+              setShowConditionSub((prev) => !prev);
             }}
             className={cn(
               'flex items-center justify-between w-full px-3.5 py-2 text-[13px] transition-colors gap-2.5',
@@ -289,7 +345,11 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
           )}
 
           {showConditionSub && !isCompactViewport && (
-            <SmartSubMenuContent parentRef={conditionTriggerRef}>
+            <SmartSubMenuContent
+              parentRef={conditionTriggerRef}
+              onMouseEnter={clearSubTimer}
+              onMouseLeave={scheduleCloseConditionSub}
+            >
               <NumberFilterMenu
                 activeCondition={condition}
                 onApplyCondition={(nextCond) => {

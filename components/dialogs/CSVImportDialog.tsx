@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { FileUp, Search, X, Check, Eye, HelpCircle, Sliders, Layers } from 'lucide-react';
-import { cn, importXlsx } from '../../utils';
+import { FileUp, X, Check, Eye, HelpCircle, Sliders, Layers } from 'lucide-react';
+import { cn, importXlsx, useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 interface CSVImportDialogProps {
     isOpen: boolean;
@@ -91,6 +91,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
     onImportWorkbook
 }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const dialogRef = useRef<HTMLDivElement>(null);
     
     const [file, setFile] = useState<File | null>(null);
     const [fileText, setFileText] = useState<string>('');
@@ -119,15 +120,15 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
         }
     }, [isOpen]);
 
-    // Handle ESC key
-    useEffect(() => {
-        if (!isOpen) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, onClose]);
+    useOverlayLayer({
+        isOpen,
+        onClose,
+        trapFocus: true,
+        restoreFocus: true,
+        containerRef: dialogRef,
+    });
+
+    const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
     const handleFileLoad = async (selectedFile: File) => {
         setImportError(null);
@@ -170,8 +171,10 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
     };
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            handleFileLoad(e.target.files[0]);
+        const selected = e.target.files?.[0];
+        e.target.value = '';
+        if (selected) {
+            handleFileLoad(selected);
         }
     };
 
@@ -218,8 +221,16 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div
+            onMouseDown={backdropHandlers.onMouseDown}
+            onClick={backdropHandlers.onClick}
+            className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+        >
             <div 
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Import Spreadsheet File"
                 className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden ring-1 ring-black/5 animate-in zoom-in-95 duration-150"
                 onClick={(e) => e.stopPropagation()}
             >
@@ -239,6 +250,8 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                         </div>
                     </div>
                     <button
+                        type="button"
+                        aria-label="Close"
                         onClick={onClose}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
                         title="Close"
@@ -308,7 +321,8 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                 </div>
                             </div>
                             <button
-                                onClick={() => { setFile(null); setFileText(''); setXlsxWorkbook(null); }}
+                                type="button"
+                                onClick={() => { setFile(null); setFileText(''); setXlsxWorkbook(null); setImportError(null); }}
                                 className="text-xs text-rose-600 font-semibold hover:underline bg-transparent hover:bg-rose-50 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors"
                             >
                                 Change File
@@ -372,6 +386,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                             </label>
                                             <div className="grid grid-cols-2 gap-1.5">
                                                 <button
+                                                    type="button"
                                                     onClick={() => setDelimiter('auto')}
                                                     className={cn(
                                                         "px-2.5 py-2 rounded-lg text-xs font-medium text-center border transition-all cursor-pointer",
@@ -383,6 +398,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                                     Auto-Detect ({parsedData.detectedDelimiter})
                                                 </button>
                                                 <button
+                                                    type="button"
                                                     onClick={() => setDelimiter(',')}
                                                     className={cn(
                                                         "px-2.5 py-2 rounded-lg text-xs font-medium text-center border transition-all cursor-pointer",
@@ -394,6 +410,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                                     Comma (,)
                                                 </button>
                                                 <button
+                                                    type="button"
                                                     onClick={() => setDelimiter('\t')}
                                                     className={cn(
                                                         "px-2.5 py-2 rounded-lg text-xs font-medium text-center border transition-all cursor-pointer",
@@ -405,6 +422,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                                     Tab (\t)
                                                 </button>
                                                 <button
+                                                    type="button"
                                                     onClick={() => setDelimiter(';')}
                                                     className={cn(
                                                         "px-2.5 py-2 rounded-lg text-xs font-medium text-center border transition-all cursor-pointer",
@@ -426,6 +444,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                             </label>
                                             <div className="flex flex-col gap-1.5">
                                                 <button
+                                                    type="button"
                                                     onClick={() => setInsertPosition('active')}
                                                     className={cn(
                                                         "px-3 py-2 rounded-lg text-xs font-medium text-left border flex items-center justify-between transition-all cursor-pointer",
@@ -438,6 +457,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                                     {insertPosition === 'active' && <Check size={14} className="text-blue-600" />}
                                                 </button>
                                                 <button
+                                                    type="button"
                                                     onClick={() => setInsertPosition('A1')}
                                                     className={cn(
                                                         "px-3 py-2 rounded-lg text-xs font-medium text-left border flex items-center justify-between transition-all cursor-pointer",
@@ -501,12 +521,14 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                     </span>
                     <div className="flex items-center gap-2">
                         <button
+                            type="button"
                             onClick={onClose}
                             className="px-4 py-2 border border-slate-200 hover:bg-slate-100 rounded-xl text-slate-700 font-medium transition-colors cursor-pointer text-xs"
                         >
                             Cancel
                         </button>
                         <button
+                            type="button"
                             onClick={handleImportSubmit}
                             disabled={!file || !parsedData.rows.length || isParsing}
                             className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold transition-all text-xs cursor-pointer shadow-xs"

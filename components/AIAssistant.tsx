@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { X, Sparkles, Send, Loader2 } from 'lucide-react';
 import { Tooltip } from './shared';
+import { useOverlayLayer, useBackdropDismiss } from '../utils';
 
 interface AIAssistantProps {
   isOpen: boolean;
@@ -18,13 +19,47 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      setLoading(false);
+      setResult(null);
+      setPrompt('');
+    }
+  }, [isOpen]);
+
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: dialogRef,
+    initialFocusRef: inputRef,
+  });
+
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   if (!isOpen) return null;
 
   const handleGenerate = async (overridePrompt?: string) => {
     const query = (overridePrompt ?? prompt).trim();
-    if (!query) return;
+    if (!query || loading) return;
     if (overridePrompt) setPrompt(overridePrompt);
+
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setLoading(true);
     setResult(null);
@@ -34,9 +69,12 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: query }),
+        signal: controller.signal,
       });
 
       const payload = await res.json();
+      if (controller.signal.aborted || !isOpenRef.current) return;
+
       if (!res.ok) {
         throw new Error(payload?.error || 'Failed to generate content');
       }
@@ -65,16 +103,31 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
         }
       }
     } catch (e: any) {
+      if (e?.name === 'AbortError' || controller.signal.aborted) return;
       console.error(e);
       setResult(`Error: ${e.message || 'Failed to generate content'}`);
     } finally {
-      setLoading(false);
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
+    <div
+      onMouseDown={backdropHandlers.onMouseDown}
+      onClick={backdropHandlers.onClick}
+      className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lattice AI Studio"
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
+      >
         {/* Header */}
         <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2 text-blue-700 font-display font-semibold">
@@ -84,6 +137,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
           <Tooltip content="Close">
             <button
               type="button"
+              aria-label="Close"
               onClick={onClose}
               className="p-1.5 hover:bg-slate-200/70 rounded-full text-slate-500 transition-colors"
             >
@@ -125,6 +179,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
         <div className="p-3 border-t border-slate-100 bg-white">
           <div className="relative">
             <input
+              ref={inputRef}
               type="text"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -137,6 +192,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
             <Tooltip content="Send">
               <button
                 type="button"
+                aria-label="Send prompt"
                 onClick={() => handleGenerate()}
                 disabled={loading || !prompt.trim()}
                 className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-40 transition-colors"

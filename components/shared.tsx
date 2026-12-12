@@ -3,7 +3,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, memo, useCallback 
 import { createPortal } from 'react-dom';
 import { ChevronDown, SquareArrowOutDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { CellStyle, Table } from '../types';
-import { cn, useSmartPosition } from '../utils';
+import { cn, useSmartPosition, useOverlayLayer } from '../utils';
 import { Tooltip } from './Tooltip';
 
 export { Tooltip };
@@ -215,6 +215,8 @@ export const DraggableScrollContainer = memo(({ children, className = "" }: { ch
             showLeftArrow ? 'opacity-100' : 'opacity-0'
         )}>
             <button 
+                type="button"
+                aria-label="Scroll ribbon left"
                 onClick={() => scrollManual('left')}
                 className="pointer-events-auto p-0.5 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 shadow-sm border border-slate-300/50 backdrop-blur-sm ml-1"
             >
@@ -242,6 +244,8 @@ export const DraggableScrollContainer = memo(({ children, className = "" }: { ch
             showRightArrow ? 'opacity-100' : 'opacity-0'
         )}>
             <button 
+                type="button"
+                aria-label="Scroll ribbon right"
                 onClick={() => scrollManual('right')}
                 className="pointer-events-auto p-0.5 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 shadow-sm border border-slate-300/50 backdrop-blur-sm mr-1"
             >
@@ -266,9 +270,11 @@ export const RibbonGroup: React.FC<{
     <div className="h-[18px] flex items-center justify-center text-[10px] text-slate-400 font-medium whitespace-nowrap pb-1 cursor-default">{label}</div>
     {showLauncher && (
         <button 
+            type="button"
             onClick={onLaunch}
             className="absolute bottom-0.5 right-0.5 p-[0.3rem] text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-sm transition-colors"
             title="See more options"
+            aria-label={`More ${label} options`}
         >
             <SquareArrowOutDownRight size={10} />
         </button>
@@ -402,6 +408,18 @@ export const SmartDropdown = ({
     
     const position = useSmartPosition(open, triggerRef, contentRef, { widthClass: contentWidth });
 
+    const closeIfOpen = useCallback(() => {
+        if (open) onToggle();
+    }, [open, onToggle]);
+
+    useOverlayLayer({
+        isOpen: open,
+        onClose: closeIfOpen,
+        containerRef: contentRef,
+        trapFocus: false,
+        restoreFocus: false,
+    });
+
     useEffect(() => {
         if (!open) return;
         const handleClickOutside = (e: MouseEvent | TouchEvent) => {
@@ -416,18 +434,11 @@ export const SmartDropdown = ({
                 onToggle();
             }
         };
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                onToggle();
-            }
-        };
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside, { passive: true });
-        window.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
-            window.removeEventListener('keydown', handleKeyDown);
         };
     }, [open, onToggle]);
 
@@ -504,11 +515,13 @@ export const ColorPicker: React.FC<{
              <div className="grid grid-cols-5 gap-1.5 p-2">
                 {colors.map(c => (
                     <button
+                        type="button"
                         key={c}
                         className="w-6 h-6 rounded border border-slate-200 hover:scale-110 hover:border-slate-400 hover:shadow-sm transition-all relative overflow-hidden"
                         style={{ backgroundColor: c === 'transparent' ? 'white' : c }}
                         onClick={() => { onChange(c); setOpen(false); }}
                         title={c}
+                        aria-label={`Color ${c}`}
                     >
                          {c === 'transparent' && (
                              <div className="absolute inset-0 flex items-center justify-center">

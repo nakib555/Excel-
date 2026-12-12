@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, memo } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Palette, Minus } from 'lucide-react';
-import { cn, useSmartPosition } from '../../../../utils';
+import { cn, useSmartPosition, useOverlayLayer } from '../../../../utils';
 import { Tooltip } from '../../../shared';
 
 export type BorderPlacement =
@@ -87,6 +87,14 @@ const Borders: React.FC<BordersProps> = ({ onApplyBorder }) => {
 
   const position = useSmartPosition(isOpen, containerRef, dropdownRef, { fixedWidth: 260, gap: 4 });
 
+  useOverlayLayer({
+    isOpen,
+    onClose: () => setIsOpen(false),
+    containerRef: dropdownRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
@@ -97,16 +105,11 @@ const Borders: React.FC<BordersProps> = ({ onApplyBorder }) => {
         setIsOpen(false);
       }
     };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside, { passive: true });
-    window.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
-      window.removeEventListener('keydown', handleKey);
     };
   }, [isOpen]);
 

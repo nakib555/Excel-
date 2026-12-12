@@ -82,6 +82,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({ style, onChange, isMobile }
             window.addEventListener('touchmove', handleMove, { passive: false });
             window.addEventListener('mouseup', handleEnd);
             window.addEventListener('touchend', handleEnd);
+            window.addEventListener('touchcancel', handleEnd);
+            window.addEventListener('blur', handleEnd);
         }
 
         return () => {
@@ -89,6 +91,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({ style, onChange, isMobile }
             window.removeEventListener('touchmove', handleMove);
             window.removeEventListener('mouseup', handleEnd);
             window.removeEventListener('touchend', handleEnd);
+            window.removeEventListener('touchcancel', handleEnd);
+            window.removeEventListener('blur', handleEnd);
         };
     }, [isDragging, onChange]);
 
@@ -251,6 +255,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({ style, onChange, isMobile }
                             </div>
                             <div className="flex gap-2">
                                 <button 
+                                    type="button"
+                                    aria-pressed={!!style.verticalText}
                                     onClick={() => { 
                                         const isVertical = !style.verticalText;
                                         onChange('verticalText', isVertical); 
@@ -265,6 +271,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({ style, onChange, isMobile }
                                 </button>
                                 <Tooltip content="Reset Orientation">
                                     <button 
+                                        type="button"
+                                        aria-label="Reset Orientation"
                                         onClick={() => { onChange('textRotation', 0); onChange('verticalText', false); }}
                                         className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-600 transition-all hover:bg-slate-200"
                                     >

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Keyboard, 
@@ -10,7 +10,7 @@ import {
   Palette, 
   Layers 
 } from 'lucide-react';
-import { cn } from '../../utils';
+import { cn, useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 interface KeyboardShortcutsDialogProps {
     isOpen: boolean;
@@ -87,16 +87,28 @@ const CATEGORIES = [
 const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpen, onClose }) => {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('All');
+    const dialogRef = useRef<HTMLDivElement>(null);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+    const wasOpenRef = useRef(false);
 
-    // Close on Escape
     useEffect(() => {
-        if (!isOpen) return;
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', handleKeyDown);
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, onClose]);
+        if (isOpen && !wasOpenRef.current) {
+            setSearchQuery('');
+            setSelectedCategory('All');
+        }
+        wasOpenRef.current = isOpen;
+    }, [isOpen]);
+
+    useOverlayLayer({
+        isOpen,
+        onClose,
+        trapFocus: true,
+        restoreFocus: true,
+        containerRef: dialogRef,
+        initialFocusRef: searchInputRef,
+    });
+
+    const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
     const filteredShortcuts = useMemo(() => {
         return SHORTCUTS.filter(item => {
@@ -113,8 +125,16 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+        <div
+            onMouseDown={backdropHandlers.onMouseDown}
+            onClick={backdropHandlers.onClick}
+            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
+        >
             <div 
+                ref={dialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Keyboard Shortcuts"
                 className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden ring-1 ring-black/5 animate-in zoom-in-95 duration-150"
                 onClick={(e) => e.stopPropagation()}
             >
@@ -137,6 +157,8 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                         </div>
                     </div>
                     <button
+                        type="button"
+                        aria-label="Close"
                         onClick={onClose}
                         className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
                         title="Close"
@@ -150,6 +172,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                     <div className="relative">
                         <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
+                            ref={searchInputRef}
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
@@ -166,6 +189,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                             const isSelected = selectedCategory === cat.id;
                             return (
                                 <button
+                                    type="button"
                                     key={cat.id}
                                     onClick={() => setSelectedCategory(cat.id)}
                                     className={cn(
@@ -235,6 +259,7 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                 <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs text-slate-500">
                     <span>Press <kbd className="px-1.5 py-0.5 bg-white border border-slate-300 rounded font-mono text-[10px]">Esc</kbd> to close</span>
                     <button
+                        type="button"
                         onClick={onClose}
                         className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors cursor-pointer shadow-xs"
                     >

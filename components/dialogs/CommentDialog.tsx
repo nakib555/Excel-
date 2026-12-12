@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, MessageSquare } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tooltip } from '../shared';
+import { useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 interface CommentDialogProps {
   isOpen: boolean;
@@ -18,11 +19,12 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
 }) => {
   const [comment, setComment] = useState(initialComment);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setComment(initialComment);
-      // Focus textarea after animation
       setTimeout(() => {
         if (textareaRef.current) {
             textareaRef.current.focus();
@@ -30,19 +32,42 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
         }
       }, 100);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialComment]);
 
-  if (!isOpen) return null;
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: dialogRef,
+    initialFocusRef: textareaRef,
+  });
+
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   return (
-    <div className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/30 backdrop-blur-sm p-4">
-        <AnimatePresence>
-            {isOpen && (
+    <AnimatePresence>
+        {isOpen && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onMouseDown={backdropHandlers.onMouseDown}
+                onClick={backdropHandlers.onClick}
+                className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/30 backdrop-blur-sm p-4"
+            >
                 <motion.div 
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Edit Comment"
                     initial={{ opacity: 0, scale: 0.95, y: 10 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 10 }}
                     transition={{ type: "spring", duration: 0.4, bounce: 0.3 }}
+                    onClick={(e) => e.stopPropagation()}
                     className="bg-white w-full max-w-[320px] shadow-2xl rounded-2xl flex flex-col overflow-hidden ring-1 ring-black/5"
                 >
                     {/* Header */}
@@ -58,6 +83,8 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
                         </div>
                         <Tooltip content="Close">
                             <button 
+                                type="button"
+                                aria-label="Close"
                                 onClick={onClose}
                                 className="w-6 h-6 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                             >
@@ -72,6 +99,13 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
                             ref={textareaRef}
                             value={comment}
                             onChange={(e) => setComment(e.target.value)}
+                            onKeyDown={(e) => {
+                                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                                    e.preventDefault();
+                                    onSave(comment);
+                                    onClose();
+                                }
+                            }}
                             className="w-full h-32 px-3 py-2 bg-yellow-50/30 border border-yellow-200 rounded-lg text-[13px] text-slate-800 focus:outline-none focus:border-yellow-400 focus:ring-4 focus:ring-yellow-500/10 transition-all resize-none placeholder:text-slate-400"
                             placeholder="Start a conversation..."
                         />
@@ -81,6 +115,7 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
                     <div className="flex items-center justify-between px-4 py-3 bg-slate-50 border-t border-slate-100">
                         <Tooltip content="Delete this comment">
                             <button 
+                                type="button"
                                 onClick={() => { onDelete(); onClose(); }}
                                 className="text-[11px] font-semibold text-red-500 hover:text-red-700 hover:underline px-1 transition-colors"
                             >
@@ -89,12 +124,14 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
                         </Tooltip>
                         <div className="flex gap-2">
                             <button 
+                                type="button"
                                 onClick={onClose}
                                 className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-slate-500 hover:text-slate-700 hover:bg-slate-200/50 transition-colors"
                             >
                                 Cancel
                             </button>
                             <button 
+                                type="button"
                                 onClick={() => { onSave(comment); onClose(); }}
                                 className="px-4 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-bold rounded-lg shadow-sm active:scale-95 transition-all"
                             >
@@ -103,9 +140,9 @@ const CommentDialog: React.FC<CommentDialogProps> = ({
                         </div>
                     </div>
                 </motion.div>
-            )}
-        </AnimatePresence>
-    </div>
+            </motion.div>
+        )}
+    </AnimatePresence>
   );
 };
 

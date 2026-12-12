@@ -119,10 +119,10 @@ const NumberTab: React.FC<NumberTabProps> = ({ style, onChange, isMobile }) => {
                                     className="w-full h-8 px-3 text-[13px] bg-transparent outline-none text-slate-800 font-mono"
                                 />
                                 <div className="flex flex-col border-l border-slate-200">
-                                    <button onClick={() => onChange('decimalPlaces', (style.decimalPlaces ?? 2) + 1)} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
+                                    <button type="button" aria-label="Increase decimal places" onClick={() => onChange('decimalPlaces', (style.decimalPlaces ?? 2) + 1)} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
                                         <ChevronDown size={10} className="rotate-180" />
                                     </button>
-                                    <button onClick={() => onChange('decimalPlaces', Math.max(0, (style.decimalPlaces ?? 2) - 1))} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
+                                    <button type="button" aria-label="Decrease decimal places" onClick={() => onChange('decimalPlaces', Math.max(0, (style.decimalPlaces ?? 2) - 1))} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
                                         <ChevronDown size={10} />
                                     </button>
                                 </div>
@@ -131,7 +131,12 @@ const NumberTab: React.FC<NumberTabProps> = ({ style, onChange, isMobile }) => {
                         
                         <label className="flex items-center gap-3 cursor-pointer select-none">
                             <div className="relative flex items-center">
-                                <input type="checkbox" className="peer w-4 h-4 appearance-none rounded border border-slate-300 bg-white checked:bg-primary-600 checked:border-primary-600 focus:ring-2 focus:ring-primary-100 transition-all" />
+                                <input
+                                    type="checkbox"
+                                    checked={style.format === 'comma'}
+                                    onChange={(e) => onChange('format', e.target.checked ? 'comma' : 'number')}
+                                    className="peer w-4 h-4 appearance-none rounded border border-slate-300 bg-white checked:bg-primary-600 checked:border-primary-600 focus:ring-2 focus:ring-primary-100 transition-all"
+                                />
                                 <Check size={10} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white opacity-0 peer-checked:opacity-100 pointer-events-none" strokeWidth={4} />
                             </div>
                             <span className="text-[13px] text-slate-700">Use 1000 Separator (,)</span>

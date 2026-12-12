@@ -25,6 +25,7 @@ const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName:
 
 export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName, activeCell, selectionRange, cells }: UseClipboardHandlersProps) => {
     const clipboardRef = useRef<{ cells: Record<CellId, CellData>; baseRow: number; baseCol: number } | null>(null);
+    const [hasClipboard, setHasClipboard] = React.useState(false);
 
     const handleCopy = useCallback(() => {
         const targets = selectionRange && selectionRange.length > 0
@@ -41,6 +42,7 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
         const p = parseCellId(targets[0]);
         if (!p) return;
         clipboardRef.current = { cells: c, baseRow: p.row, baseCol: p.col };
+        setHasClipboard(true);
     }, [selectionRange, activeCell, cells]);
 
     const handleCut = useCallback(() => {
@@ -193,6 +195,7 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
         handlePasteSpecial,
         handleStartFormatPainter,
         handleApplyFormatPainter,
-        isFormatPainterActive
+        isFormatPainterActive,
+        hasClipboard
     };
 };

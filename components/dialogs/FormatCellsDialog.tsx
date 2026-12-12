@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { X, MousePointer2, Hash, AlignLeft, Type, Grid3X3, PaintBucket, Shield } from 'lucide-react';
 import { CellStyle } from '../../types';
-import { cn } from '../../utils';
+import { cn, useOverlayLayer, useBackdropDismiss } from '../../utils';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DropdownGridSkeleton } from '../Skeletons';
 import { Tooltip } from '../shared';
@@ -38,6 +38,8 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
   const [isDragging, setIsDragging] = useState(false);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const dragRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const wasOpenRef = useRef(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -47,40 +49,50 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
     return () => window.removeEventListener('resize', checkMobile);
   }, []);
 
+  // Only initialize draft state when transitioning closed -> open
   useEffect(() => {
-      if (isOpen) {
+      if (isOpen && !wasOpenRef.current) {
           setStyle(JSON.parse(JSON.stringify(initialStyle)));
           const tabExists = TABS.find(t => t.id === initialTab);
           setActiveTab(tabExists ? initialTab : 'Number');
           setPosition({ x: 0, y: 0 });
       }
+      if (!isOpen) {
+          setIsDragging(false);
+      }
+      wasOpenRef.current = isOpen;
   }, [isOpen, initialStyle, initialTab]);
 
-  useEffect(() => {
-      if (!isOpen) return;
-      const handleKeyDown = (e: KeyboardEvent) => {
-          if (e.key === 'Escape') {
-              e.stopPropagation();
-              onClose();
-          }
-      };
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useOverlayLayer({
+      isOpen,
+      onClose,
+      trapFocus: true,
+      restoreFocus: true,
+      containerRef: dialogRef,
+  });
+
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   useEffect(() => {
       const handleMouseMove = (e: MouseEvent) => {
           if (!isDragging || isMobile) return;
-          setPosition(prev => ({ x: prev.x + e.movementX, y: prev.y + e.movementY }));
+          const maxX = Math.max(80, Math.floor(window.innerWidth / 2 - 120));
+          const maxY = Math.max(80, Math.floor(window.innerHeight / 2 - 100));
+          setPosition(prev => ({
+              x: Math.max(-maxX, Math.min(maxX, prev.x + e.movementX)),
+              y: Math.max(-maxY, Math.min(maxY, prev.y + e.movementY)),
+          }));
       };
       const handleMouseUp = () => setIsDragging(false);
       if (isDragging) {
           window.addEventListener('mousemove', handleMouseMove);
           window.addEventListener('mouseup', handleMouseUp);
+          window.addEventListener('blur', handleMouseUp);
       }
       return () => {
           window.removeEventListener('mousemove', handleMouseMove);
           window.removeEventListener('mouseup', handleMouseUp);
+          window.removeEventListener('blur', handleMouseUp);
       };
   }, [isDragging, isMobile]);
 
@@ -93,21 +105,32 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
       onClose();
   };
 
-  if (!isOpen) return null;
-
   const floatingClass = isMobile 
     ? "fixed bottom-3 left-3 right-3 z-[2001] bg-white flex flex-col overflow-hidden rounded-2xl shadow-2xl border border-slate-200 max-h-[85vh]" 
     : "relative w-[720px] max-w-[95vw] h-[600px] max-h-[90vh] rounded-2xl shadow-2xl z-[2001] bg-white border border-slate-200 overflow-hidden flex flex-col";
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-        <AnimatePresence>
-            {isOpen && (
+    <AnimatePresence>
+        {isOpen && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onMouseDown={backdropHandlers.onMouseDown}
+                onClick={backdropHandlers.onClick}
+                className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4"
+            >
                 <motion.div 
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Format Cells"
                     initial={isMobile ? { y: '100%', opacity: 0 } : { scale: 0.95, opacity: 0 }}
                     animate={isMobile ? { y: 0, opacity: 1 } : { scale: 1, opacity: 1, x: position.x, y: position.y }}
                     exit={isMobile ? { y: '100%', opacity: 0 } : { scale: 0.95, opacity: 0 }}
                     transition={{ type: 'spring', damping: 25, stiffness: 220 }}
+                    onClick={(e) => e.stopPropagation()}
                     className={cn(floatingClass)}
                 >
                     <div 
@@ -130,20 +153,23 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
                              </div>
                         </div>
                         <Tooltip content="Close">
-                            <button type="button" onClick={onClose} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
+                            <button type="button" aria-label="Close" onClick={onClose} className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
                                 <X size={20} />
                             </button>
                         </Tooltip>
                     </div>
 
                     <div className="px-6 md:px-8 py-3 flex-shrink-0 z-40 bg-white">
-                        <div className="w-fit mx-auto max-w-full flex bg-slate-100/80 p-1 rounded-[16px] gap-1 overflow-x-auto no-scrollbar border border-slate-200/50 shadow-inner snap-x scroll-smooth items-center">
+                        <div role="tablist" aria-label="Format categories" className="w-fit mx-auto max-w-full flex bg-slate-100/80 p-1 rounded-[16px] gap-1 overflow-x-auto no-scrollbar border border-slate-200/50 shadow-inner snap-x scroll-smooth items-center">
                             {TABS.map(tab => {
                                 const active = activeTab === tab.id;
                                 const Icon = tab.icon;
                                 return (
                                     <Tooltip key={tab.id} content={tab.label} delayDuration={500}>
                                         <button
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
                                             onClick={() => setActiveTab(tab.id)}
                                             className={cn(
                                                 "pl-2.5 pr-3 py-1.5 text-[12px] font-bold rounded-[12px] transition-all whitespace-nowrap flex-shrink-0 snap-center min-w-max flex items-center gap-2 group",
@@ -205,9 +231,9 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({ isOpen, onClose, 
                         </button>
                     </div>
                 </motion.div>
-            )}
-        </AnimatePresence>
-    </div>
+            </motion.div>
+        )}
+    </AnimatePresence>
   );
 };
 

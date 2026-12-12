@@ -415,6 +415,21 @@ const Cell = memo(({
   const hasListValidation = isActive && validation && validation.type === 'list' && !isGhost;
   const listOptions = hasListValidation ? validation.value1.split(',').map(s => s.trim()) : [];
 
+  const safeLinkHref = (() => {
+    const rawLink = (data.link || '').trim();
+    if (!rawLink) return undefined;
+    try {
+      const candidate = /^[a-z][a-z0-9+.-]*:/i.test(rawLink) ? rawLink : `https://${rawLink}`;
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+        return parsed.toString();
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  })();
+
   return (
     <div
       ref={containerRef}
@@ -468,9 +483,9 @@ const Cell = memo(({
             ) : (
                 <span ref={spanRef} style={textStyle} className="relative">
                     {displayValue}
-                    {data.link && (
+                    {safeLinkHref && (
                          <a 
-                            href={data.link} 
+                            href={safeLinkHref} 
                             target="_blank" 
                             rel="noopener noreferrer"
                             className="absolute inset-0 z-10"
@@ -484,10 +499,10 @@ const Cell = memo(({
         )
       )}
 
-      {data.link && !editing && isActive && (
-          <Tooltip content={`Go to ${data.link}`}>
+      {safeLinkHref && !editing && isActive && (
+          <Tooltip content={`Go to ${safeLinkHref}`}>
               <a
-                href={/^https?:\/\//i.test(data.link) ? data.link : `https://${data.link}`}
+                href={safeLinkHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}

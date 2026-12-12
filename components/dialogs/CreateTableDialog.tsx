@@ -1,8 +1,8 @@
 
-import React, { useState, useEffect } from 'react';
-import { X, Table, ArrowUp } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Table, ArrowUp, RotateCcw } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { cn } from '../../utils';
+import { cn, parseCellId, useOverlayLayer, useBackdropDismiss } from '../../utils';
 import { Tooltip } from '../shared';
 
 interface CreateTableDialogProps {
@@ -12,47 +12,81 @@ interface CreateTableDialogProps {
   onConfirm: (range: string, hasHeaders: boolean) => void;
 }
 
+const isValidRange = (raw: string): string | null => {
+  const cleaned = raw.trim().toUpperCase().replace(/\$/g, '');
+  if (!cleaned) return null;
+  const parts = cleaned.split(':');
+  if (parts.length > 2) return null;
+  const start = parseCellId(parts[0]);
+  const end = parseCellId(parts[1] || parts[0]);
+  if (!start || !end) return null;
+  return parts.length === 2 ? `${parts[0]}:${parts[1]}` : parts[0];
+};
+
 const CreateTableDialog: React.FC<CreateTableDialogProps> = ({ 
   isOpen, onClose, initialRange, onConfirm
 }) => {
   const [range, setRange] = useState(initialRange);
   const [hasHeaders, setHasHeaders] = useState(true);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
         setRange(initialRange);
         setHasHeaders(true);
+        setRangeError(null);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialRange]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-            e.stopPropagation();
-            onClose();
-        }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: dialogRef,
+    initialFocusRef: inputRef,
+  });
 
-  if (!isOpen) return null;
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   const handleConfirm = () => {
-      onConfirm(range, hasHeaders);
+      const normalized = isValidRange(range);
+      if (!normalized) {
+          setRangeError('Enter a valid cell or range (e.g. A1:C5).');
+          inputRef.current?.focus();
+          return;
+      }
+      setRangeError(null);
+      onConfirm(normalized, hasHeaders);
       onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/30 backdrop-blur-sm p-4">
-        <AnimatePresence>
-            {isOpen && (
+    <AnimatePresence>
+        {isOpen && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onMouseDown={backdropHandlers.onMouseDown}
+                onClick={backdropHandlers.onClick}
+                className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/30 backdrop-blur-sm p-4"
+            >
                 <motion.div 
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Create Table"
                     initial={{ opacity: 0, scale: 0.95, y: 10 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 10 }}
                     transition={{ type: "spring", duration: 0.4, bounce: 0.3 }}
+                    onClick={(e) => e.stopPropagation()}
                     className="bg-white w-full max-w-[380px] shadow-2xl rounded-2xl flex flex-col overflow-hidden ring-1 ring-black/5"
                 >
                     {/* Header */}
@@ -66,6 +100,7 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                         <Tooltip content="Close">
                             <button 
                                 type="button"
+                                aria-label="Close"
                                 onClick={onClose}
                                 className="w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                             >
@@ -77,24 +112,52 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                     {/* Content */}
                     <div className="p-6 flex flex-col gap-6">
                         <div className="flex flex-col gap-2">
-                            <label className="text-[13px] font-semibold text-slate-700">Where is the data for your table?</label>
+                            <label htmlFor="create-table-range" className="text-[13px] font-semibold text-slate-700">Where is the data for your table?</label>
                             <div className="relative group">
                                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                     <span className="text-slate-400 font-bold text-xs">REF:</span>
                                 </div>
                                 <input 
+                                    id="create-table-range"
+                                    ref={inputRef}
                                     type="text" 
                                     value={range}
-                                    onChange={(e) => setRange(e.target.value.toUpperCase())}
-                                    className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-mono font-medium text-slate-800 focus:bg-white focus:border-blue-600 focus:ring-4 focus:ring-blue-600/10 outline-none transition-all uppercase shadow-sm"
+                                    onChange={(e) => {
+                                        setRange(e.target.value.toUpperCase());
+                                        if (rangeError) setRangeError(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleConfirm();
+                                        }
+                                    }}
+                                    className={cn(
+                                        "w-full pl-10 pr-9 py-2.5 bg-slate-50 border rounded-xl text-[14px] font-mono font-medium text-slate-800 focus:bg-white focus:ring-4 outline-none transition-all uppercase shadow-sm",
+                                        rangeError
+                                            ? "border-red-400 focus:border-red-500 focus:ring-red-500/10"
+                                            : "border-slate-200 focus:border-blue-600 focus:ring-blue-600/10"
+                                    )}
                                     placeholder="A1:C5"
                                 />
-                                <Tooltip content="Select Range">
-                                    <button type="button" className="absolute right-1 top-1 bottom-1 w-7 bg-white border border-slate-200 rounded-lg flex items-center justify-center hover:bg-slate-50 hover:border-blue-300 transition-colors group-focus-within:border-blue-200 shadow-sm">
-                                        <ArrowUp size={14} className="text-slate-500" />
+                                <Tooltip content={`Reset to Selection (${initialRange || 'A1'})`}>
+                                    <button
+                                        type="button"
+                                        aria-label="Reset range to current selection"
+                                        onClick={() => {
+                                            setRange(initialRange);
+                                            setRangeError(null);
+                                            inputRef.current?.focus();
+                                        }}
+                                        className="absolute right-1 top-1 bottom-1 w-7 bg-white border border-slate-200 rounded-lg flex items-center justify-center hover:bg-slate-50 hover:border-blue-300 transition-colors group-focus-within:border-blue-200 shadow-sm"
+                                    >
+                                        <RotateCcw size={13} className="text-slate-500" />
                                     </button>
                                 </Tooltip>
                             </div>
+                            {rangeError && (
+                                <p role="alert" className="text-xs font-medium text-red-600">{rangeError}</p>
+                            )}
                         </div>
                         
                         <label className="flex items-center gap-3 cursor-pointer group select-none p-2 -mx-2 rounded-lg hover:bg-slate-50 transition-colors">
@@ -132,9 +195,9 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                         </button>
                     </div>
                 </motion.div>
-            )}
-        </AnimatePresence>
-    </div>
+            </motion.div>
+        )}
+    </AnimatePresence>
   );
 };
 

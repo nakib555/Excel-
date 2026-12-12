@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { CellData, CellId, SheetChart, SheetChartType } from '../../types';
 import { extractChartDataset, cn } from '../../utils';
 import { BarChart3, LineChart, PieChart, ScatterChart, AreaChart, Columns3, X, GripHorizontal, ChevronDown } from 'lucide-react';
@@ -58,9 +58,11 @@ const InteractiveChartCard: React.FC<{
     const dx = e.clientX - dragState.current.startX;
     const dy = e.clientY - dragState.current.startY;
     if (dragState.current.mode === 'move') {
+      const maxX = typeof window !== 'undefined' ? Math.max(120, window.innerWidth - 160) : 2000;
+      const maxY = typeof window !== 'undefined' ? Math.max(100, window.innerHeight - 160) : 2000;
       onUpdate({
-        x: Math.max(52, dragState.current.origX + dx),
-        y: Math.max(36, dragState.current.origY + dy)
+        x: Math.min(maxX, Math.max(52, dragState.current.origX + dx)),
+        y: Math.min(maxY, Math.max(36, dragState.current.origY + dy))
       });
     } else {
       onUpdate({
@@ -111,6 +113,7 @@ const InteractiveChartCard: React.FC<{
         onPointerDown={(e) => startDrag(e, 'move')}
         onPointerMove={onDragMove}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         className={cn(
           "flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 bg-slate-50/90 select-none",
           !isCompactViewport && "cursor-move"
@@ -200,6 +203,15 @@ const InteractiveChartCard: React.FC<{
                         color
                       })
                     }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHoveredInfo({
+                        label: dataset.labels[idx] || `Item ${idx + 1}`,
+                        series: s.name,
+                        value: v,
+                        color
+                      });
+                    }}
                   />
                 );
               });
@@ -250,6 +262,10 @@ const InteractiveChartCard: React.FC<{
                           fill={s.color}
                           className="hover:opacity-80 cursor-pointer"
                           onMouseEnter={() => setHoveredInfo({ label: lbl, series: s.name, value: val, color: s.color })}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHoveredInfo({ label: lbl, series: s.name, value: val, color: s.color });
+                          }}
                         />
                       );
                     })}
@@ -309,6 +325,10 @@ const InteractiveChartCard: React.FC<{
                         fill={s.color}
                         className="hover:opacity-80 cursor-pointer transition-opacity"
                         onMouseEnter={() => setHoveredInfo({ label: lbl, series: s.name, value: val, color: s.color })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHoveredInfo({ label: lbl, series: s.name, value: val, color: s.color });
+                        }}
                       />
                     );
                   });
@@ -351,6 +371,10 @@ const InteractiveChartCard: React.FC<{
                           strokeWidth="1.2"
                           className="cursor-pointer hover:r-5"
                           onMouseEnter={() => setHoveredInfo({ label: p.label, series: s.name, value: p.val, color: s.color })}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setHoveredInfo({ label: p.label, series: s.name, value: p.val, color: s.color });
+                          }}
                         />
                       ))}
                     </g>
@@ -387,6 +411,7 @@ const InteractiveChartCard: React.FC<{
           onPointerDown={(e) => startDrag(e, 'resize')}
           onPointerMove={onDragMove}
           onPointerUp={endDrag}
+          onPointerCancel={endDrag}
           title="Drag to resize chart"
           className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-0.5 text-slate-300 hover:text-blue-600"
         >
@@ -401,10 +426,17 @@ const InteractiveChartCard: React.FC<{
 
 const SheetChartOverlay: React.FC<SheetChartOverlayProps> = ({ charts, cells, onUpdateChart, onDeleteChart }) => {
   const [mobileMinimized, setMobileMinimized] = useState(false);
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsCompactViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   if (!charts || charts.length === 0) return null;
-
-  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
 
   if (isCompactViewport) {
     return (

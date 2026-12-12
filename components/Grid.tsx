@@ -30,8 +30,10 @@ import {
   autoCloseFormulaParens,
   previewFormulaInHF,
   getActiveFunctionContext,
+  getFunctionAutocompleteToken,
   FormulaPointSession,
-  FormulaReferenceSpan
+  FormulaReferenceSpan,
+  useOverlayLayer
 } from '../utils';
 import { NavigationDirection } from './Cell';
 import { ExternalLink, ChevronDown, Filter as FilterIcon } from 'lucide-react';
@@ -85,11 +87,19 @@ interface GridProps {
   onSortColumn?: (colIdx: number, order: 'asc' | 'desc', headerRowHint?: number) => void;
   onUpdateChart?: (chartId: string, patch: Partial<SheetChart>) => void;
   onDeleteChart?: (chartId: string) => void;
+  onCopy?: () => void;
+  onCut?: () => void;
+  onPaste?: () => void;
+  hasClipboard?: boolean;
+  onAutoSum?: (funcName?: string) => void;
+  onClearSelection?: (type?: 'all' | 'formats' | 'contents') => void;
+  suppressTouchSelectionBar?: boolean;
   formulaSession?: FormulaPointSession | null;
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
   onFormulaPointRange?: (startId: string, endId: string, isFinal: boolean) => void;
   activeSheetName?: string;
   isExternalEditBlocking?: boolean;
+  liveEdit?: { cellId: string; source: 'grid' | 'formulabar' | 'mobile'; draft: string; initialValue: string; isDirty: boolean } | null;
   onLiveEditChange?: (edit: { cellId: string; source: 'grid'; draft: string; initialValue: string; isDirty: boolean } | null) => void;
   onIncompleteFormulaBlur?: (cellId: string) => void;
   guardPulseCount?: number;
@@ -128,59 +138,110 @@ const FillHandle = ({
   onFillStart,
   onFillMove,
   onFillEnd,
-  size
+  onFillDoubleClick,
+  size,
+  isTouch,
 }: {
   onFillStart: () => void;
   onFillMove: (x: number, y: number) => void;
   onFillEnd: () => void;
+  onFillDoubleClick?: () => void;
   size: number;
+  isTouch: boolean;
 }) => {
+  const lastTapTimeRef = useRef<number>(0);
+
   const bind = useDrag(
-    ({ down, xy: [x, y], first, last, event }) => {
+    ({ down, xy: [x, y], first, last, tap, event }) => {
       if (event) event.stopPropagation();
+
+      if (tap && isTouch && onFillDoubleClick) {
+        const now = Date.now();
+        if (now - lastTapTimeRef.current < 340) {
+          lastTapTimeRef.current = 0;
+          onFillDoubleClick();
+          return;
+        }
+        lastTapTimeRef.current = now;
+      }
 
       if (first) onFillStart();
       if (down) onFillMove(x, y);
       if (last) onFillEnd();
     },
-    { pointer: { keys: false } }
+    { pointer: { keys: false }, filterTaps: true }
   );
 
   const offset = Math.floor(size / 2) - 1;
+  const hitPad = isTouch ? 28 : 14;
 
   return (
     <div
       {...bind()}
-      className="absolute bg-[#2563EB] border border-white z-[70] pointer-events-auto cursor-crosshair shadow-sm hover:scale-125 transition-transform touch-none fill-handle rounded-[1px]"
-      style={{
-        width: size,
-        height: size,
-        bottom: -offset,
-        right: -offset
+      data-fill-handle="true"
+      title="Drag to auto-fill, double-click to fill down column"
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onFillDoubleClick?.();
       }}
-    />
+      className="absolute z-[75] pointer-events-auto cursor-crosshair touch-none fill-handle flex items-center justify-center group"
+      style={{
+        width: hitPad,
+        height: hitPad,
+        bottom: -Math.floor(hitPad / 2) + 1,
+        right: -Math.floor(hitPad / 2) + 1,
+      }}
+    >
+      <span
+        className="block bg-[#2563EB] border border-white shadow-sm group-hover:scale-125 transition-transform rounded-[1.5px]"
+        style={{
+          width: size,
+          height: size,
+          marginRight: isTouch ? 0 : offset - offset,
+        }}
+      />
+    </div>
   );
 };
 
-// --- SELECTION HANDLE COMPONENT (MOBILE) ---
-const SelectionHandle = ({ type, size, onResizeInit }: any) => {
+// --- SELECTION HANDLE COMPONENT (TOUCH & PICK MODE) ---
+const SelectionHandle = ({
+  type,
+  size,
+  onResizeInit,
+}: {
+  type: 'tl' | 'tr' | 'br';
+  size: number;
+  onResizeInit: (e: React.PointerEvent, type: 'tl' | 'tr' | 'br') => void;
+}) => {
+  const hitSize = Math.max(size + 10, 28);
   return (
     <div
+      data-selection-handle={type}
       onPointerDown={(e) => {
         e.stopPropagation();
         e.preventDefault();
-        (e.target as Element).setPointerCapture(e.pointerId);
+        try {
+          (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
         onResizeInit(e, type);
       }}
-      className="absolute z-[100] bg-white rounded-full border-[3px] border-[#2563EB] shadow-md pointer-events-auto touch-none cursor-move flex items-center justify-center transition-transform active:scale-110"
+      className="selection-handle absolute z-[100] pointer-events-auto touch-none cursor-nwse-resize flex items-center justify-center"
       style={{
-        width: size,
-        height: size,
-        top: type === 'tl' ? 0 : '100%',
+        width: hitSize,
+        height: hitSize,
+        top: type === 'br' ? '100%' : 0,
         left: type === 'tl' ? 0 : '100%',
-        transform: 'translate(-50%, -50%)'
+        transform: 'translate(-50%, -50%)',
       }}
-    />
+    >
+      <span
+        className="block bg-white rounded-full border-[3px] border-[#2563EB] shadow-md transition-transform active:scale-110"
+        style={{ width: size, height: size }}
+      />
+    </div>
   );
 };
 
@@ -206,10 +267,14 @@ interface SelectionOverlayProps {
   isScrolling: boolean;
   isTouch: boolean;
   showHandles?: boolean;
+  canMove?: boolean;
+  dimensionBadge?: string | null;
   onFillStart: () => void;
   onFillMove: (x: number, y: number) => void;
   onFillEnd: () => void;
-  onResizeInit: (e: React.PointerEvent, type: 'tl' | 'br') => void;
+  onFillDoubleClick?: () => void;
+  onResizeInit: (e: React.PointerEvent, type: 'tl' | 'tr' | 'br') => void;
+  onMoveInit?: (e: React.PointerEvent) => void;
 }
 
 const SelectionOverlay = memo(
@@ -220,10 +285,14 @@ const SelectionOverlay = memo(
     scale,
     isTouch,
     showHandles = false,
+    canMove = false,
+    dimensionBadge = null,
     onFillStart,
     onFillMove,
     onFillEnd,
-    onResizeInit
+    onFillDoubleClick,
+    onResizeInit,
+    onMoveInit,
   }: SelectionOverlayProps) => {
     if (!rect && !domRect) return null;
 
@@ -248,36 +317,93 @@ const SelectionOverlay = memo(
       return null;
     }
 
-    const fillHandleSize = Math.max(6, Math.min(10, Math.round(7 * Math.sqrt(scale))));
-    const selectionHandleSize = Math.max(14, Math.min(22, Math.round(16 * Math.sqrt(scale))));
+    const fillHandleSize = isTouch
+      ? Math.max(10, Math.min(13, Math.round(11 * Math.sqrt(scale))))
+      : Math.max(7, Math.min(10, Math.round(8 * Math.sqrt(scale))));
+    const selectionHandleSize = Math.max(13, Math.min(20, Math.round(15 * Math.sqrt(scale))));
+    const cornerInset = Math.min(10, Math.max(3, Math.floor(Math.min(width, height) / 4)));
 
     return (
       <div
+        data-selection-overlay="true"
         className="absolute border-[2px] border-[#2563EB] pointer-events-none z-[60] box-border"
         style={{
           top: `${top}px`,
           left: `${left}px`,
           width: `${width}px`,
           height: `${height}px`,
-          transition: 'none'
+          transition: 'none',
         }}
       >
-        {/* Desktop Fill Handle */}
-        {!isTouch && (
+        {/* Interactive Excel Border Strips for Drag-to-Move Selection */}
+        {canMove && !showHandles && onMoveInit && (
+          <>
+            <div
+              data-selection-border="true"
+              title="Drag border to move selection"
+              onPointerDown={onMoveInit}
+              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+              style={{ top: -4, left: cornerInset, right: cornerInset, height: 8 }}
+            />
+            <div
+              data-selection-border="true"
+              title="Drag border to move selection"
+              onPointerDown={onMoveInit}
+              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+              style={{ bottom: -4, left: cornerInset, right: cornerInset, height: 8 }}
+            />
+            <div
+              data-selection-border="true"
+              title="Drag border to move selection"
+              onPointerDown={onMoveInit}
+              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+              style={{ left: -4, top: cornerInset, bottom: cornerInset, width: 8 }}
+            />
+            <div
+              data-selection-border="true"
+              title="Drag border to move selection"
+              onPointerDown={onMoveInit}
+              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+              style={{ right: -4, top: cornerInset, bottom: cornerInset, width: 8 }}
+            />
+          </>
+        )}
+
+        {/* Excel Live Selection / Fill Dimension Badge */}
+        {dimensionBadge && (
+          <div
+            data-selection-badge="true"
+            className="absolute -top-6 right-0 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-bold shadow-sm whitespace-nowrap pointer-events-none z-[95]"
+          >
+            {dimensionBadge}
+          </div>
+        )}
+
+        {/* Excel Fill Handle (enabled on Desktop, Tablet, AND Mobile when not in Formula Pick resize mode) */}
+        {!showHandles && (
           <FillHandle
             onFillStart={onFillStart}
             onFillMove={onFillMove}
             onFillEnd={onFillEnd}
+            onFillDoubleClick={onFillDoubleClick}
             size={fillHandleSize}
+            isTouch={isTouch}
           />
         )}
 
-        {/* Mobile & Formula Pick Selection Handles */}
-        {(isTouch || showHandles) && (
+        {/* Formula Pick Mode handles (tl + br) OR Touch Normal Selection handles (tl + tr, keeping br clear for Fill Handle) */}
+        {showHandles ? (
           <>
             <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
             <SelectionHandle type="br" size={selectionHandleSize} onResizeInit={onResizeInit} />
           </>
+        ) : (
+          isTouch && (
+            <>
+              <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
+              <SelectionHandle type="tr" size={selectionHandleSize} onResizeInit={onResizeInit} />
+            </>
+          )
         )}
       </div>
     );
@@ -304,6 +430,8 @@ interface CustomCellRendererExtraProps {
   scale: number;
   editingCellId: string | null;
   editingValue: string;
+  liveEditCellId: string | null;
+  liveEditDraft: string;
   onEditValueChange: (val: string, cursorPos?: number) => void;
   onInlineCursorChange: (cursorPos: number) => void;
   onStartInlineEdit: (id: string, initialValue?: string) => void;
@@ -346,6 +474,8 @@ const CustomCellRenderer = memo(
     scale,
     editingCellId,
     editingValue,
+    liveEditCellId,
+    liveEditDraft,
     onEditValueChange,
     onInlineCursorChange,
     onStartInlineEdit,
@@ -403,8 +533,42 @@ const CustomCellRenderer = memo(
     });
 
     useEffect(() => {
-      if (!isActive) setShowValidationMenu(false);
+      if (!isActive) {
+        setShowValidationMenu(false);
+        setIsCommentClicked(false);
+      }
     }, [isActive]);
+
+    useOverlayLayer({
+      isOpen: Boolean(showValidationMenu && hasListValidation),
+      onClose: () => setShowValidationMenu(false),
+      containerRef: validationMenuRef,
+      trapFocus: false,
+      restoreFocus: false,
+    });
+
+    useOverlayLayer({
+      isOpen: isCommentClicked,
+      onClose: () => setIsCommentClicked(false),
+      trapFocus: false,
+      restoreFocus: false,
+    });
+
+    useEffect(() => {
+      if (!isCommentClicked) return;
+      const onDown = (e: MouseEvent | TouchEvent) => {
+        const target = e.target as Node;
+        if (cellRef.current && !cellRef.current.contains(target)) {
+          setIsCommentClicked(false);
+        }
+      };
+      document.addEventListener('mousedown', onDown);
+      document.addEventListener('touchstart', onDown, { passive: true });
+      return () => {
+        document.removeEventListener('mousedown', onDown);
+        document.removeEventListener('touchstart', onDown);
+      };
+    }, [isCommentClicked]);
 
     useEffect(() => {
       if (!showValidationMenu) return;
@@ -419,19 +583,11 @@ const CustomCellRenderer = memo(
           setShowValidationMenu(false);
         }
       };
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          setShowValidationMenu(false);
-        }
-      };
       document.addEventListener('mousedown', onDown);
       document.addEventListener('touchstart', onDown);
-      document.addEventListener('keydown', onKey);
       return () => {
         document.removeEventListener('mousedown', onDown);
         document.removeEventListener('touchstart', onDown);
-        document.removeEventListener('keydown', onKey);
       };
     }, [showValidationMenu]);
 
@@ -457,8 +613,11 @@ const CustomCellRenderer = memo(
     const style = styleId ? styles[styleId] || {} : {};
     const sparklineConfig = sparklines[cellId];
 
-    let displayValue = formatCellValue(cellData?.value || '', style);
-    if (showFormulas && cellData?.raw?.startsWith('=')) {
+    const isRemoteLiveEditing = !isEditing && liveEditCellId === cellId;
+    let displayValue = isRemoteLiveEditing
+      ? liveEditDraft
+      : formatCellValue(cellData?.value || '', style);
+    if (!isRemoteLiveEditing && showFormulas && cellData?.raw?.startsWith('=')) {
       displayValue = cellData.raw;
     }
 
@@ -599,11 +758,20 @@ const CustomCellRenderer = memo(
       setIsHovered(false);
     };
 
-    const safeHref = cellData?.link
-      ? /^https?:\/\//i.test(cellData.link)
-        ? cellData.link
-        : `https://${cellData.link}`
-      : undefined;
+    const safeHref = (() => {
+      const rawLink = (cellData?.link || '').trim();
+      if (!rawLink) return undefined;
+      try {
+        const candidate = /^[a-z][a-z0-9+.-]*:/i.test(rawLink) ? rawLink : `https://${rawLink}`;
+        const parsed = new URL(candidate);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+          return parsed.toString();
+        }
+      } catch {
+        return undefined;
+      }
+      return undefined;
+    })();
 
     return (
       <div
@@ -623,7 +791,7 @@ const CustomCellRenderer = memo(
           }
           if (isTouch) {
             const now = Date.now();
-            if (isActive || now - lastTapRef.current < 320) {
+            if (now - lastTapRef.current < 340) {
               lastTapRef.current = 0;
               onCellClick(cellId, false);
               onCellDoubleClick?.(cellId);
@@ -753,7 +921,8 @@ const CustomCellRenderer = memo(
           <div
             className={cn(
               'relative z-0 w-full flex',
-              style.wrapText ? 'whitespace-pre-wrap break-words' : 'h-full items-center truncate'
+              style.wrapText || isRemoteLiveEditing ? 'whitespace-pre-wrap break-words' : 'h-full items-center truncate',
+              isRemoteLiveEditing && 'bg-blue-50/75 text-blue-900 rounded-[2px] px-0.5 ring-1 ring-blue-300/80'
             )}
             style={{
               alignItems: resolvedAlignItems,
@@ -761,7 +930,7 @@ const CustomCellRenderer = memo(
               textAlign: style.align === 'center' || style.align === 'centerAcross' ? 'center' : style.align === 'right' ? 'right' : 'left'
             }}
           >
-            {safeHref ? (
+            {safeHref && !isRemoteLiveEditing ? (
               <a
                 href={safeHref}
                 target="_blank"
@@ -927,6 +1096,11 @@ const CustomCellRenderer = memo(
     if (wasEditing !== isEditing) return false;
     if (isEditing && prev.editingValue !== next.editingValue) return false;
 
+    const wasRemoteLive = prev.liveEditCellId === cellId;
+    const isRemoteLive = next.liveEditCellId === cellId;
+    if (wasRemoteLive !== isRemoteLive) return false;
+    if (isRemoteLive && prev.liveEditDraft !== next.liveEditDraft) return false;
+
     const wasActive = prev.activeCell === cellId;
     const isActive = next.activeCell === cellId;
     if (wasActive !== isActive) return false;
@@ -977,16 +1151,25 @@ const Grid: React.FC<GridProps> = ({
   onExpandGrid,
   onFill,
   onScrollToActiveCell,
+  onMoveCells,
   onContextMenu,
   onApplyColumnFilter,
   onSortColumn,
   onUpdateChart,
   onDeleteChart,
+  onCopy,
+  onCut,
+  onPaste,
+  hasClipboard = false,
+  onAutoSum,
+  onClearSelection,
+  suppressTouchSelectionBar = false,
   formulaSession,
   onFormulaSessionChange,
   onFormulaPointRange,
   activeSheetName = 'Budget 2024',
   isExternalEditBlocking = false,
+  liveEdit = null,
   onLiveEditChange,
   onIncompleteFormulaBlur,
   guardPulseCount = 0
@@ -1015,9 +1198,29 @@ const Grid: React.FC<GridProps> = ({
   const [fillStartRange, setFillStartRange] = useState<string[] | null>(null);
   const [fillTargetRange, setFillTargetRange] = useState<string[] | null>(null);
 
-  const [resizingHandle, setResizingHandle] = useState<'tl' | 'br' | null>(null);
+  const [resizingHandle, setResizingHandle] = useState<'tl' | 'tr' | 'br' | null>(null);
   const resizeAnchorRef = useRef<string | null>(null);
   const lastResizeTargetRef = useRef<string | null>(null);
+
+  const [isMouseDragging, setIsMouseDragging] = useState(false);
+  const [movingState, setMovingState] = useState<{
+    rowSpan: number;
+    colSpan: number;
+    offsetRow: number;
+    offsetCol: number;
+    targetStartId: string;
+    targetEndId: string;
+  } | null>(null);
+  const [movePreviewRect, setMovePreviewRect] = useState<DomSelectionRect | null>(null);
+  const [headerDrag, setHeaderDrag] = useState<{ type: 'col' | 'row'; anchorIdx: number } | null>(null);
+  const headerMouseHandledRef = useRef<string | null>(null);
+  const touchTapRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    cellId: string | null;
+    moved: boolean;
+  } | null>(null);
 
   const [scrollPos, setScrollPos] = useState({ left: 0, top: 0 });
   const [isScrolling, setIsScrolling] = useState(false);
@@ -1073,20 +1276,55 @@ const Grid: React.FC<GridProps> = ({
     });
   }, [formulaSession, editingCellId, editingValue, onLiveEditChange]);
 
+  const rowsListRef = useRef<{ id: number }[]>([]);
+  const inlineSuggestionsCountRef = useRef(0);
+  inlineSuggestionsCountRef.current = inlineSuggestions.length;
+
+  const scrollCellIntoView = useCallback(
+    (cellId: string) => {
+      const coords = parseCellId(cellId);
+      if (!coords || !gridRef.current) return;
+      const targetColIdx = coords.col + 1;
+      const rowsSnapshot = rowsListRef.current;
+      const visibleRowIdx = rowsSnapshot.findIndex((r) => r.id === coords.row);
+      const scrollRowIdx =
+        visibleRowIdx >= 0 ? visibleRowIdx : Math.min(coords.row, Math.max(0, rowsSnapshot.length - 1));
+      if (scrollRowIdx >= 0 && targetColIdx < size.cols + 1) {
+        try {
+          gridRef.current.scrollToCell({ rowIdx: scrollRowIdx, idx: targetColIdx });
+        } catch {
+          // ignore scrollToCell errors on unmounted grid
+        }
+      }
+    },
+    [size.cols]
+  );
+
   // Pulse amber outline and keep focus when user tries to leave an unfinished inline Grid edit
   useEffect(() => {
     if (guardPulseCount > 0 && editingCellId) {
       setShowGridGuardHighlight(true);
-      requestAnimationFrame(() => {
+      const focusEditor = () => {
         const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLInputElement | null;
         if (inputEl && document.activeElement !== inputEl) {
           inputEl.focus();
         }
-      });
+      };
+      const existing = containerRef.current?.querySelector('[data-grid-inline-editor="true"]');
+      let rafId = 0;
+      if (!existing) {
+        scrollCellIntoView(editingCellId);
+        rafId = requestAnimationFrame(() => requestAnimationFrame(focusEditor));
+      } else {
+        rafId = requestAnimationFrame(focusEditor);
+      }
       const timer = setTimeout(() => setShowGridGuardHighlight(false), 1500);
-      return () => clearTimeout(timer);
+      return () => {
+        cancelAnimationFrame(rafId);
+        clearTimeout(timer);
+      };
     }
-  }, [guardPulseCount, editingCellId]);
+  }, [guardPulseCount, editingCellId, scrollCellIntoView]);
 
   const refreshInlineAssist = useCallback((val: string, cursor: number) => {
     if (!val || !val.startsWith('=')) {
@@ -1101,26 +1339,19 @@ const Grid: React.FC<GridProps> = ({
       setInlineEditorRect({ top: rect.top, left: rect.left, bottom: rect.bottom, width: rect.width });
     }
 
-    let start = cursor;
-    while (start > 0 && !/[\s=+\-*/(),]/.test(val[start - 1])) {
-      start--;
-    }
-    const token = val.slice(start, cursor);
-    if (token.length >= 1 && /^[a-zA-Z]+$/.test(token)) {
-      const matches = FUNCTION_NAMES.filter((fn) => fn.startsWith(token.toUpperCase()));
-      if (matches.length > 0) {
-        setInlineSuggestions(matches);
-        setInlineTriggerToken({ start, end: cursor, text: token });
-        setInlineSelectedIndex(0);
-        if (inputEl) {
-          const rect = inputEl.getBoundingClientRect();
-          setInlineAcPosition({
-            top: rect.bottom + 4,
-            left: rect.left
-          });
-        }
-        return;
+    const tokenCtx = getFunctionAutocompleteToken(val, cursor);
+    if (tokenCtx && tokenCtx.matches.length > 0) {
+      setInlineSuggestions(tokenCtx.matches);
+      setInlineTriggerToken({ start: tokenCtx.start, end: tokenCtx.end, text: tokenCtx.token });
+      setInlineSelectedIndex(0);
+      if (inputEl) {
+        const rect = inputEl.getBoundingClientRect();
+        setInlineAcPosition({
+          top: rect.bottom + 4,
+          left: rect.left
+        });
       }
+      return;
     }
     setInlineSuggestions([]);
     setInlineTriggerToken(null);
@@ -1131,6 +1362,9 @@ const Grid: React.FC<GridProps> = ({
       if (isExternalEditBlocking) {
         onIncompleteFormulaBlur?.(id);
         return;
+      }
+      if (!containerRef.current?.querySelector(`[data-cell-id="${id}"]`)) {
+        scrollCellIntoView(id);
       }
       const baseline = cells[id]?.raw || '';
       const val = initialValue !== undefined ? initialValue : baseline;
@@ -1159,7 +1393,7 @@ const Grid: React.FC<GridProps> = ({
         });
       }
     },
-    [isExternalEditBlocking, onIncompleteFormulaBlur, cells, onLiveEditChange, onFormulaSessionChange, refreshInlineAssist]
+    [isExternalEditBlocking, onIncompleteFormulaBlur, scrollCellIntoView, cells, onLiveEditChange, onFormulaSessionChange, refreshInlineAssist]
   );
 
   const handleInlineValueChange = useCallback(
@@ -1301,6 +1535,22 @@ const Grid: React.FC<GridProps> = ({
     onFormulaSessionChange?.(null);
   }, [onLiveEditChange, onFormulaSessionChange]);
 
+  const handleInlineEditEscape = useCallback(() => {
+    if (inlineSuggestionsCountRef.current > 0) {
+      setInlineSuggestions([]);
+      setInlineTriggerToken(null);
+      return;
+    }
+    handleCancelInlineEdit();
+  }, [handleCancelInlineEdit]);
+
+  useOverlayLayer({
+    isOpen: Boolean(editingCellId),
+    onClose: handleInlineEditEscape,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
   const inlineActiveFunctionHelp = useMemo(() => {
     if (!editingCellId || !editingValue.startsWith('=')) return null;
     return getActiveFunctionContext(editingValue, inlineCursorPos);
@@ -1377,7 +1627,38 @@ const Grid: React.FC<GridProps> = ({
     [onExpandGrid]
   );
 
-  // Gesture handling for main grid interaction (Selection & Excel-Style Formula Pointing)
+  const selectionBounds = useMemo(() => {
+    if (!selectionRange || selectionRange.length === 0) return null;
+    const pFirst = parseCellId(selectionRange[0]);
+    const pLast = parseCellId(selectionRange[selectionRange.length - 1]);
+    if (!pFirst || !pLast) return null;
+    return {
+      minRow: Math.min(pFirst.row, pLast.row),
+      maxRow: Math.max(pFirst.row, pLast.row),
+      minCol: Math.min(pFirst.col, pLast.col),
+      maxCol: Math.max(pFirst.col, pLast.col)
+    };
+  }, [selectionRange]);
+
+  const scrollNearEdge = useCallback((clientX: number, clientY: number) => {
+    const gridEl = gridRef.current?.element;
+    if (!gridEl) return;
+    const rect = gridEl.getBoundingClientRect();
+    const EDGE = 40;
+    const SPEED = 16;
+    let dx = 0;
+    let dy = 0;
+    if (clientY < rect.top + 36 + EDGE) dy = -SPEED;
+    else if (clientY > rect.bottom - EDGE) dy = SPEED;
+    if (clientX < rect.left + 48 + EDGE) dx = -SPEED;
+    else if (clientX > rect.right - EDGE) dx = SPEED;
+    if (dx !== 0 || dy !== 0) {
+      gridEl.scrollBy(dx, dy);
+    }
+  }, []);
+
+  // Gesture handling for desktop mouse interaction (Selection & Excel-Style Formula Pointing)
+  // Touch interactions use native browser scrolling plus clean tap-after-distance detection so scrolling never picks accidentally.
   const bindGridGestures = useDrag(
     (state) => {
       const {
@@ -1392,18 +1673,24 @@ const Grid: React.FC<GridProps> = ({
       if (
         event.target instanceof Element &&
         (event.target.closest('.fill-handle') ||
+          event.target.closest('.selection-handle') ||
+          event.target.closest('[data-selection-border="true"]') ||
+          event.target.closest('[data-touch-selection-bar="true"]') ||
           event.target.closest('[data-grid-inline-editor="true"]') ||
-          event.target.closest('[data-chart-id]'))
+          event.target.closest('[data-chart-id]') ||
+          event.target.closest('[role="columnheader"]') ||
+          event.target.closest('[data-row-header]'))
       ) {
         return;
       }
-      if (resizingHandle) return;
+      if (resizingHandle || movingState || headerDrag) return;
 
       if (first) {
         const el = document.elementFromPoint(x, y);
         const cellEl = el?.closest('[data-cell-id]');
         if (cellEl) {
           const id = cellEl.getAttribute('data-cell-id')!;
+          setIsMouseDragging(true);
           if (isFormulaPointingEnabled && onFormulaPointRange) {
             onFormulaPointRange(id, id, false);
             return { startId: id, lastId: id, isPointing: true };
@@ -1415,6 +1702,7 @@ const Grid: React.FC<GridProps> = ({
       }
 
       if (down && memo?.startId) {
+        scrollNearEdge(x, y);
         const el = document.elementFromPoint(x, y);
         const cellEl = el?.closest('[data-cell-id]');
         if (cellEl) {
@@ -1430,28 +1718,115 @@ const Grid: React.FC<GridProps> = ({
         }
       }
 
-      if (last && memo?.isPointing && onFormulaPointRange) {
-        onFormulaPointRange(memo.startId, memo.lastId || memo.startId, true);
+      if (last) {
+        setIsMouseDragging(false);
+        if (memo?.isPointing && onFormulaPointRange) {
+          onFormulaPointRange(memo.startId, memo.lastId || memo.startId, true);
+        }
       }
     },
     {
       pointer: { keys: false },
       preventScroll: true,
-      enabled: (!isTouch || isFormulaPointingEnabled) && !resizingHandle && (!editingCellId || isFormulaPointingEnabled)
+      enabled: !isTouch && !resizingHandle && !movingState && !headerDrag && (!editingCellId || isFormulaPointingEnabled)
     }
   );
 
   useEffect(() => {
     const checkTouch = () => setIsTouch(window.matchMedia('(pointer: coarse)').matches);
-    const markTouch = () => setIsTouch(true);
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        setIsTouch(true);
+      } else if (e.pointerType === 'mouse' && !window.matchMedia('(pointer: coarse)').matches) {
+        setIsTouch(false);
+      }
+    };
     checkTouch();
     window.addEventListener('resize', checkTouch);
-    window.addEventListener('touchstart', markTouch, { passive: true, once: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
     return () => {
       window.removeEventListener('resize', checkTouch);
-      window.removeEventListener('touchstart', markTouch);
+      window.removeEventListener('pointerdown', onPointerDown);
     };
   }, []);
+
+  const selectColumnsRange = useCallback(
+    (colA: number, colB: number, isFinal: boolean = true) => {
+      const minC = Math.max(0, Math.min(colA, colB));
+      const maxC = Math.min(size.cols - 1, Math.max(colA, colB));
+      const startId = getCellId(minC, 0);
+      const endId = getCellId(maxC, size.rows - 1);
+      if (isFormulaPointingEnabled && onFormulaPointRange) {
+        onFormulaPointRange(startId, endId, isFinal);
+      } else if (onSelectionDrag) {
+        onSelectionDrag(startId, endId);
+      } else {
+        onCellClick(startId, false);
+      }
+    },
+    [size.cols, size.rows, isFormulaPointingEnabled, onFormulaPointRange, onSelectionDrag, onCellClick]
+  );
+
+  const selectRowsRange = useCallback(
+    (rowA: number, rowB: number, isFinal: boolean = true) => {
+      const minR = Math.max(0, Math.min(rowA, rowB));
+      const maxR = Math.min(size.rows - 1, Math.max(rowA, rowB));
+      const startId = getCellId(0, minR);
+      const endId = getCellId(size.cols - 1, maxR);
+      if (isFormulaPointingEnabled && onFormulaPointRange) {
+        onFormulaPointRange(startId, endId, isFinal);
+      } else if (onSelectionDrag) {
+        onSelectionDrag(startId, endId);
+      } else {
+        onCellClick(startId, false);
+      }
+    },
+    [size.cols, size.rows, isFormulaPointingEnabled, onFormulaPointRange, onSelectionDrag, onCellClick]
+  );
+
+  useEffect(() => {
+    if (!headerDrag) return;
+    const onMove = (e: PointerEvent) => {
+      scrollNearEdge(e.clientX, e.clientY);
+      const elements = document.elementsFromPoint(e.clientX, e.clientY);
+      if (headerDrag.type === 'col') {
+        const colEl = elements.find((el) => el.hasAttribute('data-col-header'));
+        if (colEl) {
+          const idx = parseInt(colEl.getAttribute('data-col-header')!, 10);
+          if (!Number.isNaN(idx)) selectColumnsRange(headerDrag.anchorIdx, idx, false);
+        }
+      } else {
+        const rowEl = elements.find((el) => el.hasAttribute('data-row-header'));
+        if (rowEl) {
+          const idx = parseInt(rowEl.getAttribute('data-row-header')!, 10);
+          if (!Number.isNaN(idx)) selectRowsRange(headerDrag.anchorIdx, idx, false);
+        }
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      if (isFormulaPointingEnabled && onFormulaPointRange) {
+        const elements = document.elementsFromPoint(e.clientX, e.clientY);
+        if (headerDrag.type === 'col') {
+          const colEl = elements.find((el) => el.hasAttribute('data-col-header'));
+          const idx = colEl ? parseInt(colEl.getAttribute('data-col-header')!, 10) : headerDrag.anchorIdx;
+          selectColumnsRange(headerDrag.anchorIdx, Number.isNaN(idx) ? headerDrag.anchorIdx : idx, true);
+        } else {
+          const rowEl = elements.find((el) => el.hasAttribute('data-row-header'));
+          const idx = rowEl ? parseInt(rowEl.getAttribute('data-row-header')!, 10) : headerDrag.anchorIdx;
+          selectRowsRange(headerDrag.anchorIdx, Number.isNaN(idx) ? headerDrag.anchorIdx : idx, true);
+        }
+      }
+      setHeaderDrag(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [headerDrag, selectColumnsRange, selectRowsRange, scrollNearEdge, isFormulaPointingEnabled, onFormulaPointRange]);
 
   const selectionSet = useMemo(() => new Set(selectionRange || []), [selectionRange]);
   const fillSet = useMemo(() => new Set(fillTargetRange || []), [fillTargetRange]);
@@ -1461,23 +1836,42 @@ const Grid: React.FC<GridProps> = ({
 
   const renderRowHeaderCell = useCallback(
     (rowId: number) => {
-      const isRowActive = activeCoords?.row === rowId;
+      const isRowActive = selectionBounds
+        ? rowId >= selectionBounds.minRow && rowId <= selectionBounds.maxRow
+        : activeCoords?.row === rowId;
       return (
-        <Tooltip content={`Row ${rowId + 1}`}>
+        <Tooltip content={`Row ${rowId + 1} — click or drag to select row(s)`}>
           <div
+            data-row-header={rowId}
             className={cn(
               'flex items-center justify-center w-full h-full font-semibold select-none cursor-e-resize transition-colors duration-150 tabular-nums',
-              isRowActive ? 'bg-blue-50 text-blue-700 font-bold' : 'bg-slate-50 text-slate-500 hover:bg-slate-200/70'
+              isRowActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-500 hover:bg-slate-200/70'
             )}
             style={{ fontSize: `${11 * scale}px` }}
-            onClick={() => onCellClick(getCellId(0, rowId), false)}
+            onPointerDown={(e) => {
+              if (e.pointerType !== 'touch' && e.button === 0) {
+                e.stopPropagation();
+                const anchor = e.shiftKey && selectionBounds ? selectionBounds.minRow : rowId;
+                headerMouseHandledRef.current = `row:${rowId}`;
+                setHeaderDrag({ type: 'row', anchorIdx: anchor });
+                selectRowsRange(anchor, rowId, false);
+              }
+            }}
+            onClick={(e) => {
+              if (headerMouseHandledRef.current === `row:${rowId}`) {
+                headerMouseHandledRef.current = null;
+                return;
+              }
+              const anchor = e.shiftKey && selectionBounds ? selectionBounds.minRow : rowId;
+              selectRowsRange(anchor, rowId, true);
+            }}
           >
             {rowId + 1}
           </div>
         </Tooltip>
       );
     },
-    [activeCoords, scale, onCellClick]
+    [activeCoords, selectionBounds, scale, selectRowsRange]
   );
 
   const columns = useMemo((): Column<{ id: number }, { id: number }>[] => {
@@ -1523,6 +1917,8 @@ const Grid: React.FC<GridProps> = ({
           scale,
           editingCellId,
           editingValue,
+          liveEditCellId: liveEdit && liveEdit.source !== 'grid' ? liveEdit.cellId : null,
+          liveEditDraft: liveEdit && liveEdit.source !== 'grid' ? liveEdit.draft : '',
           onEditValueChange: handleInlineValueChange,
           onInlineCursorChange: handleInlineCursorChange,
           onStartInlineEdit: handleStartInlineEdit,
@@ -1554,16 +1950,35 @@ const Grid: React.FC<GridProps> = ({
             <CustomCellRenderer row={props.row} column={props.column} {...sharedRendererProps} />
           ),
           renderHeaderCell: (props) => {
-            const isColActive = activeCoords?.col === i;
+            const isColActive = selectionBounds
+              ? i >= selectionBounds.minCol && i <= selectionBounds.maxCol
+              : activeCoords?.col === i;
             return (
-              <Tooltip content={`Column ${props.column.name}`}>
+              <Tooltip content={`Column ${props.column.name} — click or drag to select column(s)`}>
                 <div
+                  data-col-header={i}
                   className={cn(
-                    'flex items-center justify-center w-full h-full font-semibold cursor-s-resize transition-colors duration-150',
-                    isColActive ? 'bg-blue-50 text-blue-700 font-bold' : 'bg-slate-50 text-slate-600 hover:bg-slate-200/70'
+                    'flex items-center justify-center w-full h-full font-semibold cursor-s-resize transition-colors duration-150 select-none',
+                    isColActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-600 hover:bg-slate-200/70'
                   )}
                   style={{ fontSize: `${12 * scale}px` }}
-                  onClick={() => onCellClick(getCellId(i, 0), false)}
+                  onPointerDown={(e) => {
+                    if (e.pointerType !== 'touch' && e.button === 0) {
+                      e.stopPropagation();
+                      const anchor = e.shiftKey && selectionBounds ? selectionBounds.minCol : i;
+                      headerMouseHandledRef.current = `col:${i}`;
+                      setHeaderDrag({ type: 'col', anchorIdx: anchor });
+                      selectColumnsRange(anchor, i, false);
+                    }
+                  }}
+                  onClick={(e) => {
+                    if (headerMouseHandledRef.current === `col:${i}`) {
+                      headerMouseHandledRef.current = null;
+                      return;
+                    }
+                    const anchor = e.shiftKey && selectionBounds ? selectionBounds.minCol : i;
+                    selectColumnsRange(anchor, i, true);
+                  }}
                 >
                   {props.column.name}
                 </div>
@@ -1592,14 +2007,17 @@ const Grid: React.FC<GridProps> = ({
     isTouch,
     scale,
     activeCoords,
+    selectionBounds,
     editingCellId,
     editingValue,
+    liveEdit,
     activeFilterMenu,
     isFormulaPointingEnabled,
     showGridGuardHighlight,
     onIncompleteFormulaBlur,
     onFormulaPointRange,
     renderRowHeaderCell,
+    selectColumnsRange,
     handleInlineValueChange,
     handleInlineCursorChange,
     handleStartInlineEdit,
@@ -1626,6 +2044,8 @@ const Grid: React.FC<GridProps> = ({
     }
     return out;
   }, [size.rows, hiddenRowSet, freezeHeaderRow]);
+
+  rowsListRef.current = rows;
 
   useEffect(() => {
     if (centerActiveCell && activeCell && gridRef.current) {
@@ -1654,19 +2074,6 @@ const Grid: React.FC<GridProps> = ({
       }
     }
   }, [centerActiveCell, activeCell, rows, columns.length, onScrollToActiveCell]);
-
-  const selectionBounds = useMemo(() => {
-    if (!selectionRange || selectionRange.length === 0) return null;
-    const pFirst = parseCellId(selectionRange[0]);
-    const pLast = parseCellId(selectionRange[selectionRange.length - 1]);
-    if (!pFirst || !pLast) return null;
-    return {
-      minRow: Math.min(pFirst.row, pLast.row),
-      maxRow: Math.max(pFirst.row, pLast.row),
-      minCol: Math.min(pFirst.col, pLast.col),
-      maxCol: Math.max(pFirst.col, pLast.col)
-    };
-  }, [selectionRange]);
 
   // Active pointed range bounds (used on mobile Grid Pick Mode so handles drag the pointed range)
   const activePointBounds = useMemo(() => {
@@ -1819,6 +2226,7 @@ const Grid: React.FC<GridProps> = ({
 
   const handleFillMove = useCallback(
     (x: number, y: number) => {
+      scrollNearEdge(x, y);
       if (fillStartRange && selectionBounds) {
         const el = document.elementFromPoint(x, y);
         const cellEl = el?.closest('[data-cell-id]');
@@ -1850,7 +2258,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }
     },
-    [fillStartRange, selectionBounds]
+    [fillStartRange, selectionBounds, scrollNearEdge]
   );
 
   const handleFillEnd = useCallback(() => {
@@ -1862,12 +2270,152 @@ const Grid: React.FC<GridProps> = ({
     setFillTargetRange(null);
   }, [isFilling, fillStartRange, fillTargetRange, onFill]);
 
-  // --- GLOBAL SELECTION RESIZE LOGIC (MOBILE & POINT MODE HANDLES) ---
+  // Excel Double-Click / Double-Tap Fill Handle: fill down matching adjacent populated column extent
+  const handleFillDoubleClick = useCallback(() => {
+    if (!selectionRange || !selectionRange.length || !selectionBounds || !onFill) return;
+    const { minRow, maxRow, minCol, maxCol } = selectionBounds;
+    const hasVal = (c: number, r: number) => {
+      const raw = cells[getCellId(c, r)]?.raw;
+      return raw !== undefined && raw !== '';
+    };
+
+    const candidateCols: number[] = [];
+    if (minCol > 0) candidateCols.push(minCol - 1);
+    if (maxCol + 1 < size.cols) candidateCols.push(maxCol + 1);
+
+    let targetMaxRow = maxRow;
+    for (const refCol of candidateCols) {
+      if (hasVal(refCol, maxRow) || hasVal(refCol, maxRow + 1)) {
+        let r = maxRow + 1;
+        while (r < size.rows && hasVal(refCol, r)) {
+          targetMaxRow = r;
+          r++;
+        }
+        if (targetMaxRow > maxRow) break;
+      }
+    }
+
+    if (targetMaxRow > maxRow) {
+      const targetRange = getRange(getCellId(minCol, minRow), getCellId(maxCol, targetMaxRow));
+      onFill(selectionRange, targetRange);
+    }
+  }, [selectionRange, selectionBounds, cells, size.cols, size.rows, onFill]);
+
+  // --- SELECTION BORDER DRAG-TO-MOVE LOGIC ---
+  const handleMoveInit = useCallback(
+    (e: React.PointerEvent) => {
+      if (!selectionBounds || !onMoveCells || !selectionRange?.length) return;
+      e.stopPropagation();
+      e.preventDefault();
+
+      let offsetRow = 0;
+      let offsetCol = 0;
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-cell-id]');
+      if (el) {
+        const coords = parseCellId(el.getAttribute('data-cell-id') || '');
+        if (coords) {
+          offsetRow = Math.max(0, Math.min(selectionBounds.maxRow - selectionBounds.minRow, coords.row - selectionBounds.minRow));
+          offsetCol = Math.max(0, Math.min(selectionBounds.maxCol - selectionBounds.minCol, coords.col - selectionBounds.minCol));
+        }
+      }
+
+      const rowSpan = selectionBounds.maxRow - selectionBounds.minRow;
+      const colSpan = selectionBounds.maxCol - selectionBounds.minCol;
+      setMovingState({
+        rowSpan,
+        colSpan,
+        offsetRow,
+        offsetCol,
+        targetStartId: getCellId(selectionBounds.minCol, selectionBounds.minRow),
+        targetEndId: getCellId(selectionBounds.maxCol, selectionBounds.maxRow),
+      });
+    },
+    [selectionBounds, selectionRange, onMoveCells]
+  );
+
+  useEffect(() => {
+    if (!movingState || !selectionRange || !onMoveCells) return;
+
+    let latestStartId = movingState.targetStartId;
+
+    const updateMovePreviewRect = (startId: string, endId: string) => {
+      if (!containerRef.current) return;
+      const cRect = containerRef.current.getBoundingClientRect();
+      const sDiv = containerRef.current.querySelector(`[data-cell-id="${startId}"]`);
+      const eDiv = containerRef.current.querySelector(`[data-cell-id="${endId}"]`);
+      const sCell = sDiv?.closest('.rdg-cell') || sDiv;
+      const eCell = eDiv?.closest('.rdg-cell') || eDiv;
+      if (sCell) {
+        const sR = sCell.getBoundingClientRect();
+        const eR = eCell ? eCell.getBoundingClientRect() : sR;
+        setMovePreviewRect({
+          top: sR.top - cRect.top - 1,
+          left: sR.left - cRect.left - 1,
+          width: Math.max(1, eR.right - sR.left + 2),
+          height: Math.max(1, eR.bottom - sR.top + 2),
+        });
+      } else {
+        setMovePreviewRect(null);
+      }
+    };
+
+    updateMovePreviewRect(movingState.targetStartId, movingState.targetEndId);
+
+    const onMove = (e: PointerEvent) => {
+      e.preventDefault();
+      scrollNearEdge(e.clientX, e.clientY);
+      const cellEl = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.hasAttribute('data-cell-id'));
+      if (!cellEl) return;
+      const coords = parseCellId(cellEl.getAttribute('data-cell-id') || '');
+      if (!coords) return;
+
+      const tMinRow = Math.max(0, Math.min(size.rows - 1 - movingState.rowSpan, coords.row - movingState.offsetRow));
+      const tMinCol = Math.max(0, Math.min(size.cols - 1 - movingState.colSpan, coords.col - movingState.offsetCol));
+      const tStartId = getCellId(tMinCol, tMinRow);
+      const tEndId = getCellId(tMinCol + movingState.colSpan, tMinRow + movingState.rowSpan);
+      latestStartId = tStartId;
+      setMovingState((prev) => (prev ? { ...prev, targetStartId: tStartId, targetEndId: tEndId } : null));
+      updateMovePreviewRect(tStartId, tEndId);
+    };
+
+    const cleanup = () => {
+      setMovingState(null);
+      setMovePreviewRect(null);
+    };
+
+    const onUp = () => {
+      const originStart = selectionRange[0];
+      if (latestStartId && latestStartId !== originStart) {
+        onMoveCells(selectionRange, latestStartId);
+      }
+      cleanup();
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cleanup();
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [Boolean(movingState), movingState?.rowSpan, movingState?.colSpan, selectionRange, size.rows, size.cols, onMoveCells, scrollNearEdge]);
+
+  // --- GLOBAL SELECTION RESIZE LOGIC (TOUCH & POINT MODE HANDLES) ---
   const handleResizeInit = useCallback(
-    (_e: React.PointerEvent, handleType: 'tl' | 'br') => {
+    (_e: React.PointerEvent, handleType: 'tl' | 'tr' | 'br') => {
       if (!effectiveSelectionBounds) return;
       const { minRow, maxRow, minCol, maxCol } = effectiveSelectionBounds;
-      const anchorRow = handleType === 'tl' ? maxRow : minRow;
+      const anchorRow = handleType === 'br' ? minRow : maxRow;
       const anchorCol = handleType === 'tl' ? maxCol : minCol;
       resizeAnchorRef.current = getCellId(anchorCol, anchorRow);
       setResizingHandle(handleType);
@@ -1880,24 +2428,7 @@ const Grid: React.FC<GridProps> = ({
 
     const handlePointerMove = (e: PointerEvent) => {
       e.preventDefault();
-
-      const SCROLL_ZONE = 50;
-      const SCROLL_SPEED = 15;
-      const viewportHeight = window.innerHeight;
-      const viewportWidth = window.innerWidth;
-
-      let scrollX = 0;
-      let scrollY = 0;
-
-      if (e.clientY < SCROLL_ZONE + 100) scrollY = -SCROLL_SPEED;
-      else if (e.clientY > viewportHeight - SCROLL_ZONE) scrollY = SCROLL_SPEED;
-
-      if (e.clientX < SCROLL_ZONE) scrollX = -SCROLL_SPEED;
-      else if (e.clientX > viewportWidth - SCROLL_ZONE) scrollX = SCROLL_SPEED;
-
-      if ((scrollX !== 0 || scrollY !== 0) && gridRef.current?.element) {
-        gridRef.current.element.scrollBy(scrollX, scrollY);
-      }
+      scrollNearEdge(e.clientX, e.clientY);
 
       const elements = document.elementsFromPoint(e.clientX, e.clientY);
       const cellEl = elements.find((el) => el.hasAttribute('data-cell-id'));
@@ -1936,12 +2467,49 @@ const Grid: React.FC<GridProps> = ({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [resizingHandle, onSelectionDrag, formulaSession?.isPickingOnGrid, onFormulaPointRange]);
+  }, [resizingHandle, onSelectionDrag, formulaSession?.isPickingOnGrid, onFormulaPointRange, scrollNearEdge]);
 
   const activeFilterValues = useMemo(() => {
     if (!activeFilterMenu) return [];
     return extractUniqueColumnValues(cells, activeFilterMenu.rowIdx, activeFilterMenu.colIdx);
   }, [activeFilterMenu, cells]);
+
+  const overlayBadge = useMemo(() => {
+    if (movingState) {
+      return movingState.targetStartId === movingState.targetEndId
+        ? `Move → ${movingState.targetStartId}`
+        : `Move → ${movingState.targetStartId}:${movingState.targetEndId}`;
+    }
+    if (isFilling && fillTargetRange && fillTargetRange.length > 1) {
+      const p1 = parseCellId(fillTargetRange[0]);
+      const p2 = parseCellId(fillTargetRange[fillTargetRange.length - 1]);
+      if (p1 && p2) {
+        const rows = Math.abs(p2.row - p1.row) + 1;
+        const cols = Math.abs(p2.col - p1.col) + 1;
+        return `Fill ${rows}R × ${cols}C`;
+      }
+    }
+    if ((isMouseDragging || resizingHandle || headerDrag) && effectiveSelectionBounds) {
+      const rows = effectiveSelectionBounds.maxRow - effectiveSelectionBounds.minRow + 1;
+      const cols = effectiveSelectionBounds.maxCol - effectiveSelectionBounds.minCol + 1;
+      if (rows > 1 || cols > 1) {
+        return `${rows}R × ${cols}C`;
+      }
+    }
+    return null;
+  }, [movingState, isFilling, fillTargetRange, isMouseDragging, resizingHandle, headerDrag, effectiveSelectionBounds]);
+
+  const showTouchSelectionBar = Boolean(
+    (isTouch || (typeof window !== 'undefined' && window.innerWidth < 1024)) &&
+      !suppressTouchSelectionBar &&
+      selectionRange &&
+      selectionRange.length > 1 &&
+      !editingCellId &&
+      !isFormulaPointingEnabled &&
+      !isFilling &&
+      !movingState &&
+      !resizingHandle
+  );
 
   return (
     <div
@@ -1954,10 +2522,55 @@ const Grid: React.FC<GridProps> = ({
           e.preventDefault();
         }
       }}
+      onPointerDownCapture={(e) => {
+        if (e.pointerType !== 'touch' || resizingHandle || movingState || isFilling) return;
+        const target = e.target as Element | null;
+        if (
+          !target ||
+          target.closest('.fill-handle') ||
+          target.closest('.selection-handle') ||
+          target.closest('[data-selection-border="true"]') ||
+          target.closest('[data-touch-selection-bar="true"]') ||
+          target.closest('[data-grid-inline-editor="true"]') ||
+          target.closest('[data-chart-id]') ||
+          target.closest('[role="columnheader"]') ||
+          target.closest('[data-row-header]') ||
+          target.closest('button, a, input')
+        ) {
+          return;
+        }
+        const cellEl = target.closest('[data-cell-id]');
+        touchTapRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          cellId: cellEl ? cellEl.getAttribute('data-cell-id') : null,
+          moved: false,
+        };
+      }}
+      onPointerMoveCapture={(e) => {
+        if (!touchTapRef.current || touchTapRef.current.pointerId !== e.pointerId || touchTapRef.current.moved) return;
+        if (Math.hypot(e.clientX - touchTapRef.current.startX, e.clientY - touchTapRef.current.startY) > 10) {
+          touchTapRef.current.moved = true;
+        }
+      }}
+      onPointerUpCapture={(e) => {
+        if (!touchTapRef.current || touchTapRef.current.pointerId !== e.pointerId) return;
+        const tap = touchTapRef.current;
+        touchTapRef.current = null;
+        if (!tap.moved && tap.cellId && isFormulaPointingEnabled && onFormulaPointRange) {
+          onFormulaPointRange(tap.cellId, tap.cellId, true);
+        }
+      }}
+      onPointerCancelCapture={(e) => {
+        if (touchTapRef.current?.pointerId === e.pointerId) {
+          touchTapRef.current = null;
+        }
+      }}
       className={cn(
         'w-full h-full text-sm bg-white select-none relative',
         !showGridlines && 'lattice-no-gridlines',
-        isFormulaPointingEnabled && 'touch-none'
+        !isTouch && isFormulaPointingEnabled && 'touch-none'
       )}
       {...bindGridGestures()}
     >
@@ -1985,6 +2598,20 @@ const Grid: React.FC<GridProps> = ({
         </div>
       ))}
 
+      {/* Move Destination Preview Rectangle */}
+      {movingState && movePreviewRect && (
+        <div
+          data-move-preview="true"
+          className="absolute border-2 border-dashed border-blue-600 bg-blue-500/10 pointer-events-none z-[62] box-border"
+          style={{
+            top: movePreviewRect.top,
+            left: movePreviewRect.left,
+            width: movePreviewRect.width,
+            height: movePreviewRect.height,
+          }}
+        />
+      )}
+
       {/* Selection Overlay */}
       <SelectionOverlay
         rect={selectionRect}
@@ -1994,11 +2621,80 @@ const Grid: React.FC<GridProps> = ({
         isScrolling={isScrolling}
         isTouch={isTouch}
         showHandles={!!formulaSession?.isPickingOnGrid}
+        canMove={Boolean(onMoveCells)}
+        dimensionBadge={overlayBadge}
         onFillStart={handleFillStart}
         onFillMove={handleFillMove}
         onFillEnd={handleFillEnd}
+        onFillDoubleClick={handleFillDoubleClick}
         onResizeInit={handleResizeInit}
+        onMoveInit={handleMoveInit}
       />
+
+      {/* Mobile & Tablet Quick Selection Action Bar */}
+      {showTouchSelectionBar && (
+        <div
+          data-touch-selection-bar="true"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[120] max-w-[calc(100vw-24px)] bg-slate-900/95 text-white rounded-xl shadow-xl border border-slate-700/80 px-1.5 py-1 flex items-center gap-1 overflow-x-auto no-scrollbar pointer-events-auto"
+        >
+          {onCopy && (
+            <button
+              type="button"
+              onClick={onCopy}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Copy
+            </button>
+          )}
+          {onCut && (
+            <button
+              type="button"
+              onClick={onCut}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Cut
+            </button>
+          )}
+          {hasClipboard && onPaste && (
+            <button
+              type="button"
+              onClick={onPaste}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-blue-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Paste
+            </button>
+          )}
+          {onFill && (
+            <button
+              type="button"
+              onClick={handleFillDoubleClick}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Fill ↓
+            </button>
+          )}
+          {onAutoSum && (
+            <button
+              type="button"
+              onClick={() => onAutoSum('SUM')}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Sum
+            </button>
+          )}
+          {onClearSelection && (
+            <button
+              type="button"
+              onClick={() => onClearSelection('contents')}
+              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
 
       <DataGrid
         ref={gridRef}

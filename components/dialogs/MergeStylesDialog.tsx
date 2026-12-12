@@ -1,8 +1,9 @@
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { X, Copy, AlertCircle, BookOpen } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tooltip } from '../shared';
+import { useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 interface MergeStylesDialogProps {
   isOpen: boolean;
@@ -10,17 +11,40 @@ interface MergeStylesDialogProps {
 }
 
 const MergeStylesDialog: React.FC<MergeStylesDialogProps> = ({ isOpen, onClose }) => {
-  if (!isOpen) return null;
+  const dialogRef = useRef<HTMLDivElement>(null);
+
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: dialogRef,
+  });
+
+  const backdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   return (
-    <div className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
-        <AnimatePresence>
-            {isOpen && (
+    <AnimatePresence>
+        {isOpen && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                onMouseDown={backdropHandlers.onMouseDown}
+                onClick={backdropHandlers.onClick}
+                className="fixed inset-0 z-[2002] flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4"
+            >
                 <motion.div 
+                    ref={dialogRef}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Merge Styles"
                     initial={{ opacity: 0, scale: 0.95, y: 10 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.95, y: 10 }}
                     transition={{ type: "spring", duration: 0.4, bounce: 0.3 }}
+                    onClick={(e) => e.stopPropagation()}
                     className="bg-white w-full max-w-[420px] shadow-2xl rounded-2xl flex flex-col overflow-hidden ring-1 ring-black/5"
                 >
                     {/* Header */}
@@ -33,6 +57,8 @@ const MergeStylesDialog: React.FC<MergeStylesDialogProps> = ({ isOpen, onClose }
                         </div>
                         <Tooltip content="Close">
                             <button 
+                                type="button"
+                                aria-label="Close"
                                 onClick={onClose}
                                 className="w-7 h-7 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
                             >
@@ -70,12 +96,14 @@ const MergeStylesDialog: React.FC<MergeStylesDialogProps> = ({ isOpen, onClose }
                     {/* Footer */}
                     <div className="flex items-center justify-end gap-3 px-5 py-4 bg-slate-50 border-t border-slate-100">
                         <button 
+                            type="button"
                             onClick={onClose}
                             className="px-4 py-2 rounded-xl text-[13px] font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-200/50 transition-colors"
                         >
                             Cancel
                         </button>
                         <button 
+                            type="button"
                             onClick={onClose}
                             disabled
                             className="px-6 py-2 bg-slate-200 text-slate-400 text-[13px] font-bold rounded-xl cursor-not-allowed"
@@ -84,9 +112,9 @@ const MergeStylesDialog: React.FC<MergeStylesDialogProps> = ({ isOpen, onClose }
                         </button>
                     </div>
                 </motion.div>
-            )}
-        </AnimatePresence>
-    </div>
+            </motion.div>
+        )}
+    </AnimatePresence>
   );
 };
 

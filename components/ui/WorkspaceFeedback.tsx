@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
+import React, { useState, useCallback, createContext, useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
-import { cn } from '../../utils';
+import { cn, useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
 
@@ -57,6 +57,9 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
   const [promptState, setPromptState] = useState<PromptOptions | null>(null);
   const [promptValue, setPromptValue] = useState('');
   const [confirmState, setConfirmState] = useState<ConfirmOptions | null>(null);
+  const promptRef = useRef<HTMLDivElement>(null);
+  const promptInputRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
 
   const notify = useCallback((message: string, variant: ToastVariant = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -89,16 +92,25 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
     });
   }, []);
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (promptState) closePromptCancelled();
-        if (confirmState) closeConfirmCancelled();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [promptState, confirmState, closePromptCancelled, closeConfirmCancelled]);
+  useOverlayLayer({
+    isOpen: Boolean(promptState),
+    onClose: closePromptCancelled,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: promptRef,
+    initialFocusRef: promptInputRef,
+  });
+
+  useOverlayLayer({
+    isOpen: Boolean(confirmState),
+    onClose: closeConfirmCancelled,
+    trapFocus: true,
+    restoreFocus: true,
+    containerRef: confirmRef,
+  });
+
+  const promptBackdropHandlers = useBackdropDismiss(closePromptCancelled, Boolean(promptState));
+  const confirmBackdropHandlers = useBackdropDismiss(closeConfirmCancelled, Boolean(confirmState));
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -164,9 +176,14 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
         createPortal(
           <div
             className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150"
-            onClick={closePromptCancelled}
+            onMouseDown={promptBackdropHandlers.onMouseDown}
+            onClick={promptBackdropHandlers.onClick}
           >
             <div
+              ref={promptRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={promptState.title}
               className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
               onClick={(e) => e.stopPropagation()}
             >
@@ -185,6 +202,7 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
                 <p className="text-xs text-slate-500 mb-3 leading-relaxed">{promptState.description}</p>
               )}
               <input
+                ref={promptInputRef}
                 autoFocus
                 type={promptState.inputType || 'text'}
                 value={promptValue}
@@ -192,6 +210,7 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
                 placeholder={promptState.placeholder}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
+                    e.preventDefault();
                     promptState.onConfirm(promptValue);
                     setPromptState(null);
                   }
@@ -227,9 +246,14 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
         createPortal(
           <div
             className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150"
-            onClick={closeConfirmCancelled}
+            onMouseDown={confirmBackdropHandlers.onMouseDown}
+            onClick={confirmBackdropHandlers.onClick}
           >
             <div
+              ref={confirmRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={confirmState.title}
               className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
               onClick={(e) => e.stopPropagation()}
             >

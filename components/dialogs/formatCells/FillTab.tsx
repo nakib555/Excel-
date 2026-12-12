@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { cn } from '../../../utils';
 import { CellStyle } from '../../../types';
 import GroupBox from './GroupBox';
@@ -74,6 +74,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
     // Local state for Pattern controls
     const [patternColor, setPatternColor] = useState('automatic');
     const [patternStyle, setPatternStyle] = useState('none');
+    const colorInputRef = useRef<HTMLInputElement>(null);
+    const patternSectionRef = useRef<HTMLDivElement>(null);
 
     const handleBgColorSelect = (c: string | undefined) => {
         onChange('bg', c);
@@ -111,6 +113,7 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                     
                     {/* 1. No Color Button */}
                     <button 
+                        type="button"
                         onClick={() => handleBgColorSelect(undefined)}
                         className={cn(
                             "w-full py-3 px-4 rounded-xl border flex items-center justify-center gap-2.5 transition-all duration-200 group relative overflow-hidden flex-shrink-0",
@@ -146,6 +149,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                                 {THEME_COLORS.map((c, i) => (
                                     <Tooltip key={`theme-${c}-${i}`} content={c}>
                                         <button
+                                            type="button"
+                                            aria-label={`Fill color ${c}`}
                                             className={cn(
                                                 "aspect-square rounded-[3px] border border-transparent transition-all relative outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-1",
                                                 "hover:scale-125 hover:border-white hover:shadow-lg hover:z-20 hover:rounded-[4px]",
@@ -168,6 +173,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                                 {STANDARD_COLORS.map((c, i) => (
                                     <Tooltip key={`std-${c}-${i}`} content={c}>
                                         <button
+                                            type="button"
+                                            aria-label={`Standard fill color ${c}`}
                                             className={cn(
                                                 "aspect-square rounded-full border border-transparent transition-all relative outline-none focus:ring-2 focus:ring-primary-400 focus:ring-offset-1",
                                                 "hover:scale-125 hover:border-white hover:shadow-lg hover:z-20",
@@ -184,10 +191,31 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                         
                     {/* 3. Bottom Actions */}
                     <div className={cn("grid gap-3 pt-3 border-t border-slate-100 mt-auto flex-shrink-0", isMobile ? "grid-cols-1" : "grid-cols-2")}>
-                            <button className="py-2.5 bg-white hover:bg-slate-50 text-[12px] font-bold text-slate-600 rounded-xl transition-all border border-slate-200 shadow-sm hover:shadow active:scale-95">
+                            <input
+                                ref={colorInputRef}
+                                type="color"
+                                value={currentBg && /^#[0-9a-f]{6}$/i.test(currentBg) ? currentBg : '#3b82f6'}
+                                onChange={(e) => handleBgColorSelect(e.target.value.toUpperCase())}
+                                className="sr-only"
+                                aria-label="Custom fill color picker"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => colorInputRef.current?.click()}
+                                className="py-2.5 bg-white hover:bg-slate-50 text-[12px] font-bold text-slate-600 rounded-xl transition-all border border-slate-200 shadow-sm hover:shadow active:scale-95"
+                            >
                                 More Colors...
                             </button>
-                            <button className="py-2.5 bg-gradient-to-r from-white to-slate-50 hover:to-slate-100 text-[12px] font-bold text-slate-600 rounded-xl transition-all border border-slate-200 shadow-sm hover:shadow active:scale-95 flex items-center justify-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    patternSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                    if (patternStyle === 'none') {
+                                        setPatternStyle('25_gray');
+                                    }
+                                }}
+                                className="py-2.5 bg-gradient-to-r from-white to-slate-50 hover:to-slate-100 text-[12px] font-bold text-slate-600 rounded-xl transition-all border border-slate-200 shadow-sm hover:shadow active:scale-95 flex items-center justify-center gap-2"
+                            >
                                 <span>Fill Effects...</span>
                             </button>
                     </div>
@@ -195,7 +223,7 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
             </div>
 
             {/* RIGHT PANE: Pattern & Sample */}
-            <div className="flex flex-col gap-6 h-full pt-2">
+            <div ref={patternSectionRef} className="flex flex-col gap-6 h-full pt-2">
                 
                 {/* Pattern Controls */}
                 <GroupBox label="Pattern" className="flex flex-col gap-5">

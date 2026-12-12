@@ -1,7 +1,7 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search, X } from 'lucide-react';
-import { cn, useSmartPosition } from '../../../utils';
+import { cn, useSmartPosition, useOverlayLayer, useBackdropDismiss } from '../../../utils';
 import { AnimatePresence, motion } from 'framer-motion';
 
 interface ModernSelectProps {
@@ -28,8 +28,14 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
     const [isMobile, setIsMobile] = useState(false);
     const triggerRef = useRef<HTMLButtonElement>(null);
     const dropdownRef = useRef<HTMLDivElement>(null);
-    const selectedItemRef = useRef<HTMLDivElement>(null);
+    const mobileDrawerRef = useRef<HTMLDivElement>(null);
+    const selectedItemRef = useRef<HTMLButtonElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
+
+    const closeMenu = useCallback(() => {
+        setIsOpen(false);
+        setSearchTerm('');
+    }, []);
 
     // Detect mobile viewport or touch screen
     useEffect(() => {
@@ -45,6 +51,18 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
 
     // Use smart positioning for desktop mode
     const coords = useSmartPosition(isOpen && !isMobile, triggerRef, dropdownRef);
+
+    // Register on shared LIFO overlay stack on BOTH desktop and mobile so Escape only dismisses this select
+    useOverlayLayer({
+        isOpen,
+        onClose: closeMenu,
+        trapFocus: isMobile,
+        restoreFocus: true,
+        containerRef: isMobile ? mobileDrawerRef : dropdownRef,
+        initialFocusRef: isMobile && (searchable || options.length > 7) ? searchInputRef : undefined,
+    });
+
+    const mobileBackdropHandlers = useBackdropDismiss(closeMenu, isOpen && isMobile);
 
     // Auto-scroll to selected option when mobile drawer opens
     useEffect(() => {
@@ -66,26 +84,16 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                 triggerRef.current && !triggerRef.current.contains(e.target as Node) &&
                 dropdownRef.current && !dropdownRef.current.contains(e.target as Node)
             ) {
-                setIsOpen(false);
-                setSearchTerm('');
-            }
-        };
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                e.stopPropagation();
-                setIsOpen(false);
-                setSearchTerm('');
+                closeMenu();
             }
         };
         document.addEventListener('mousedown', handleClickOutside);
         document.addEventListener('touchstart', handleClickOutside, { passive: true });
-        document.addEventListener('keydown', handleKeyDown);
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('touchstart', handleClickOutside);
-            document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [isOpen, isMobile]);
+    }, [isOpen, isMobile, closeMenu]);
 
     const isSearchActive = searchable || (isMobile && options.length > 7);
 
@@ -105,8 +113,25 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
 
     const handleSelectOption = (optValue: any) => {
         onChange(optValue);
-        setIsOpen(false);
-        setSearchTerm('');
+        closeMenu();
+    };
+
+    const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+        const container = dropdownRef.current;
+        if (!container) return;
+        const items = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+        if (items.length === 0) return;
+
+        e.preventDefault();
+        const activeIdx = items.findIndex((el) => el === document.activeElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = activeIdx < items.length - 1 ? activeIdx + 1 : 0;
+        else if (e.key === 'ArrowUp') nextIdx = activeIdx > 0 ? activeIdx - 1 : items.length - 1;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+
+        items[nextIdx]?.focus();
     };
 
     return (
@@ -114,7 +139,12 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
             <button
                 type="button"
                 ref={triggerRef}
-                onClick={() => setIsOpen(!isOpen)}
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+                onClick={() => {
+                    if (isOpen) closeMenu();
+                    else setIsOpen(true);
+                }}
                 className={cn(
                     "w-full min-h-[40px] bg-white border border-slate-200 rounded-xl px-3 py-2 text-[13px] text-slate-800 flex items-center justify-between transition-all outline-none group cursor-pointer",
                     isOpen ? "border-blue-600 ring-4 ring-blue-600/10" : "hover:border-slate-300 hover:shadow-xs"
@@ -143,12 +173,17 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
-                                onClick={() => { setIsOpen(false); setSearchTerm(''); }}
+                                onMouseDown={mobileBackdropHandlers.onMouseDown}
+                                onClick={mobileBackdropHandlers.onClick}
                                 className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs"
                             />
 
                             {/* Mobile Drawer */}
                             <motion.div 
+                                ref={mobileDrawerRef}
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label={placeholder || 'Select Option'}
                                 initial={{ y: '100%' }}
                                 animate={{ y: 0 }}
                                 exit={{ y: '100%' }}
@@ -165,7 +200,9 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                         {placeholder || 'Select Option'}
                                     </div>
                                     <button 
-                                        onClick={() => { setIsOpen(false); setSearchTerm(''); }}
+                                        type="button"
+                                        aria-label="Close options"
+                                        onClick={closeMenu}
                                         className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
                                     >
                                         <X size={18} />
@@ -190,17 +227,20 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                 )}
 
                                 {/* Auto Option Showing List */}
-                                <div className="overflow-y-auto scrollbar-thin p-2 space-y-1 flex-1 min-h-0">
+                                <div role="listbox" className="overflow-y-auto scrollbar-thin p-2 space-y-1 flex-1 min-h-0">
                                     {filteredOptions.length > 0 ? (
                                         filteredOptions.map(option => {
                                             const isSelected = option.value === value;
                                             return (
-                                                <div
+                                                <button
+                                                    type="button"
+                                                    role="option"
+                                                    aria-selected={isSelected}
                                                     key={option.value}
                                                     ref={isSelected ? selectedItemRef : null}
                                                     onClick={() => handleSelectOption(option.value)}
                                                     className={cn(
-                                                        "px-4 py-3 text-sm cursor-pointer rounded-xl transition-all flex items-center justify-between min-h-[46px] select-none active:scale-[0.99]",
+                                                        "w-full px-4 py-3 text-sm text-left cursor-pointer rounded-xl transition-all flex items-center justify-between min-h-[46px] select-none active:scale-[0.99]",
                                                         isSelected 
                                                             ? "bg-blue-50 text-blue-900 font-semibold border border-blue-200/70 shadow-xs" 
                                                             : "text-slate-700 hover:bg-slate-50 active:bg-slate-100"
@@ -212,7 +252,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                     {isSelected && (
                                                         <Check size={18} className="text-blue-600 flex-shrink-0 animate-in fade-in zoom-in duration-150" />
                                                     )}
-                                                </div>
+                                                </button>
                                             );
                                         })
                                     ) : (
@@ -229,6 +269,8 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                     {isOpen && !isMobile && coords && (
                         <motion.div 
                             ref={dropdownRef}
+                            role="listbox"
+                            onKeyDown={handleListKeyDown}
                             initial={{ opacity: 0, scale: 0.95, y: coords.placement === 'bottom' ? -10 : 10 }}
                             animate={coords.ready ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0 }}
                             exit={{ opacity: 0, scale: 0.95 }}
@@ -270,11 +312,14 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                     filteredOptions.map(option => {
                                         const isSelected = option.value === value;
                                         return (
-                                            <div
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                aria-selected={isSelected}
                                                 key={option.value}
                                                 onClick={() => handleSelectOption(option.value)}
                                                 className={cn(
-                                                    "px-3 py-2 text-[13px] cursor-pointer rounded-lg transition-colors flex items-center justify-between group",
+                                                    "w-full px-3 py-2 text-[13px] text-left cursor-pointer rounded-lg transition-colors flex items-center justify-between group focus:outline-none focus:bg-blue-50/70",
                                                     isSelected 
                                                         ? "bg-blue-50 text-blue-800 font-semibold" 
                                                         : "text-slate-700 hover:bg-slate-50"
@@ -286,7 +331,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                                 {isSelected && (
                                                     <Check size={14} className="text-blue-600 flex-shrink-0 animate-in fade-in zoom-in duration-200" />
                                                 )}
-                                            </div>
+                                            </button>
                                         );
                                     })
                                 ) : (

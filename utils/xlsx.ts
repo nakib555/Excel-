@@ -69,33 +69,88 @@ export const exportToXlsx = (sheets: Sheet[], filename: string = 'lattice-workbo
     }
 };
 
+export const MAX_XLSX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_XLSX_ROWS = 5000;
+export const MAX_XLSX_COLS = 100;
+const ALLOWED_XLSX_EXTENSIONS = new Set(['.xlsx', '.xls', '.ods']);
+const DANGEROUS_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const validateXlsxImportFile = (file: Pick<File, 'name' | 'size'>): void => {
+    const lowerName = (file.name || '').toLowerCase();
+    const ext = lowerName.includes('.') ? lowerName.slice(lowerName.lastIndexOf('.')) : '';
+    if (!ALLOWED_XLSX_EXTENSIONS.has(ext)) {
+        throw new Error('Unsupported spreadsheet file type. Please choose a .xlsx, .xls, or .ods file.');
+    }
+    if (file.size <= 0) {
+        throw new Error('The selected spreadsheet file is empty.');
+    }
+    if (file.size > MAX_XLSX_FILE_BYTES) {
+        throw new Error('Spreadsheet file exceeds the 10 MB import safety limit.');
+    }
+};
+
+export const sanitizeImportedSheetName = (name: string): string | null => {
+    const cleaned = String(name || '').trim();
+    if (!cleaned || DANGEROUS_OBJECT_KEYS.has(cleaned.toLowerCase())) {
+        return null;
+    }
+    return cleaned;
+};
+
 /**
  * Reads a native .xlsx workbook and converts all sheets into structured 2D matrices.
- * Formulas are mapped with leading '=' so the local engine evaluates them.
+ * Enforces file size, extension, prototype-key, and grid dimension safety guards.
  */
 export const importXlsx = (file: File): Promise<Record<string, string[][]>> => {
     return new Promise((resolve, reject) => {
+        try {
+            validateXlsxImportFile(file);
+        } catch (err) {
+            reject(err);
+            return;
+        }
+
         const reader = new FileReader();
         reader.onload = (e) => {
             try {
-                const data = new Uint8Array(e.target?.result as ArrayBuffer);
-                const workbook = XLSX.read(data, { type: 'array' });
-                const result: Record<string, string[][]> = {};
+                const buffer = e.target?.result;
+                if (!(buffer instanceof ArrayBuffer)) {
+                    throw new Error('Failed to read spreadsheet file contents.');
+                }
+                const data = new Uint8Array(buffer);
+                const workbook = XLSX.read(data, {
+                    type: 'array',
+                    cellHTML: false,
+                    cellStyles: false,
+                    sheetStubs: false,
+                });
+                const result: Record<string, string[][]> = Object.create(null);
 
                 workbook.SheetNames.forEach(sheetName => {
-                    const worksheet = workbook.Sheets[sheetName];
-                    const ref = worksheet['!ref'] || 'A1:A1';
+                    const safeSheetName = sanitizeImportedSheetName(sheetName);
+                    if (!safeSheetName) return;
+
+                    const worksheet = Object.prototype.hasOwnProperty.call(workbook.Sheets, sheetName)
+                        ? workbook.Sheets[sheetName]
+                        : undefined;
+                    if (!worksheet) return;
+
+                    const ref = typeof worksheet['!ref'] === 'string' ? worksheet['!ref'] : 'A1:A1';
                     const range = XLSX.utils.decode_range(ref);
+                    const maxRow = Math.min(Math.max(0, range.e.r), MAX_XLSX_ROWS - 1);
+                    const maxCol = Math.min(Math.max(0, range.e.c), MAX_XLSX_COLS - 1);
                     const rows: string[][] = [];
 
-                    for (let r = 0; r <= range.e.r; r++) {
+                    for (let r = 0; r <= maxRow; r++) {
                         const row: string[] = [];
-                        for (let c = 0; c <= range.e.c; c++) {
+                        for (let c = 0; c <= maxCol; c++) {
                             const cellAddress = XLSX.utils.encode_cell({ r, c });
-                            const cell = worksheet[cellAddress];
+                            const cell = Object.prototype.hasOwnProperty.call(worksheet, cellAddress)
+                                ? worksheet[cellAddress]
+                                : undefined;
                             if (cell) {
                                 if (cell.f) {
-                                    row.push('=' + cell.f);
+                                    row.push('=' + String(cell.f));
                                 } else if (cell.v !== undefined && cell.v !== null) {
                                     row.push(String(cell.v));
                                 } else {
@@ -107,7 +162,12 @@ export const importXlsx = (file: File): Promise<Record<string, string[][]>> => {
                         }
                         rows.push(row);
                     }
-                    result[sheetName] = rows;
+                    Object.defineProperty(result, safeSheetName, {
+                        value: rows,
+                        enumerable: true,
+                        configurable: true,
+                        writable: true,
+                    });
                 });
 
                 resolve(result);

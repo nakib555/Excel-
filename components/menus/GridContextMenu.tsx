@@ -19,7 +19,7 @@ import {
   WrapText,
   FileSpreadsheet
 } from 'lucide-react';
-import { cn, usePointPosition, useSmartPosition } from '../../utils';
+import { cn, usePointPosition, useSmartPosition, useOverlayLayer } from '../../utils';
 
 interface GridContextMenuProps {
   x: number;
@@ -39,8 +39,10 @@ interface GridContextMenuProps {
 const ContextSubmenuPortal: React.FC<{
   isOpen: boolean;
   anchorRef: React.RefObject<HTMLButtonElement | null>;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
   children: React.ReactNode;
-}> = ({ isOpen, anchorRef, children }) => {
+}> = ({ isOpen, anchorRef, onMouseEnter, onMouseLeave, children }) => {
   const submenuRef = useRef<HTMLDivElement>(null);
   const pos = useSmartPosition(isOpen, anchorRef, submenuRef, {
     axis: 'horizontal',
@@ -53,6 +55,7 @@ const ContextSubmenuPortal: React.FC<{
   return createPortal(
     <div
       ref={submenuRef}
+      role="menu"
       data-submenu-portal="true"
       className="fixed z-[10001] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 text-xs space-y-0.5 overflow-y-auto scrollbar-thin"
       style={{
@@ -65,6 +68,8 @@ const ContextSubmenuPortal: React.FC<{
         opacity: pos.ready ? 1 : 0,
         pointerEvents: pos.ready ? 'auto' : 'none',
       }}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       onClick={(e) => e.stopPropagation()}
     >
       {children}
@@ -93,6 +98,26 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
 
   const [activeSubMenu, setActiveSubMenu] = useState<'number' | 'align' | null>(null);
   const [isTouchOrCompact, setIsTouchOrCompact] = useState(false);
+  const subMenuTimerRef = useRef<number | null>(null);
+
+  const clearSubMenuTimer = () => {
+    if (subMenuTimerRef.current !== null) {
+      window.clearTimeout(subMenuTimerRef.current);
+      subMenuTimerRef.current = null;
+    }
+  };
+
+  const openDesktopSubMenu = (sub: 'number' | 'align') => {
+    clearSubMenuTimer();
+    setActiveSubMenu(sub);
+  };
+
+  const scheduleCloseSubMenu = () => {
+    clearSubMenuTimer();
+    subMenuTimerRef.current = window.setTimeout(() => {
+      setActiveSubMenu(null);
+    }, 150);
+  };
 
   const menuPosition = usePointPosition(true, { x, y }, menuRef, { width: 224, height: 340 });
 
@@ -103,8 +128,29 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
     };
     updateMode();
     window.addEventListener('resize', updateMode);
-    return () => window.removeEventListener('resize', updateMode);
+    return () => {
+      clearSubMenuTimer();
+      window.removeEventListener('resize', updateMode);
+    };
   }, []);
+
+  useOverlayLayer({
+    isOpen: true,
+    onClose,
+    containerRef: menuRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  useOverlayLayer({
+    isOpen: Boolean(activeSubMenu && !isTouchOrCompact),
+    onClose: () => {
+      clearSubMenuTimer();
+      setActiveSubMenu(null);
+    },
+    trapFocus: false,
+    restoreFocus: false,
+  });
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent | TouchEvent) => {
@@ -117,19 +163,25 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
         onClose();
       }
     };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    const handleWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        ((menuRef.current && menuRef.current.contains(target)) ||
+          target.closest('[data-submenu-portal="true"]'))
+      ) {
+        return;
+      }
+      onClose();
     };
 
     window.addEventListener('mousedown', handleOutside);
     window.addEventListener('touchstart', handleOutside, { passive: true });
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('wheel', onClose, { passive: true });
+    window.addEventListener('wheel', handleWheel, { passive: true });
     return () => {
       window.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('touchstart', handleOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('wheel', onClose);
+      window.removeEventListener('wheel', handleWheel);
     };
   }, [onClose]);
 
@@ -236,6 +288,8 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   return createPortal(
     <div
       ref={menuRef}
+      role="menu"
+      aria-label={`Cell ${cellId} context menu`}
       className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 w-[224px] max-w-[calc(100vw-16px)] overflow-y-auto scrollbar-thin text-xs text-slate-700 select-none"
       style={{
         top: menuPosition?.top ?? 8,
@@ -293,13 +347,16 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
       {/* Number Format Submenu */}
       <div
         className="relative"
-        onMouseEnter={() => { if (!isTouchOrCompact) setActiveSubMenu('number'); }}
-        onMouseLeave={() => { if (!isTouchOrCompact) setActiveSubMenu(null); }}
+        onMouseEnter={() => { if (!isTouchOrCompact) openDesktopSubMenu('number'); }}
+        onMouseLeave={() => { if (!isTouchOrCompact) scheduleCloseSubMenu(); }}
       >
         <button
           ref={numberBtnRef}
           type="button"
-          onClick={() => setActiveSubMenu((prev) => (prev === 'number' ? null : 'number'))}
+          onClick={() => {
+            clearSubMenuTimer();
+            setActiveSubMenu((prev) => (prev === 'number' ? null : 'number'));
+          }}
           className={cn(
             'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer',
             activeSubMenu === 'number' ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-slate-100 text-slate-700'
@@ -322,7 +379,12 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
           </div>
         )}
         {!isTouchOrCompact && (
-          <ContextSubmenuPortal isOpen={activeSubMenu === 'number'} anchorRef={numberBtnRef}>
+          <ContextSubmenuPortal
+            isOpen={activeSubMenu === 'number'}
+            anchorRef={numberBtnRef}
+            onMouseEnter={clearSubMenuTimer}
+            onMouseLeave={scheduleCloseSubMenu}
+          >
             {numberItems}
           </ContextSubmenuPortal>
         )}
@@ -331,13 +393,16 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
       {/* Alignment Submenu */}
       <div
         className="relative"
-        onMouseEnter={() => { if (!isTouchOrCompact) setActiveSubMenu('align'); }}
-        onMouseLeave={() => { if (!isTouchOrCompact) setActiveSubMenu(null); }}
+        onMouseEnter={() => { if (!isTouchOrCompact) openDesktopSubMenu('align'); }}
+        onMouseLeave={() => { if (!isTouchOrCompact) scheduleCloseSubMenu(); }}
       >
         <button
           ref={alignBtnRef}
           type="button"
-          onClick={() => setActiveSubMenu((prev) => (prev === 'align' ? null : 'align'))}
+          onClick={() => {
+            clearSubMenuTimer();
+            setActiveSubMenu((prev) => (prev === 'align' ? null : 'align'));
+          }}
           className={cn(
             'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer',
             activeSubMenu === 'align' ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-slate-100 text-slate-700'
@@ -360,7 +425,12 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
           </div>
         )}
         {!isTouchOrCompact && (
-          <ContextSubmenuPortal isOpen={activeSubMenu === 'align'} anchorRef={alignBtnRef}>
+          <ContextSubmenuPortal
+            isOpen={activeSubMenu === 'align'}
+            anchorRef={alignBtnRef}
+            onMouseEnter={clearSubMenuTimer}
+            onMouseLeave={scheduleCloseSubMenu}
+          >
             {alignItems}
           </ContextSubmenuPortal>
         )}

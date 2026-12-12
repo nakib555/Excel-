@@ -694,6 +694,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                 trigger={
                   <button
                     type="button"
+                    aria-label="AutoSum Functions"
                     className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-200/70 transition-colors"
                   >
                     <Sigma size={14} className="text-blue-600" />

@@ -6,6 +6,7 @@ import {
   applyPointedRangeToFormula,
   extractFormulaReferences,
   getActiveFunctionContext,
+  getFunctionAutocompleteToken,
   autoCloseFormulaParens,
 } from './formulaSelection';
 
@@ -86,4 +87,36 @@ test('autoCloseFormulaParens balances unclosed parens outside quotes', () => {
   assert.equal(autoCloseFormulaParens('=IF(A1="(test", SUM(B2:B4'), '=IF(A1="(test", SUM(B2:B4))');
   assert.equal(autoCloseFormulaParens('=SUM(B2:D4)'), '=SUM(B2:D4)');
 });
+
+test('getFunctionAutocompleteToken supports dotted/numbered functions and ignores string literals', () => {
+  const dotted = getFunctionAutocompleteToken('=STDEV.S', 8);
+  assert.ok(dotted);
+  assert.equal(dotted?.start, 1);
+  assert.equal(dotted?.end, 8);
+  assert.equal(dotted?.token, 'STDEV.S');
+  assert.ok(dotted?.matches.includes('STDEV.S'));
+
+  const log10 = getFunctionAutocompleteToken('=SUM(LOG10', 10);
+  assert.ok(log10);
+  assert.equal(log10?.start, 5);
+  assert.equal(log10?.end, 10);
+  assert.equal(log10?.token, 'LOG10');
+  assert.ok(log10?.matches.includes('LOG10'));
+
+  assert.equal(getFunctionAutocompleteToken('=IF(A1="SUM', 11), null);
+});
+
+test('getActiveFunctionContext ignores commas inside quoted strings and tracks dotted names', () => {
+  const expr = '=TEXTSPLIT("a,b,c", ",") + STDEV.S(B2, ';
+  const ctx = getActiveFunctionContext(expr, expr.length);
+  assert.ok(ctx);
+  assert.equal(ctx?.name, 'STDEV.S');
+  assert.equal(ctx?.activeParamIndex, 1);
+
+  const quotedComma = getActiveFunctionContext('=IF(A1="a,b,c"', 14);
+  assert.ok(quotedComma);
+  assert.equal(quotedComma?.name, 'IF');
+  assert.equal(quotedComma?.activeParamIndex, 0);
+});
+
 

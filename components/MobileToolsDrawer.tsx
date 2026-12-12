@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Bold,
@@ -88,7 +88,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
-import { cn } from '../utils';
+import { cn, useOverlayLayer } from '../utils';
 import { TABLE_STYLES } from './tabs/Home/Styles/tableData';
 import type { BorderPlacement, LineStyle } from './tabs/Home/Font/Borders';
 
@@ -468,28 +468,37 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
   const [showAllBorders, setShowAllBorders] = useState(false);
   const [showStyleGallery, setShowStyleGallery] = useState(false);
   const [cfSubSection, setCfSubSection] = useState<'highlight' | 'topbottom' | 'databars' | 'scales' | 'icons' | null>(null);
+  const wasOpenRef = useRef(false);
+  const prevInitialTabRef = useRef<MobileDrawerTab>(initialTab);
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialTab === 'table' && !activeTable) {
-        setTab('format');
-      } else {
-        setTab(initialTab);
+    const newlyOpened = isOpen && !wasOpenRef.current;
+    const initialTabChanged = initialTab !== prevInitialTabRef.current;
+    wasOpenRef.current = isOpen;
+    prevInitialTabRef.current = initialTab;
+
+    if (isOpen && (newlyOpened || initialTabChanged)) {
+      setTab(initialTab === 'table' && !activeTable ? 'format' : initialTab);
+      if (newlyOpened) {
+        setShowAllBorders(false);
+        setShowStyleGallery(false);
+        setCfSubSection(null);
       }
     }
   }, [isOpen, initialTab, activeTable]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+    if (isOpen && tab === 'table' && !activeTable) {
+      setTab('format');
+    }
+  }, [isOpen, tab, activeTable]);
+
+  useOverlayLayer({
+    isOpen,
+    onClose,
+    trapFocus: false,
+    restoreFocus: false,
+  });
 
   if (!isOpen) return null;
 
@@ -511,10 +520,10 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
     <section
       aria-label="Workspace tools"
       className={cn(
-        'md:hidden w-full flex-shrink-0 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] flex flex-col overflow-hidden z-40',
+        'md:hidden w-full flex-shrink-0 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] flex flex-col overflow-hidden z-40 pb-safe',
         isTall
-          ? 'h-[54dvh] min-h-[300px] max-h-[460px]'
-          : 'h-[40dvh] min-h-[244px] max-h-[340px]'
+          ? 'h-[62dvh] min-h-[320px] max-h-[540px]'
+          : 'h-[46dvh] min-h-[260px] max-h-[390px]'
       )}
     >
       {/* Clean Header */}

@@ -3,9 +3,37 @@ import React, { useCallback } from 'react';
 import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType } from '../../types';
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
-    updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset
+    updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
+    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
+
+const recalculateSheetFormulas = (nextCells: Record<CellId, CellData>, sheetName: string) => {
+    Object.keys(nextCells).forEach(cid => {
+        const cell = nextCells[cid];
+        if (cell?.raw?.startsWith('=')) {
+            nextCells[cid] = {
+                ...cell,
+                value: getCellValueFromHF(cid, sheetName)
+            };
+        }
+    });
+};
+
+const sanitizeLinkInputUrl = (rawUrl: string): { valid: boolean; normalized: string } => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return { valid: true, normalized: '' };
+    const candidate = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+            return { valid: true, normalized: parsed.href };
+        }
+        return { valid: false, normalized: '' };
+    } catch {
+        return { valid: false, normalized: '' };
+    }
+};
 
 interface UseCellHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
@@ -68,11 +96,7 @@ export const useCellHandlers = ({
                 } as CellData;
             }
 
-            Object.keys(nextCells).forEach(cellId => {
-                if (nextCells[cellId].raw.startsWith('=')) {
-                    nextCells[cellId].value = getCellValueFromHF(cellId, activeSheetName);
-                }
-            });
+            recalculateSheetFormulas(nextCells, activeSheetName);
 
             return { ...sheet, cells: nextCells, rowHeights: nextRowHeights, columnWidths: nextColWidths };
         }));
@@ -138,16 +162,78 @@ export const useCellHandlers = ({
 
     const handleAutoSum = useCallback((funcName: string = 'SUM') => {
         if (!activeCell) return;
-        
-        let formula = `=${funcName}()`; 
+
         if (selectionRange && selectionRange.length > 1) {
-             const start = selectionRange[0];
-             const end = selectionRange[selectionRange.length-1];
-             formula = `=${funcName}(${start}:${end})`;
+            const coords = selectionRange.map(id => parseCellId(id)).filter(Boolean) as { col: number; row: number }[];
+            if (coords.length > 0) {
+                const minR = Math.min(...coords.map(c => c.row));
+                const maxR = Math.max(...coords.map(c => c.row));
+                const minC = Math.min(...coords.map(c => c.col));
+                const maxC = Math.max(...coords.map(c => c.col));
+
+                // Horizontal single-row selection -> place formula to the right if within bounds
+                if (minR === maxR && maxC + 1 < gridSize.cols && (!cells[getCellId(maxC + 1, minR)]?.raw)) {
+                    const targetId = getCellId(maxC + 1, minR);
+                    const formula = `=${funcName}(${getCellId(minC, minR)}:${getCellId(maxC, maxR)})`;
+                    handleCellChange(targetId, formula);
+                    handleCellClick(targetId, false);
+                    return;
+                }
+
+                // Multi-row or column selection -> place column-wise formulas in row maxR + 1
+                const targetRow = Math.min(gridSize.rows - 1, maxR + 1);
+                if (targetRow > maxR) {
+                    const targets: CellId[] = [];
+                    setSheets(prev => prev.map(sheet => {
+                        if (sheet.id !== activeSheetId) return sheet;
+                        const nextCells = { ...sheet.cells };
+                        for (let c = minC; c <= maxC; c++) {
+                            const targetId = getCellId(c, targetRow);
+                            const formula = `=${funcName}(${getCellId(c, minR)}:${getCellId(c, maxR)})`;
+                            updateCellInHF(targetId, formula, activeSheetName);
+                            nextCells[targetId] = {
+                                ...(nextCells[targetId] || { id: targetId, raw: '', value: '' }),
+                                id: targetId,
+                                raw: formula,
+                                value: getCellValueFromHF(targetId, activeSheetName)
+                            };
+                            targets.push(targetId);
+                        }
+                        recalculateSheetFormulas(nextCells, activeSheetName);
+                        return {
+                            ...sheet,
+                            cells: nextCells,
+                            activeCell: targets[0] || sheet.activeCell,
+                            selectionAnchor: targets[0] || sheet.selectionAnchor,
+                            selectionRange: targets.length > 0 ? targets : sheet.selectionRange
+                        };
+                    }));
+                    return;
+                }
+            }
+        }
+
+        const activeCoords = parseCellId(activeCell);
+        let formula = `=${funcName}()`;
+        if (activeCoords) {
+            // Auto-detect contiguous populated range above, else to the left
+            const hasCellVal = (c: number, r: number) => {
+                const raw = cells[getCellId(c, r)]?.raw;
+                return raw !== undefined && raw !== '';
+            };
+            if (activeCoords.row > 0 && hasCellVal(activeCoords.col, activeCoords.row - 1)) {
+                let topR = activeCoords.row - 1;
+                while (topR > 0 && hasCellVal(activeCoords.col, topR - 1)) topR--;
+                formula = `=${funcName}(${getCellId(activeCoords.col, topR)}:${getCellId(activeCoords.col, activeCoords.row - 1)})`;
+            } else if (activeCoords.col > 0 && hasCellVal(activeCoords.col - 1, activeCoords.row)) {
+                let leftC = activeCoords.col - 1;
+                while (leftC > 0 && hasCellVal(leftC - 1, activeCoords.row)) leftC--;
+                formula = `=${funcName}(${getCellId(leftC, activeCoords.row)}:${getCellId(activeCoords.col - 1, activeCoords.row)})`;
+            }
         }
 
         handleCellChange(activeCell, formula);
-    }, [activeCell, selectionRange, handleCellChange]);
+    }, [activeCell, selectionRange, gridSize.rows, gridSize.cols, cells, activeSheetId, activeSheetName, setSheets, handleCellChange, handleCellClick]);
 
     const handleMerge = useCallback((type: 'center' | 'across' | 'cells' | 'unmerge') => {
         setSheets(prev => prev.map(sheet => {
@@ -253,11 +339,11 @@ export const useCellHandlers = ({
                 }
             });
             
-            targetRange.forEach(id => {
-                if (nextCells[id]?.raw.startsWith('=')) {
-                    nextCells[id].value = getCellValueFromHF(id, activeSheetName);
-                }
-            });
+            recalculateSheetFormulas(nextCells, activeSheetName);
+
+            recalculateSheetFormulas(nextCells, sheet.name);
+
+            recalculateSheetFormulas(nextCells, sheet.name);
 
             return { ...sheet, cells: nextCells };
         }));
@@ -283,21 +369,22 @@ export const useCellHandlers = ({
                     delete nextCells[id];
                     updateCellInHF(id, '', activeSheetName); 
                 } else if (type === 'contents') {
-                    // Keep style, remove value/raw
                     nextCells[id] = { ...cell, value: '', raw: '' };
                     updateCellInHF(id, '', activeSheetName);
                 } else if (type === 'formats') {
-                    // Remove styleId
                     const { styleId, ...rest } = cell;
                     nextCells[id] = rest;
                     
-                    // Cleanup if empty
                     const hasContent = rest.value || rest.raw || rest.comment || rest.link || rest.isCheckbox || rest.filterButton;
                     if (!hasContent) {
                         delete nextCells[id];
                     }
                 }
             });
+
+            if (type === 'all' || type === 'contents') {
+                recalculateSheetFormulas(nextCells, activeSheetName);
+            }
 
             return { ...sheet, cells: nextCells };
         }));
@@ -336,6 +423,7 @@ export const useCellHandlers = ({
         if (!trimmed) return false;
         
         let success = true;
+        let previousName: string | null = null;
         setSheets(prev => {
             const exists = prev.some(s => s.id !== sheetId && s.name.toLowerCase() === trimmed.toLowerCase());
             if (exists) {
@@ -345,9 +433,13 @@ export const useCellHandlers = ({
             }
             return prev.map(sheet => {
                 if (sheet.id !== sheetId) return sheet;
+                previousName = sheet.name;
                 return { ...sheet, name: trimmed };
             });
         });
+        if (success && previousName && previousName !== trimmed) {
+            renameSheetInHF(previousName, trimmed);
+        }
         return success;
     }, [setSheets, onNotify]);
 
@@ -375,6 +467,10 @@ export const useCellHandlers = ({
               })
             : true;
         if (!confirmed) return;
+
+        if (targetSheet?.name) {
+            deleteSheetInHF(targetSheet.name);
+        }
 
         setSheets(prev => {
             if (prev.length <= 1) return prev;
@@ -408,6 +504,9 @@ export const useCellHandlers = ({
                 id: newId,
                 name: baseName
             };
+            syncWorkbookToHyperFormula([{ name: copy.name, cells: copy.cells }], { clearSheetContents: true });
+            recalculateSheetFormulas(copy.cells, copy.name);
+
             const targetIdx = prev.findIndex(s => s.id === targetId);
             const next = [...prev];
             next.splice(targetIdx + 1, 0, copy);
@@ -519,12 +618,7 @@ export const useCellHandlers = ({
                 else delete nextValidations[id];
             });
 
-            // Re-evaluate affected cells (simple approach: re-eval all formulas)
-            Object.values(nextCells).forEach((c: CellData) => {
-                if (c.raw && c.raw.startsWith('=')) {
-                    c.value = getCellValueFromHF(c.id, activeSheetName);
-                }
-            });
+            recalculateSheetFormulas(nextCells, activeSheetName);
 
             return { 
                 ...sheet, 
@@ -567,11 +661,13 @@ export const useCellHandlers = ({
                         newRaw = adjustFormulaReferences(newRaw, 1, 0);
                     }
                     nextCells[newId] = { ...cell, id: newId, raw: newRaw };
-                    updateCellInHF(newId, newRaw, sheet.name);
                 } else {
                     nextCells[cell.id] = cell;
                 }
             });
+
+            syncWorkbookToHyperFormula([{ name: sheet.name, cells: nextCells }], { clearSheetContents: true });
+            recalculateSheetFormulas(nextCells, sheet.name);
 
             const nextRowHeights: Record<number, number> = {};
             Object.entries(sheet.rowHeights || {}).forEach(([rStr, h]) => {
@@ -606,11 +702,13 @@ export const useCellHandlers = ({
                         newRaw = adjustFormulaReferences(newRaw, 0, 1);
                     }
                     nextCells[newId] = { ...cell, id: newId, raw: newRaw };
-                    updateCellInHF(newId, newRaw, sheet.name);
                 } else {
                     nextCells[cell.id] = cell;
                 }
             });
+
+            syncWorkbookToHyperFormula([{ name: sheet.name, cells: nextCells }], { clearSheetContents: true });
+            recalculateSheetFormulas(nextCells, sheet.name);
 
             const nextColWidths: Record<string, number> = {};
             Object.entries(sheet.columnWidths || {}).forEach(([colChar, w]) => {
@@ -639,7 +737,6 @@ export const useCellHandlers = ({
                 const pos = parseCellId(cell.id);
                 if (!pos) return;
                 if (pos.row === targetRow) {
-                    updateCellInHF(cell.id, '', sheet.name);
                     return; // deleted
                 }
                 if (pos.row > targetRow) {
@@ -649,11 +746,13 @@ export const useCellHandlers = ({
                         newRaw = adjustFormulaReferences(newRaw, -1, 0);
                     }
                     nextCells[newId] = { ...cell, id: newId, raw: newRaw };
-                    updateCellInHF(newId, newRaw, sheet.name);
                 } else {
                     nextCells[cell.id] = cell;
                 }
             });
+
+            syncWorkbookToHyperFormula([{ name: sheet.name, cells: nextCells }], { clearSheetContents: true });
+            recalculateSheetFormulas(nextCells, sheet.name);
 
             const nextRowHeights: Record<number, number> = {};
             Object.entries(sheet.rowHeights || {}).forEach(([rStr, h]) => {
@@ -682,7 +781,6 @@ export const useCellHandlers = ({
                 const pos = parseCellId(cell.id);
                 if (!pos) return;
                 if (pos.col === targetCol) {
-                    updateCellInHF(cell.id, '', sheet.name);
                     return; // deleted
                 }
                 if (pos.col > targetCol) {
@@ -692,11 +790,13 @@ export const useCellHandlers = ({
                         newRaw = adjustFormulaReferences(newRaw, 0, -1);
                     }
                     nextCells[newId] = { ...cell, id: newId, raw: newRaw };
-                    updateCellInHF(newId, newRaw, sheet.name);
                 } else {
                     nextCells[cell.id] = cell;
                 }
             });
+
+            syncWorkbookToHyperFormula([{ name: sheet.name, cells: nextCells }], { clearSheetContents: true });
+            recalculateSheetFormulas(nextCells, sheet.name);
 
             const nextColWidths: Record<string, number> = {};
             Object.entries(sheet.columnWidths || {}).forEach(([colChar, w]) => {
@@ -945,6 +1045,8 @@ export const useCellHandlers = ({
                 }
             }
 
+            recalculateSheetFormulas(nextCells, sheet.name);
+
             return { ...sheet, cells: nextCells };
         }));
     }, [activeCell, selectionRange, activeSheetId, setSheets]);
@@ -1071,6 +1173,7 @@ export const useCellHandlers = ({
                     nextCells[id] = { ...existing, isCheckbox: undefined };
                 }
             });
+            recalculateSheetFormulas(nextCells, sheet.name);
             return { ...sheet, cells: nextCells };
         }));
     }, [activeCell, selectionRange, activeSheetId, setSheets]);
@@ -1088,8 +1191,11 @@ export const useCellHandlers = ({
               })
             : null;
         if (url === null) return;
-        const trimmed = url.trim();
-        const safeUrl = trimmed && !/^https?:\/\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
+        const { valid, normalized: safeUrl } = sanitizeLinkInputUrl(url);
+        if (!valid) {
+            onNotify?.('Only http://, https://, or mailto: links are supported.', 'warning');
+            return;
+        }
 
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
@@ -1344,6 +1450,7 @@ export const useCellHandlers = ({
                 }
             }
 
+            recalculateSheetFormulas(nextCells, sheet.name);
             const nextHiddenRows = computeFilteredHiddenRows(nextCells, sheet.columnFilters || {}, gridSize.rows);
             return { ...sheet, cells: nextCells, hiddenRows: nextHiddenRows };
         }));

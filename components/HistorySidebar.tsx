@@ -1,9 +1,9 @@
 
-import React, { useState, memo } from 'react';
-import { X, Clock, Plus, RotateCcw, Trash2, CalendarDays, Save, RefreshCw, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
+import React, { useState, memo, useEffect, useRef, useCallback } from 'react';
+import { X, Clock, Plus, RotateCcw, Trash2, CalendarDays, Save, RefreshCw, Eye, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Revision } from '../types';
-import { cn } from '../utils';
+import { cn, useOverlayLayer, useBackdropDismiss } from '../utils';
 import { Tooltip } from './shared';
 
 interface HistorySidebarProps {
@@ -110,8 +110,9 @@ const RevisionItem = memo(({
                             </span>
                         ) : (
                             <button 
+                                type="button"
                                 onClick={handlePreview}
-                                className="text-[11px] font-medium text-slate-500 hover:text-blue-600 flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
+                                className="text-[11px] font-medium text-slate-500 hover:text-blue-600 flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:translate-y-1 md:group-hover:translate-y-0"
                             >
                                 <Eye size={12} /> Preview
                             </button>
@@ -119,7 +120,7 @@ const RevisionItem = memo(({
 
                         <div className={cn(
                             "flex gap-1 transition-all duration-200",
-                            isPreviewing ? "opacity-100" : "opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0"
+                            isPreviewing ? "opacity-100" : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:translate-y-1 md:group-hover:translate-y-0"
                         )}>
                             <Tooltip content="Delete Version">
                                 <button 
@@ -163,6 +164,33 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
 }) => {
   const [newVersionName, setNewVersionName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsCreating(false);
+      setNewVersionName('');
+    }
+  }, [isOpen]);
+
+  const handleLayerEscape = useCallback(() => {
+    if (isCreating) {
+      setIsCreating(false);
+      setNewVersionName('');
+      return;
+    }
+    onClose();
+  }, [isCreating, onClose]);
+
+  useOverlayLayer({
+    isOpen,
+    onClose: handleLayerEscape,
+    trapFocus: false,
+    restoreFocus: true,
+    containerRef: sidebarRef,
+  });
+
+  const mobileBackdropHandlers = useBackdropDismiss(onClose, isOpen);
 
   const handleCreate = () => {
       onCreateRevision(newVersionName.trim() || `Snapshot ${revisions.length + 1}`);
@@ -179,7 +207,8 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    onClick={onClose}
+                    onMouseDown={mobileBackdropHandlers.onMouseDown}
+                    onClick={mobileBackdropHandlers.onClick}
                     className="fixed inset-0 bg-black/20 z-[90] md:hidden backdrop-blur-sm"
                 />
             )}
@@ -187,6 +216,9 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
 
         {/* Sidebar Panel */}
         <motion.div 
+            ref={sidebarRef}
+            role={isOpen ? "dialog" : undefined}
+            aria-label="Version History"
             initial={{ x: '100%' }}
             animate={{ x: isOpen ? 0 : '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 300 }}
@@ -227,6 +259,7 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                         <span className="text-xs font-semibold text-amber-900">Preview Mode</span>
                     </div>
                     <button 
+                        type="button"
                         onClick={() => onPreviewRevision(null)}
                         className="text-[10px] font-bold text-amber-800 hover:bg-amber-100 px-2 py-1 rounded transition-colors"
                     >
@@ -239,6 +272,7 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
             <div className="p-4 border-b border-slate-100 bg-slate-50/30 flex-shrink-0">
                 {!isCreating ? (
                     <button 
+                        type="button"
                         onClick={() => setIsCreating(true)}
                         disabled={!!activePreviewId}
                         className={cn(
@@ -262,18 +296,27 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
                             className="w-full px-3 py-2 bg-white border border-slate-300 focus:border-blue-600 rounded-md text-sm outline-none shadow-sm"
                             onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleCreate();
-                                if (e.key === 'Escape') setIsCreating(false);
+                                if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    setIsCreating(false);
+                                    setNewVersionName('');
+                                }
                             }}
                         />
                         <div className="flex gap-2">
                             <button 
+                                type="button"
                                 onClick={handleCreate}
                                 className="flex-1 py-1.5 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 transition-colors shadow-sm"
                             >
                                 Save
                             </button>
                             <button 
-                                onClick={() => setIsCreating(false)}
+                                type="button"
+                                onClick={() => {
+                                    setIsCreating(false);
+                                    setNewVersionName('');
+                                }}
                                 className="flex-1 py-1.5 bg-white border border-slate-200 text-slate-600 text-xs font-bold rounded hover:bg-slate-50 transition-colors"
                             >
                                 Cancel

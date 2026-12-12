@@ -1,5 +1,5 @@
 import { parseCellId, getCellId, numToChar } from './helpers';
-import { FUNCTION_DEFINITIONS, FunctionDefinition } from '../app/constants/functionDefinitions';
+import { FUNCTION_DEFINITIONS, FUNCTION_NAMES, FunctionDefinition } from '../app/constants/functionDefinitions';
 
 export interface FormulaPointContext {
   canPoint: boolean;
@@ -102,9 +102,7 @@ export const isFormulaPointContext = (formula: string, cursorPos: number): Formu
   const before = formula.slice(0, clamped);
   const after = formula.slice(clamped);
 
-  // Case 1: Cursor sits immediately after '=', '(', ',', ';', or operator (with optional spaces)
   if (DELIMITER_END_REGEX.test(before)) {
-    // Also check if an existing ref sits immediately to the right (e.g. "=|A1")? No, right after operator we insert.
     return {
       canPoint: true,
       mode: 'insert',
@@ -113,13 +111,10 @@ export const isFormulaPointContext = (formula: string, cursorPos: number): Formu
     };
   }
 
-  // Case 2: Cursor sits immediately after or inside an existing cell/range reference preceded by a delimiter
-  // Extend rightward if cursor sits mid-reference
   const afterTailMatch = after.match(/^[:$A-Z0-9]*/i);
   const tailLen = afterTailMatch ? afterTailMatch[0].length : 0;
   const combinedSlice = before + after.slice(0, tailLen);
 
-  // Ensure the boundary to the right of the token isn't an identifier char (like a function name)
   const charRightOfToken = after[tailLen] || '';
   if (charRightOfToken && /[A-Z0-9_(]/i.test(charRightOfToken)) {
     return { canPoint: false, mode: 'insert', replaceStart: clamped, replaceEnd: clamped };
@@ -170,7 +165,6 @@ export const extractFormulaReferences = (formula: string): FormulaReferenceSpan[
   if (!formula || !formula.startsWith('=')) return [];
 
   const spans: FormulaReferenceSpan[] = [];
-  // Mask string literals with spaces to preserve character indices
   let masked = '';
   let inQuotes = false;
   for (let i = 0; i < formula.length; i++) {
@@ -183,7 +177,6 @@ export const extractFormulaReferences = (formula: string): FormulaReferenceSpan[
     }
   }
 
-  // Match cell/range references not adjacent to sheet prefixes or function names
   const regex = /(^|[^A-Z0-9_!])(\$?[A-Z]{1,3}\$?[1-9][0-9]*(?::\$?[A-Z]{1,3}\$?[1-9][0-9]*)?)(?![A-Z0-9_(])/gi;
   let match: RegExpExecArray | null;
   let colorIdx = 0;
@@ -200,7 +193,6 @@ export const extractFormulaReferences = (formula: string): FormulaReferenceSpan[
     const p2 = parts[1] ? parseCellId(parts[1]) : p1;
     if (!p1 || !p2) continue;
 
-    // Guard against huge bogus numbers or invalid column indices beyond reasonable sheet bounds
     if (p1.col > 16383 || p2.col > 16383 || p1.row > 1048575 || p2.row > 1048575) continue;
 
     const palette = REFERENCE_PALETTE[colorIdx % REFERENCE_PALETTE.length];
@@ -225,17 +217,57 @@ export const extractFormulaReferences = (formula: string): FormulaReferenceSpan[
 };
 
 /**
- * Returns active enclosing function metadata and argument index at `cursorPos`.
+ * Extracts matching Excel function autocomplete suggestions at `cursorPos` (supports dotted/numbered names like STDEV.S, LOG10).
+ */
+export const getFunctionAutocompleteToken = (
+  text: string,
+  cursor: number,
+  maxCount = 20
+): { start: number; end: number; token: string; matches: string[] } | null => {
+  if (!text || !text.startsWith('=')) return null;
+  const clamped = Math.max(0, Math.min(cursor, text.length));
+  if (isInsideStringLiteral(text, clamped)) return null;
+
+  let start = clamped;
+  while (start > 0 && !/[\s=+\-*/^&<>;(),:]/.test(text[start - 1])) {
+    start--;
+  }
+  const token = text.slice(start, clamped);
+  if (!token || !/^[a-zA-Z][a-zA-Z0-9_.]*$/.test(token)) return null;
+
+  const upper = token.toUpperCase();
+  const matches = FUNCTION_NAMES.filter((fn) => fn.startsWith(upper)).slice(0, maxCount);
+  if (matches.length === 0) return null;
+
+  return { start, end: clamped, token, matches };
+};
+
+/**
+ * Returns active enclosing function metadata and argument index at `cursorPos` (ignoring quoted parens/commas and supporting dotted function names).
  */
 export const getActiveFunctionContext = (text: string, cursor: number): ActiveFunctionHelp | null => {
   if (!text || !text.startsWith('=')) return null;
-  const upToCursor = text.slice(0, Math.max(0, cursor));
+  const clamped = Math.max(0, Math.min(cursor, text.length));
+  const upToCursor = text.slice(0, clamped);
+
+  // Build quote-status map left-to-right so backwards scan accurately ignores characters inside quotes
+  const inQuoteAt: boolean[] = new Array(upToCursor.length).fill(false);
+  let q = false;
+  for (let i = 0; i < upToCursor.length; i++) {
+    if (upToCursor[i] === '"') {
+      inQuoteAt[i] = true;
+      q = !q;
+    } else {
+      inQuoteAt[i] = q;
+    }
+  }
 
   let parenDepth = 0;
   let commaCount = 0;
   let openParenIdx = -1;
 
   for (let i = upToCursor.length - 1; i >= 0; i--) {
+    if (inQuoteAt[i]) continue;
     const char = upToCursor[i];
     if (char === ')') {
       parenDepth++;
@@ -254,7 +286,7 @@ export const getActiveFunctionContext = (text: string, cursor: number): ActiveFu
   if (openParenIdx === -1) return null;
 
   let fnStart = openParenIdx - 1;
-  while (fnStart >= 0 && /[a-zA-Z0-9_]/.test(upToCursor[fnStart])) {
+  while (fnStart >= 0 && /[a-zA-Z0-9_.]/.test(upToCursor[fnStart])) {
     fnStart--;
   }
   const fnName = upToCursor.slice(fnStart + 1, openParenIdx).toUpperCase();

@@ -11,10 +11,13 @@ import {
   Sparkles,
   FunctionSquare,
   DollarSign,
+  Compass,
+  Info,
+  Table2,
   type LucideIcon
 } from 'lucide-react';
 import { cn } from '../utils';
-import { FUNCTION_DEFINITIONS, FunctionDefinition } from '../app/constants/functionDefinitions';
+import { FUNCTION_DEFINITIONS, FUNCTION_NAMES, FunctionDefinition } from '../app/constants/functionDefinitions';
 
 export type FunctionBrowserCategory =
   | 'Popular'
@@ -25,7 +28,10 @@ export type FunctionBrowserCategory =
   | 'Logical'
   | 'Date'
   | 'Lookup'
-  | 'Financial';
+  | 'Financial'
+  | 'Engineering'
+  | 'Database'
+  | 'Information';
 
 const POPULAR_FN_NAMES = [
   'SUM',
@@ -58,6 +64,9 @@ const CATEGORIES: { id: FunctionBrowserCategory; label: string; icon: LucideIcon
   { id: 'Date', label: 'Date', icon: Calendar },
   { id: 'Lookup', label: 'Lookup', icon: Database },
   { id: 'Financial', label: 'Finance', icon: DollarSign },
+  { id: 'Engineering', label: 'Eng', icon: Compass },
+  { id: 'Database', label: 'DB', icon: Table2 },
+  { id: 'Information', label: 'Info', icon: Info },
 ];
 
 interface FunctionBrowserPanelProps {
@@ -73,7 +82,7 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
   onSelectFunction,
   layout = 'split',
   maxHeightClass = 'max-h-[260px]',
-  searchPlaceholder = 'Search 95+ Excel functions (SUM, IF, XLOOKUP, PMT...)',
+  searchPlaceholder = `Search ${FUNCTION_NAMES.length}+ Excel functions (SUM, XLOOKUP, TEXTSPLIT, DSUM...)`,
   autoFocusSearch = false,
   className,
 }) => {

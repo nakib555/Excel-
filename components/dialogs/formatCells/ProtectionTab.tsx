@@ -32,7 +32,7 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                             Locking cells or hiding formulas has no effect until you protect the worksheet.
                         </p>
                         
-                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all">
+                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all focus-within:ring-2 focus-within:ring-primary-300">
                             <div className={cn(
                                 "w-5 h-5 rounded border flex items-center justify-center mt-0.5 transition-colors",
                                 protection.locked !== false ? "bg-primary-600 border-primary-600" : "bg-white border-slate-300 group-hover:border-primary-400"
@@ -40,7 +40,7 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                                 {protection.locked !== false && <Lock size={12} className="text-white" />}
                                 <input 
                                     type="checkbox" 
-                                    className="hidden"
+                                    className="sr-only"
                                     checked={protection.locked !== false} 
                                     onChange={(e) => handleProtectionChange('locked', e.target.checked)} 
                                 />
@@ -51,7 +51,7 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                             </div>
                         </label>
 
-                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all">
+                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all focus-within:ring-2 focus-within:ring-primary-300">
                             <div className={cn(
                                 "w-5 h-5 rounded border flex items-center justify-center mt-0.5 transition-colors",
                                 protection.hidden ? "bg-primary-600 border-primary-600" : "bg-white border-slate-300 group-hover:border-primary-400"
@@ -59,7 +59,7 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                                 {protection.hidden && <EyeOff size={12} className="text-white" />}
                                 <input 
                                     type="checkbox" 
-                                    className="hidden"
+                                    className="sr-only"
                                     checked={!!protection.hidden} 
                                     onChange={(e) => handleProtectionChange('hidden', e.target.checked)} 
                                 />
@@ -87,6 +87,10 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                                 </div>
                             </div>
                             <button 
+                                type="button"
+                                role="switch"
+                                aria-checked={sheetProtected}
+                                aria-label="Protect Sheet"
                                 onClick={() => setSheetProtected(!sheetProtected)}
                                 className={cn(
                                     "relative w-10 h-5 rounded-full transition-colors duration-200 ease-in-out",
@@ -111,6 +115,10 @@ const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile
                                 </div>
                             </div>
                             <button 
+                                type="button"
+                                role="switch"
+                                aria-checked={workbookProtected}
+                                aria-label="Protect Workbook"
                                 onClick={() => setWorkbookProtected(!workbookProtected)}
                                 className={cn(
                                     "relative w-10 h-5 rounded-full transition-colors duration-200 ease-in-out",

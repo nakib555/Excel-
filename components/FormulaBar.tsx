@@ -19,12 +19,13 @@ import {
   isFormulaPointContext,
   autoCloseFormulaParens,
   extractFormulaReferences,
+  getFunctionAutocompleteToken,
   FormulaPointSession,
+  useOverlayLayer,
 } from '../utils';
 import { Tooltip } from './shared';
 import AutocompleteList from './AutocompleteList';
 import FunctionBrowserPanel from './FunctionBrowserPanel';
-import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 
 export interface FormulaBarLiveEdit {
   cellId: string;
@@ -39,6 +40,7 @@ interface FormulaBarProps {
   onChange?: (val: string) => void;
   onSubmit: (finalValue?: string, options?: { navigateDown?: boolean }) => void;
   selectedCell: string | null;
+  selectionRange?: string[] | null;
   onNameBoxSubmit: (cellId: string) => void;
   onOpenMobileEditor?: () => void;
   activeSheetName?: string;
@@ -52,9 +54,9 @@ interface FormulaBarProps {
 
 const OPERATOR_KEYS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
 
-const TooltipBtn = ({ onClick, children, title, className, ...props }: any) => (
+const TooltipBtn = ({ onClick, children, title, className, type = 'button', ...props }: any) => (
   <Tooltip content={title} delayDuration={500}>
-    <button onClick={onClick} className={className} {...props}>
+    <button type={type} onClick={onClick} className={className} {...props}>
       {children}
     </button>
   </Tooltip>
@@ -64,6 +66,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   value,
   onSubmit,
   selectedCell,
+  selectionRange,
   onNameBoxSubmit,
   onOpenMobileEditor,
   activeSheetName = 'Budget 2024',
@@ -131,13 +134,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     return isExpanded ? textareaRef.current : inputRef.current;
   }, [isExpanded]);
 
-  // Sync name box & baseline value when selected cell changes or external stored value updates while idle
+  const selectionRangeLabel = useMemo(() => {
+    if (selectionRange && selectionRange.length > 1) {
+      return `${selectionRange[0]}:${selectionRange[selectionRange.length - 1]}`;
+    }
+    return selectedCell || '';
+  }, [selectionRange, selectedCell]);
+
+  // Sync name box & baseline value when selected cell/range changes or external stored value updates while idle
   useEffect(() => {
     const cellChanged = prevCellRef.current !== selectedCell;
     prevCellRef.current = selectedCell;
 
-    if (selectedCell) {
-      setNameBoxValue(selectedCell);
+    if (document.activeElement !== nameBoxRef.current) {
+      setNameBoxValue(selectionRangeLabel);
     }
 
     if (cellChanged) {
@@ -152,7 +162,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       setLocalDraft(value);
       setCursorPos(value.length);
     }
-  }, [selectedCell, value, isEditingLocal, onLiveEditChange]);
+  }, [selectedCell, selectionRangeLabel, value, isEditingLocal, onLiveEditChange]);
 
   // Report local FormulaBar live edit state to workspace orchestrator
   useEffect(() => {
@@ -264,34 +274,21 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         return;
       }
 
-      let start = caret;
-      while (start > 0) {
-        const char = nextValue[start - 1];
-        if (/[\s=+\-*/(),]/.test(char)) break;
-        start--;
-      }
-
-      const token = nextValue.slice(start, caret);
-      if (token.length < 1 || !/^[a-zA-Z]+$/.test(token)) {
-        setSuggestions([]);
-        setTriggerToken(null);
-        return;
-      }
-
-      const matches = FUNCTION_NAMES.filter((fn) => fn.startsWith(token.toUpperCase()));
-      if (matches.length > 0) {
-        setSuggestions(matches);
-        setTriggerToken({ start, end: caret, text: token });
+      const found = getFunctionAutocompleteToken(nextValue, caret, 30);
+      if (found) {
+        setSuggestions(found.matches);
+        setTriggerToken({ start: found.start, end: found.end, text: found.token });
         setSelectedIndex(0);
 
         const rect = field.getBoundingClientRect();
-        const leftOffset = Math.min(rect.width - 40, Math.max(0, start * 8));
+        const leftOffset = Math.min(rect.width - 40, Math.max(0, found.start * 8));
         setAcPosition({
           top: rect.bottom + 4,
           left: rect.left + leftOffset + 8,
         });
       } else {
         setSuggestions([]);
+        setTriggerToken(null);
       }
     },
     [getActiveField]
@@ -342,8 +339,22 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     }, 0);
   };
 
-  // Close fx popover when clicking outside or pressing Escape
+  const closeFunctionMenu = useCallback(() => {
+    setShowFunctionMenu(false);
+    getActiveField()?.focus();
+  }, [getActiveField]);
+
+  useOverlayLayer({
+    isOpen: showFunctionMenu,
+    onClose: closeFunctionMenu,
+    containerRef: dropdownRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  // Close fx popover when clicking outside
   useEffect(() => {
+    if (!showFunctionMenu) return;
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       if (
         functionButtonRef.current &&
@@ -354,18 +365,11 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         setShowFunctionMenu(false);
       }
     };
-    const handleKeyDownMenu = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowFunctionMenu(false);
-    };
-    if (showFunctionMenu) {
-      window.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('touchstart', handleClickOutside, { passive: true });
-      window.addEventListener('keydown', handleKeyDownMenu);
-    }
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('touchstart', handleClickOutside, { passive: true });
     return () => {
       window.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('touchstart', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDownMenu);
     };
   }, [showFunctionMenu]);
 
@@ -562,13 +566,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       {/* Compact Primary Formula Bar Row */}
       <div className="flex items-center px-2 md:px-4 h-9 md:h-10 gap-1.5 md:gap-3">
         {/* Name Box */}
-        <Tooltip content="Cell Address — type any coordinate (e.g. D25) and press Enter">
+        <Tooltip content="Name Box — type a cell or range (e.g. D25 or B2:D10) and press Enter">
           <div className="relative group flex items-center flex-shrink-0">
             <input
               ref={nameBoxRef}
               type="text"
               aria-label="Cell reference"
-              className="w-[66px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-1.5 pr-5 text-center uppercase placeholder:text-slate-400"
+              className="w-[78px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-1.5 pr-5 text-center uppercase placeholder:text-slate-400"
               value={nameBoxValue}
               onMouseDown={(e) => {
                 if (externalLiveEdit || isDirtyLocal) {
@@ -793,7 +797,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         {onOpenMobileEditor && (
           <button
             type="button"
-            onClick={onOpenMobileEditor}
+            onClick={() => {
+              if (isExternalOwner) {
+                onBlockedWhileEditing?.();
+                return;
+              }
+              onOpenMobileEditor();
+            }}
             className="md:hidden px-2.5 h-7 rounded-md bg-blue-50 text-blue-700 font-semibold text-xs flex-shrink-0 active:bg-blue-100 cursor-pointer"
           >
             Expand

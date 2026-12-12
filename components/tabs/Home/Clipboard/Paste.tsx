@@ -51,8 +51,8 @@ const Paste: React.FC<PasteProps> = ({ onPaste, onPasteSpecial, compact = false 
                 variant="large"
                 icon={<Clipboard size={20} className="stroke-[1.75] text-blue-600" />}
                 label="Paste"
-                onClick={onPaste || (() => {})}
-                title="Paste (Ctrl+V)"
+                onClick={() => {}}
+                title="Paste Options (Ctrl+V)"
                 hasDropdown
                 active={open}
               />

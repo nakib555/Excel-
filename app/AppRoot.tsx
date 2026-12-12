@@ -9,10 +9,12 @@ import {
   downloadCsv,
   updateCellInHF,
   getCellValueFromHF,
+  syncWorkbookToHyperFormula,
   exportToXlsx,
   formatCellRangeRef,
   isFormulaPointContext,
   applyPointedRangeToFormula,
+  cn,
   FormulaPointSession
 } from '../utils';
 import { CellData, CellStyle, Revision, Sheet } from '../types';
@@ -47,7 +49,7 @@ import FormulaBar, { FormulaBarLiveEdit } from '../components/FormulaBar';
 import Grid from '../components/Grid';
 import SheetTabs from '../components/SheetTabs';
 import StatusBar from '../components/StatusBar';
-import MobileBottomBar from '../components/MobileBottomBar';
+import { MobileTopNav } from '../components/MobileBottomBar';
 import MobileCellEditorSheet, { MobileLiveEdit } from '../components/MobileCellEditorSheet';
 import MobileToolsDrawer, { MobileDrawerTab } from '../components/MobileToolsDrawer';
 
@@ -95,18 +97,7 @@ const loadAutoSaveSetting = (): boolean => {
 };
 
 const syncSheetsToHyperFormula = (sheetList: Sheet[]) => {
-  sheetList.forEach((sheet) => {
-    Object.values(sheet.cells || {}).forEach((cell) => {
-      if (!cell.raw?.startsWith('=')) {
-        updateCellInHF(cell.id, cell.raw || '', sheet.name);
-      }
-    });
-    Object.values(sheet.cells || {}).forEach((cell) => {
-      if (cell.raw?.startsWith('=')) {
-        updateCellInHF(cell.id, cell.raw, sheet.name);
-      }
-    });
-  });
+  syncWorkbookToHyperFormula(sheetList, { clearRemovedSheets: true, clearSheetContents: true });
 };
 
 export const AppRoot: React.FC = () => {
@@ -275,8 +266,10 @@ export const AppRoot: React.FC = () => {
     activeCell,
     selectionAnchor: activeSheet.selectionAnchor,
     selectionRange,
+    cells,
     gridSize,
     handleCellClick: cellHandlers.handleCellClick,
+    handleSelectionDrag: cellHandlers.handleSelectionDrag,
     setGridSize,
     onNotify: notify
   });
@@ -304,13 +297,16 @@ export const AppRoot: React.FC = () => {
     showShortcuts ||
       showImportCSV ||
       dialogs.showAI ||
+      dialogs.showHistory ||
       dialogs.showFormatCells ||
       dialogs.findReplaceState.open ||
       dialogs.showMergeStyles ||
       dialogs.createTableState.isOpen ||
       dialogs.dataValidationState.isOpen ||
       dialogs.commentDialogState.isOpen ||
-      dialogs.showMobileResize
+      dialogs.showMobileResize ||
+      Boolean(gridContextMenu) ||
+      mobileDrawerState.open
   );
 
   const triggerLiveEditWarning = useCallback(
@@ -352,6 +348,10 @@ export const AppRoot: React.FC = () => {
     cells,
     onCellChange: updateCell,
     onNavigate: navigationHandlers.handleNavigate,
+    onJumpToEdge: navigationHandlers.handleJumpToEdge,
+    onSmartSelectAll: () => navigationHandlers.handleSmartSelectAll(cellHandlers.handleSelectAll),
+    onSelectColumns: navigationHandlers.handleSelectColumns,
+    onSelectRows: navigationHandlers.handleSelectRows,
     onUndo: handleUndo,
     onRedo: handleRedo,
     onCopy: clipboardHandlers.handleCopy,
@@ -363,6 +363,7 @@ export const AppRoot: React.FC = () => {
     onToggleStyle: styleHandlers.handleStyleChange,
     onFillDirection: cellHandlers.handleDirectionalFill,
     isLiveEditing: Boolean(activeLiveEdit),
+    isModalOpen: isAnyDialogOpen,
     onBlockedWhileEditing: () => triggerLiveEditWarning()
   });
 
@@ -436,10 +437,20 @@ export const AppRoot: React.FC = () => {
       if (!confirmed) return;
 
       const cloned: Sheet[] = JSON.parse(JSON.stringify(rev.data));
-      syncSheetsToHyperFormula(cloned);
-      setSheets(cloned);
-      if (cloned.length > 0 && !cloned.some((s) => s.id === activeSheetId)) {
-        setActiveSheetId(cloned[0].id);
+      syncWorkbookToHyperFormula(cloned, { clearRemovedSheets: true, clearSheetContents: true });
+      const recalculated = cloned.map((sheet) => {
+        const nextCells: Record<string, CellData> = { ...(sheet.cells || {}) };
+        Object.keys(nextCells).forEach((cid) => {
+          const c = nextCells[cid];
+          if (c?.raw?.startsWith('=')) {
+            nextCells[cid] = { ...c, value: getCellValueFromHF(cid, sheet.name) };
+          }
+        });
+        return { ...sheet, cells: nextCells };
+      });
+      setSheets(recalculated);
+      if (recalculated.length > 0 && !recalculated.some((s) => s.id === activeSheetId)) {
+        setActiveSheetId(recalculated[0].id);
       }
       setPreviewRevisionId(null);
       notify(`Restored "${rev.name}".`, 'success');
@@ -1060,8 +1071,32 @@ export const AppRoot: React.FC = () => {
         </Suspense>
       </div>
 
-      {/* Formula Bar */}
-      <div className="flex-shrink-0 z-50">
+      {/* Mobile Top Navigation (< 768px) — positioned at top so bottom sheets open with full vertical space */}
+      {!showMobileEditor && (
+        <MobileTopNav
+          activeSheetName={activeSheet.name}
+          activeCell={activeCell}
+          stats={selectionStats}
+          hasActiveTable={!!activeTable}
+          isLiveEditing={Boolean(activeLiveEdit)}
+          liveEditSource={activeLiveEdit?.source ?? null}
+          onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
+          activePanel={
+            mobileDrawerState.open
+              ? mobileDrawerState.tab === 'sheets'
+                ? 'sheets'
+                : 'tools'
+              : null
+          }
+          onOpenSheets={() => toggleMobileToolsPanel('sheets')}
+          onOpenEditor={() => openMobileEditorPanel('edit')}
+          onOpenTools={() => toggleMobileToolsPanel(activeTable ? 'table' : 'format')}
+          onOpenFind={guardAction(() => dialogs.setFindReplaceState({ open: true, mode: 'find' }))}
+        />
+      )}
+
+      {/* Formula Bar (hidden on mobile while MobileCellEditorSheet is open so grid & A,B,C,D headers stay clearly visible) */}
+      <div className={cn('flex-shrink-0 z-50', showMobileEditor && 'hidden md:block')}>
         <Suspense fallback={<FormulaBarSkeleton />}>
           <FormulaBar
             value={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
@@ -1075,6 +1110,7 @@ export const AppRoot: React.FC = () => {
               }
             }}
             selectedCell={activeCell}
+            selectionRange={selectionRange}
             onNameBoxSubmit={guardAction(handleGoTo)}
             onOpenMobileEditor={() => openMobileEditorPanel('edit')}
             activeSheetName={activeSheet.name}
@@ -1124,7 +1160,14 @@ export const AppRoot: React.FC = () => {
             onAutoFit={resizeHandlers.handleAutoFitColumn}
             onAutoFitRow={resizeHandlers.handleAutoFitRow}
             onScrollToActiveCell={() => setForceCenter(false)}
-            onMoveCells={cellHandlers.handleMoveCells}
+            onMoveCells={guardAction(cellHandlers.handleMoveCells)}
+            onCopy={guardAction(clipboardHandlers.handleCopy)}
+            onCut={guardAction(clipboardHandlers.handleCut)}
+            onPaste={guardAction(clipboardHandlers.handlePaste)}
+            hasClipboard={clipboardHandlers.hasClipboard}
+            onAutoSum={guardAction(cellHandlers.handleAutoSum)}
+            onClearSelection={guardAction(cellHandlers.handleClear)}
+            suppressTouchSelectionBar={showMobileEditor || mobileDrawerState.open || isAnyDialogOpen}
             onContextMenu={(e, cellId) => {
               if (activeLiveEdit) {
                 triggerLiveEditWarning(activeLiveEdit);
@@ -1141,6 +1184,7 @@ export const AppRoot: React.FC = () => {
             onFormulaPointRange={handleFormulaPointRange}
             activeSheetName={activeSheet.name}
             isExternalEditBlocking={Boolean((activeLiveEdit && activeLiveEdit.source !== 'grid') || isAnyDialogOpen)}
+            liveEdit={activeLiveEdit}
             onLiveEditChange={setGridLiveEdit}
             onIncompleteFormulaBlur={(cid) => {
               setGuardPulseCount((c) => c + 1);
@@ -1155,6 +1199,7 @@ export const AppRoot: React.FC = () => {
       <MobileCellEditorSheet
         isOpen={showMobileEditor}
         initialView={mobileEditorInitialView}
+        onViewChange={setMobileEditorInitialView}
         onClose={() => {
           setShowMobileEditor(false);
           setMobileLiveEdit(null);
@@ -1166,6 +1211,7 @@ export const AppRoot: React.FC = () => {
         cells={cells}
         currentStyle={activeStyle}
         onToggleStyle={styleHandlers.handleStyleChange}
+        onClearFormats={() => cellHandlers.handleClear('formats')}
         formulaSession={formulaSession}
         onFormulaSessionChange={handleFormulaSessionChange}
         onLiveEditChange={setMobileLiveEdit}
@@ -1314,44 +1360,6 @@ export const AppRoot: React.FC = () => {
           />
         </Suspense>
       </div>
-
-      {/* Mobile Thumb-Zone Bottom Bar (< 768px) */}
-      <MobileBottomBar
-        activeSheetName={activeSheet.name}
-        activeCell={activeCell}
-        stats={selectionStats}
-        hasActiveTable={!!activeTable}
-        isLiveEditing={Boolean(activeLiveEdit)}
-        onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
-        activePanel={
-          showMobileEditor
-            ? mobileEditorInitialView === 'functions'
-              ? 'fx'
-              : 'editor'
-            : mobileDrawerState.open
-            ? mobileDrawerState.tab === 'sheets'
-              ? 'sheets'
-              : 'tools'
-            : null
-        }
-        onOpenSheets={() => toggleMobileToolsPanel('sheets')}
-        onOpenEditor={() => {
-          if (showMobileEditor && mobileEditorInitialView === 'edit') {
-            setShowMobileEditor(false);
-          } else {
-            openMobileEditorPanel('edit');
-          }
-        }}
-        onOpenFunctions={() => {
-          if (showMobileEditor && mobileEditorInitialView === 'functions') {
-            setShowMobileEditor(false);
-          } else {
-            openMobileEditorPanel('functions');
-          }
-        }}
-        onOpenTools={() => toggleMobileToolsPanel(activeTable ? 'table' : 'format')}
-        onOpenFind={guardAction(() => dialogs.setFindReplaceState({ open: true, mode: 'find' }))}
-      />
 
       {/* History Sidebar */}
       <HistorySidebar
