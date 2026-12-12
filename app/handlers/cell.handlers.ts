@@ -1,12 +1,14 @@
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType } from '../../types';
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
-    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula
+    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
+
+const STRICT_NUMERIC_DISPLAY_RE = /^[\s$€£¥+-]?\d[\d,]*(?:\.\d+)?%?$/;
 
 const recalculateSheetFormulas = (nextCells: Record<CellId, CellData>, sheetName: string) => {
     Object.keys(nextCells).forEach(cid => {
@@ -36,6 +38,7 @@ const sanitizeLinkInputUrl = (rawUrl: string): { valid: boolean; normalized: str
 };
 
 interface UseCellHandlersProps {
+    sheets?: Sheet[];
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
     activeSheetId: string;
     activeSheetName: string; 
@@ -51,9 +54,11 @@ interface UseCellHandlersProps {
 }
 
 export const useCellHandlers = ({ 
-    setSheets, activeSheetId, activeSheetName, validations, activeCell, selectionRange, cells, setActiveSheetId, gridSize,
+    sheets, setSheets, activeSheetId, activeSheetName, validations, activeCell, selectionRange, cells, setActiveSheetId, gridSize,
     onNotify, onConfirm, onPrompt
 }: UseCellHandlersProps) => {
+    const sheetsRef = useRef<Sheet[]>(sheets || []);
+    sheetsRef.current = sheets || [];
 
     const handleCellChange = useCallback((id: CellId, rawValue: string) => {
         // Validation Logic
@@ -341,10 +346,6 @@ export const useCellHandlers = ({
             
             recalculateSheetFormulas(nextCells, activeSheetName);
 
-            recalculateSheetFormulas(nextCells, sheet.name);
-
-            recalculateSheetFormulas(nextCells, sheet.name);
-
             return { ...sheet, cells: nextCells };
         }));
     }, [activeSheetId, activeSheetName, setSheets]);
@@ -445,13 +446,9 @@ export const useCellHandlers = ({
 
     const handleDeleteSheet = useCallback(async (sheetId?: string) => {
         const targetId = sheetId || activeSheetId;
-        let currentSheets: Sheet[] = [];
-        setSheets(prev => {
-            currentSheets = prev;
-            return prev;
-        });
+        const currentSheets = sheetsRef.current;
 
-        if (currentSheets.length <= 1) {
+        if (currentSheets.length > 0 && currentSheets.length <= 1) {
             onNotify?.('A workbook must keep at least one visible sheet.', 'warning');
             return;
         }
@@ -475,6 +472,11 @@ export const useCellHandlers = ({
         setSheets(prev => {
             if (prev.length <= 1) return prev;
             const targetIdx = prev.findIndex(s => s.id === targetId);
+            if (targetIdx === -1) return prev;
+            const removed = prev[targetIdx];
+            if (!targetSheet?.name && removed?.name) {
+                deleteSheetInHF(removed.name);
+            }
             const remaining = prev.filter(s => s.id !== targetId);
             
             if (targetId === activeSheetId && remaining.length > 0) {
@@ -502,7 +504,8 @@ export const useCellHandlers = ({
             const copy: Sheet = {
                 ...JSON.parse(JSON.stringify(source)),
                 id: newId,
-                name: baseName
+                name: baseName,
+                tabColor: sanitizeTabColor(source.tabColor)
             };
             syncWorkbookToHyperFormula([{ name: copy.name, cells: copy.cells }], { clearSheetContents: true });
             recalculateSheetFormulas(copy.cells, copy.name);
@@ -514,6 +517,26 @@ export const useCellHandlers = ({
             return next;
         });
     }, [activeSheetId, setActiveSheetId, setSheets]);
+
+    const handleMoveSheet = useCallback((sheetId: string, direction: 'left' | 'right') => {
+        setSheets(prev => {
+            const idx = prev.findIndex(s => s.id === sheetId);
+            if (idx === -1) return prev;
+            const targetIdx = direction === 'left' ? idx - 1 : idx + 1;
+            if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+            const next = [...prev];
+            const [moved] = next.splice(idx, 1);
+            next.splice(targetIdx, 0, moved);
+            return next;
+        });
+    }, [setSheets]);
+
+    const handleSetSheetColor = useCallback((sheetId: string, color?: string) => {
+        const cleanColor = sanitizeTabColor(color);
+        setSheets(prev => prev.map(sheet => (
+            sheet.id === sheetId ? { ...sheet, tabColor: cleanColor } : sheet
+        )));
+    }, [setSheets]);
 
     const handleDataValidationSave = useCallback((rule: ValidationRule | null) => {
         setSheets(prev => prev.map(sheet => {
@@ -559,41 +582,26 @@ export const useCellHandlers = ({
             const rowDelta = targetStart.row - sourceStart.row;
             const colDelta = targetStart.col - sourceStart.col;
 
-            // 1. Copy data to temporary storage to handle overlapping ranges safely
+            // 1. Verify all destinations stay inside valid grid bounds and stage data
             const movedData: Array<{ id: string, cell: CellData, validation?: ValidationRule }> = [];
-            
-            sourceRange.forEach(srcId => {
+            for (const srcId of sourceRange) {
+                const p = parseCellId(srcId);
+                if (!p) continue;
+                const nextCol = p.col + colDelta;
+                const nextRow = p.row + rowDelta;
+                if (nextCol < 0 || nextRow < 0 || nextCol >= gridSize.cols || nextRow >= gridSize.rows) {
+                    return sheet;
+                }
                 const cell = nextCells[srcId];
                 const validation = nextValidations[srcId];
-                
-                const p = parseCellId(srcId);
-                if (p) {
-                    const newId = getCellId(p.col + colDelta, p.row + rowDelta);
-                    
-                    // Adjust formulas
-                    let finalCell = cell;
-                    if (cell && cell.raw && cell.raw.startsWith('=')) {
-                        // For moving, standard excel behavior is usually keeping references absolute 
-                        // unless specifically filling. However, adjusting relative refs 
-                        // is often expected in modern web grid moves to preserve relative logic.
-                        // We will keep raw as is for "Cut/Paste" behavior (Move), 
-                        // unlike Fill which increments.
-                        // Actually, Cut/Paste usually DOES NOT change formula refs inside the moved cell,
-                        // but DOES change refs pointing TO the moved cell (too complex for this MVP).
-                        // We will copy raw as is.
-                        finalCell = { ...cell };
-                    } else if (cell) {
-                        finalCell = { ...cell };
-                    }
+                const newId = getCellId(nextCol, nextRow);
 
-                    if (finalCell) {
-                        movedData.push({ id: newId, cell: { ...finalCell, id: newId }, validation });
-                    } else {
-                        // Mark as empty if source was empty (to overwrite target)
-                        movedData.push({ id: newId, cell: null as any, validation: undefined });
-                    }
+                if (cell) {
+                    movedData.push({ id: newId, cell: { ...cell, id: newId }, validation });
+                } else {
+                    movedData.push({ id: newId, cell: null as any, validation: undefined });
                 }
-            });
+            }
 
             // 2. Clear Source Range
             sourceRange.forEach(srcId => {
@@ -629,7 +637,7 @@ export const useCellHandlers = ({
                 selectionRange: newSelection
             };
         }));
-    }, [activeSheetId, activeSheetName, setSheets]);
+    }, [activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets]);
 
     const handleSelectAll = useCallback(() => {
         setSheets(prevSheets => prevSheets.map(sheet => {
@@ -835,6 +843,13 @@ export const useCellHandlers = ({
             for (let c = minCol; c <= maxCol; c++) {
                 for (let r = gridSize.rows - 1; r >= minRow; r--) {
                     const currId = getCellId(c, r);
+                    if (r + numRows >= gridSize.rows) {
+                        if (nextCells[currId]) {
+                            delete nextCells[currId];
+                            updateCellInHF(currId, '', sheet.name);
+                        }
+                        continue;
+                    }
                     const newId = getCellId(c, r + numRows);
                     if (nextCells[currId]) {
                         let newRaw = nextCells[currId].raw || '';
@@ -1015,9 +1030,13 @@ export const useCellHandlers = ({
             }
 
             rowData.sort((a, b) => {
-                const numA = parseFloat(a.sortVal.replace(/[^0-9.-]+/g, ''));
-                const numB = parseFloat(b.sortVal.replace(/[^0-9.-]+/g, ''));
-                const bothNumeric = !isNaN(numA) && !isNaN(numB) && a.sortVal.trim() !== '' && b.sortVal.trim() !== '';
+                const trimA = a.sortVal.trim();
+                const trimB = b.sortVal.trim();
+                const isNumA = STRICT_NUMERIC_DISPLAY_RE.test(trimA);
+                const isNumB = STRICT_NUMERIC_DISPLAY_RE.test(trimB);
+                const numA = isNumA ? parseFloat(trimA.replace(/[^0-9.-]+/g, '')) : NaN;
+                const numB = isNumB ? parseFloat(trimB.replace(/[^0-9.-]+/g, '')) : NaN;
+                const bothNumeric = isNumA && isNumB && !isNaN(numA) && !isNaN(numB);
 
                 let cmp = 0;
                 if (bothNumeric) {
@@ -1426,9 +1445,13 @@ export const useCellHandlers = ({
                 if (!a.sortVal && !b.sortVal) return 0;
                 if (!a.sortVal) return 1;
                 if (!b.sortVal) return -1;
-                const numA = parseFloat(a.sortVal.replace(/[^0-9.-]+/g, ''));
-                const numB = parseFloat(b.sortVal.replace(/[^0-9.-]+/g, ''));
-                const bothNumeric = !isNaN(numA) && !isNaN(numB) && a.sortVal.trim() !== '' && b.sortVal.trim() !== '';
+                const trimA = a.sortVal.trim();
+                const trimB = b.sortVal.trim();
+                const isNumA = STRICT_NUMERIC_DISPLAY_RE.test(trimA);
+                const isNumB = STRICT_NUMERIC_DISPLAY_RE.test(trimB);
+                const numA = isNumA ? parseFloat(trimA.replace(/[^0-9.-]+/g, '')) : NaN;
+                const numB = isNumB ? parseFloat(trimB.replace(/[^0-9.-]+/g, '')) : NaN;
+                const bothNumeric = isNumA && isNumB && !isNaN(numA) && !isNaN(numB);
                 const cmp = bothNumeric ? numA - numB : a.sortVal.localeCompare(b.sortVal);
                 return order === 'desc' ? -cmp : cmp;
             });
@@ -1513,9 +1536,14 @@ export const useCellHandlers = ({
     const handleInsertSparkline = useCallback(async (sparkType: SparklineType) => {
         const targetId = activeCell || 'A1';
         const pos = parseCellId(targetId) || { col: 0, row: 0 };
-        const defaultSource = pos.col > 0
+        const selectedRectRef = selectionRange && selectionRange.length > 1
+            ? formatSelectionReference(selectionRange, targetId)
+            : '';
+        const defaultSource = selectedRectRef && selectedRectRef.includes(':')
+            ? selectedRectRef
+            : pos.col > 0
             ? `${getCellId(Math.max(0, pos.col - 3), pos.row)}:${getCellId(pos.col - 1, pos.row)}`
-            : 'A1:D1';
+            : 'B2:D2';
 
         const sourceRange = onPrompt
             ? await onPrompt({
@@ -1527,6 +1555,11 @@ export const useCellHandlers = ({
               })
             : defaultSource;
         if (!sourceRange || !sourceRange.trim()) return;
+        const validRange = isValidCellOrRangeRef(sourceRange);
+        if (!validRange) {
+            onNotify?.('Enter a valid source range (e.g. B2:D2).', 'warning');
+            return;
+        }
 
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
@@ -1534,12 +1567,12 @@ export const useCellHandlers = ({
                 ...sheet,
                 sparklines: {
                     ...(sheet.sparklines || {}),
-                    [targetId]: { type: sparkType, sourceRange: sourceRange.trim().toUpperCase() }
+                    [targetId]: { type: sparkType, sourceRange: validRange }
                 }
             };
         }));
         onNotify?.(`Added ${sparkType} sparkline to ${targetId}.`, 'success');
-    }, [activeCell, activeSheetId, setSheets, onPrompt, onNotify]);
+    }, [activeCell, selectionRange, activeSheetId, setSheets, onPrompt, onNotify]);
 
     return {
         handleCellChange,
@@ -1569,6 +1602,8 @@ export const useCellHandlers = ({
         handleRenameSheet,
         handleDeleteSheet,
         handleDuplicateSheet,
+        handleMoveSheet,
+        handleSetSheetColor,
         handleDataValidationSave,
         handleSaveComment,
         handleDeleteComment,

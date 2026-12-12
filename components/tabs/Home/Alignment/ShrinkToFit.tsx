@@ -12,9 +12,9 @@ const ShrinkToFit: React.FC<ShrinkToFitProps> = ({ onAutoFitRowHeight, onAutoFit
         icon={<Scaling size={16} className="text-slate-600" />}
         onClick={() => {
             if (onAutoFitColWidth) onAutoFitColWidth();
-            // onAutoFitRowHeight can also be called if needed, but primary use is width
+            if (onAutoFitRowHeight) onAutoFitRowHeight();
         }}
-        title="Auto Fit Content"
+        title="Auto Fit Content (Column & Row)"
     />
 );
 

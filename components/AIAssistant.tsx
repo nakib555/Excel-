@@ -72,11 +72,26 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
         signal: controller.signal,
       });
 
-      const payload = await res.json();
+      const rawResponseBody = await res.text();
       if (controller.signal.aborted || !isOpenRef.current) return;
 
+      let payload: any = null;
+      if (rawResponseBody) {
+        try {
+          payload = JSON.parse(rawResponseBody);
+        } catch {
+          payload = null;
+        }
+      }
+
       if (!res.ok) {
-        throw new Error(payload?.error || 'Failed to generate content');
+        throw new Error(
+          payload?.error ||
+            (res.status === 503 ? 'AI service is not configured.' : `Request failed (HTTP ${res.status}).`)
+        );
+      }
+      if (!payload || typeof payload !== 'object') {
+        throw new Error('Unexpected response format from AI service.');
       }
 
       const rawText = typeof payload?.text === 'string' ? payload.text.trim() : '';

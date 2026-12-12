@@ -22,6 +22,7 @@ import {
   getFunctionAutocompleteToken,
   FormulaPointSession,
   useOverlayLayer,
+  formatSelectionReference,
 } from '../utils';
 import { Tooltip } from './shared';
 import AutocompleteList from './AutocompleteList';
@@ -134,12 +135,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     return isExpanded ? textareaRef.current : inputRef.current;
   }, [isExpanded]);
 
-  const selectionRangeLabel = useMemo(() => {
-    if (selectionRange && selectionRange.length > 1) {
-      return `${selectionRange[0]}:${selectionRange[selectionRange.length - 1]}`;
-    }
-    return selectedCell || '';
-  }, [selectionRange, selectedCell]);
+  const selectionRangeLabel = useMemo(
+    () => formatSelectionReference(selectionRange, selectedCell),
+    [selectionRange, selectedCell]
+  );
 
   // Sync name box & baseline value when selected cell/range changes or external stored value updates while idle
   useEffect(() => {
@@ -574,7 +573,14 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               ref={nameBoxRef}
               type="text"
               aria-label="Cell reference"
-              className="w-[78px] md:w-28 h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-1.5 pr-5 text-center uppercase placeholder:text-slate-400"
+              className={cn(
+                'h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-2 pr-5 text-center uppercase placeholder:text-slate-400',
+                nameBoxValue.length > 7
+                  ? 'w-[116px] md:w-36'
+                  : nameBoxValue.length > 4
+                  ? 'w-[96px] md:w-32'
+                  : 'w-[82px] md:w-28'
+              )}
               value={nameBoxValue}
               onMouseDown={(e) => {
                 if (externalLiveEdit || isDirtyLocal) {

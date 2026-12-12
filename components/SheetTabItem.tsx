@@ -2,14 +2,29 @@ import React, { memo, useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { Tooltip } from './shared';
-import { Edit2, Trash2, Copy, MoreHorizontal } from 'lucide-react';
+import { Edit2, Trash2, Copy, MoreHorizontal, ArrowLeft, ArrowRight, Palette, Ban } from 'lucide-react';
 import { usePointPosition, useOverlayLayer } from '../utils';
+
+export const SHEET_TAB_COLORS = [
+    '#2563eb', // Royal Blue
+    '#059669', // Emerald
+    '#d97706', // Amber
+    '#dc2626', // Crimson
+    '#7c3aed', // Violet
+    '#0891b2', // Cyan
+    '#db2777', // Pink
+];
+
+const MENU_FALLBACK_SIZE = { width: 212, height: 270 };
 
 interface SheetTabItemProps {
     id: string;
     name: string;
+    tabColor?: string;
     isActive: boolean;
     canDelete: boolean;
+    canMoveLeft?: boolean;
+    canMoveRight?: boolean;
     isMenuOpen?: boolean;
     menuPos?: { x: number, y: number } | null;
     onOpenMenu?: (pos: { x: number, y: number }) => void;
@@ -18,13 +33,19 @@ interface SheetTabItemProps {
     onRename?: (id: string, newName: string) => void;
     onDelete?: (id: string) => void;
     onDuplicate?: (id: string) => void;
+    onMoveLeft?: (id: string) => void;
+    onMoveRight?: (id: string) => void;
+    onSetColor?: (id: string, color?: string) => void;
 }
 
 const SheetTabItem = ({ 
     id, 
     name, 
+    tabColor,
     isActive, 
     canDelete, 
+    canMoveLeft = false,
+    canMoveRight = false,
     isMenuOpen = false,
     menuPos = null,
     onOpenMenu,
@@ -32,15 +53,19 @@ const SheetTabItem = ({
     onClick, 
     onRename, 
     onDelete, 
-    onDuplicate 
+    onDuplicate,
+    onMoveLeft,
+    onMoveRight,
+    onSetColor
 }: SheetTabItemProps) => {
     const [isEditing, setIsEditing] = useState(false);
     const [editValue, setEditValue] = useState(name);
     const inputRef = useRef<HTMLInputElement>(null);
     const tabRef = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
+    const skipBlurCommitRef = useRef(false);
 
-    const computedMenuPos = usePointPosition(isMenuOpen, menuPos, menuRef, { width: 192, height: 170 });
+    const computedMenuPos = usePointPosition(isMenuOpen, menuPos, menuRef, MENU_FALLBACK_SIZE);
 
     useEffect(() => {
         setEditValue(name);
@@ -48,6 +73,7 @@ const SheetTabItem = ({
 
     useEffect(() => {
         if (isEditing && inputRef.current) {
+            skipBlurCommitRef.current = false;
             inputRef.current.focus();
             inputRef.current.select();
         }
@@ -82,6 +108,12 @@ const SheetTabItem = ({
     }, [isMenuOpen, onCloseMenu]);
 
     const handleCommitRename = () => {
+        if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
+            setEditValue(name);
+            setIsEditing(false);
+            return;
+        }
         setIsEditing(false);
         const trimmed = editValue.trim();
         if (trimmed && trimmed !== name && onRename) {
@@ -99,6 +131,7 @@ const SheetTabItem = ({
         } else if (e.key === 'Escape') {
             e.preventDefault();
             e.stopPropagation();
+            skipBlurCommitRef.current = true;
             setEditValue(name);
             setIsEditing(false);
         }
@@ -114,10 +147,16 @@ const SheetTabItem = ({
     const handleMoreClick = (e: React.MouseEvent) => {
         e.stopPropagation();
         onClick(id);
+        if (isMenuOpen) {
+            onCloseMenu?.();
+            return;
+        }
         const rect = tabRef.current?.getBoundingClientRect();
-        const pos = rect ? { x: rect.left, y: Math.max(12, rect.top - 150) } : { x: e.clientX, y: e.clientY };
+        const pos = rect ? { x: rect.left, y: Math.max(8, rect.top - 4) } : { x: e.clientX, y: e.clientY };
         onOpenMenu?.(pos);
     };
+
+    const accentColor = tabColor || (isActive ? '#2563eb' : 'transparent');
 
     return (
         <>
@@ -131,13 +170,17 @@ const SheetTabItem = ({
                       setEditValue(name);
                   }}
                   onContextMenu={handleContextMenu}
+                  style={{
+                      borderTopColor: accentColor,
+                      backgroundColor: !isActive && tabColor ? `${tabColor}14` : undefined,
+                  }}
                   className={`
-                    group flex items-center px-3 py-1.5 text-xs font-medium transition-all flex-shrink-0
-                    min-w-[100px] justify-between relative cursor-pointer gap-1.5
+                    group flex items-center px-2.5 md:px-3 py-1 md:py-1.5 text-xs font-medium transition-all flex-shrink-0
+                    min-w-[84px] md:min-w-[100px] justify-between relative cursor-pointer gap-1.5
                     rounded-t-md border-t-2 select-none
                     ${isActive 
-                      ? 'bg-white text-blue-700 shadow-xs border-t-blue-600 font-semibold' 
-                      : 'bg-transparent text-slate-600 hover:bg-slate-200 hover:text-slate-800 border-t-transparent'
+                      ? 'bg-white text-slate-900 shadow-xs font-semibold' 
+                      : 'bg-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
                     }
                   `}
                 >
@@ -145,6 +188,7 @@ const SheetTabItem = ({
                       <input 
                           ref={inputRef}
                           type="text"
+                          aria-label={`Rename ${name}`}
                           value={editValue}
                           onChange={(e) => setEditValue(e.target.value)}
                           onBlur={handleCommitRename}
@@ -154,13 +198,26 @@ const SheetTabItem = ({
                       />
                   ) : (
                       <>
-                          <span className="truncate max-w-[120px] pointer-events-none">{name}</span>
+                          <span className="flex items-center gap-1.5 min-w-0 pointer-events-none">
+                              {tabColor && (
+                                  <span
+                                      className="w-2 h-2 rounded-full shrink-0"
+                                      style={{ backgroundColor: tabColor }}
+                                  />
+                              )}
+                              <span
+                                  className="truncate max-w-[110px] md:max-w-[125px]"
+                                  style={isActive && !tabColor ? { color: '#1d4ed8' } : undefined}
+                              >
+                                  {name}
+                              </span>
+                          </span>
                           <button
                               type="button"
                               aria-label={`Options for ${name}`}
                               onClick={handleMoreClick}
                               className={`p-0.5 rounded hover:bg-slate-300/60 text-slate-400 hover:text-slate-700 transition-opacity ${
-                                  isActive ? 'opacity-70 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+                                  isActive ? 'opacity-85 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
                               }`}
                               title="Sheet options"
                           >
@@ -174,7 +231,8 @@ const SheetTabItem = ({
             {isMenuOpen && menuPos && computedMenuPos && createPortal(
                 <div 
                     ref={menuRef}
-                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-48 max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+                    data-sheet-tab-menu="true"
+                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
                     style={{
                         top: computedMenuPos.top,
                         left: computedMenuPos.left,
@@ -184,8 +242,9 @@ const SheetTabItem = ({
                     }}
                     onClick={(e) => e.stopPropagation()}
                 >
-                    <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 truncate">
-                        {name}
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center gap-1.5">
+                        {tabColor && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tabColor }} />}
+                        <span className="truncate">{name}</span>
                     </div>
                     <button
                         type="button"
@@ -210,6 +269,81 @@ const SheetTabItem = ({
                         <Copy size={13} className="text-blue-600" />
                         <span>Duplicate</span>
                     </button>
+                    {(onMoveLeft || onMoveRight) && (
+                        <div className="grid grid-cols-2 gap-1 px-1 py-0.5">
+                            <button
+                                type="button"
+                                disabled={!canMoveLeft}
+                                onClick={() => {
+                                    onCloseMenu?.();
+                                    if (canMoveLeft) onMoveLeft?.(id);
+                                }}
+                                className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] transition-colors ${
+                                    canMoveLeft
+                                        ? 'text-slate-700 hover:bg-slate-100 cursor-pointer'
+                                        : 'text-slate-300 cursor-not-allowed'
+                                }`}
+                            >
+                                <ArrowLeft size={12} />
+                                <span>Move Left</span>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={!canMoveRight}
+                                onClick={() => {
+                                    onCloseMenu?.();
+                                    if (canMoveRight) onMoveRight?.(id);
+                                }}
+                                className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] transition-colors ${
+                                    canMoveRight
+                                        ? 'text-slate-700 hover:bg-slate-100 cursor-pointer'
+                                        : 'text-slate-300 cursor-not-allowed'
+                                }`}
+                            >
+                                <span>Move Right</span>
+                                <ArrowRight size={12} />
+                            </button>
+                        </div>
+                    )}
+                    {onSetColor && (
+                        <div className="border-t border-slate-100 my-1 pt-1.5 px-2 pb-1">
+                            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                                <Palette size={11} />
+                                <span>Tab Color</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1">
+                                <button
+                                    type="button"
+                                    aria-label="Clear tab color"
+                                    title="No color"
+                                    onClick={() => {
+                                        onCloseMenu?.();
+                                        onSetColor(id, undefined);
+                                    }}
+                                    className={`w-5 h-5 rounded-full border flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer ${
+                                        !tabColor ? 'ring-2 ring-blue-600 ring-offset-1 border-blue-500' : 'border-slate-300'
+                                    }`}
+                                >
+                                    <Ban size={10} />
+                                </button>
+                                {SHEET_TAB_COLORS.map((c) => (
+                                    <button
+                                        key={c}
+                                        type="button"
+                                        aria-label={`Set tab color ${c}`}
+                                        onClick={() => {
+                                            onCloseMenu?.();
+                                            onSetColor(id, c);
+                                        }}
+                                        style={{ backgroundColor: c }}
+                                        className={`w-4 h-4 rounded-full transition-transform hover:scale-110 cursor-pointer ${
+                                            tabColor === c ? 'ring-2 ring-slate-900 ring-offset-1' : 'ring-1 ring-black/10'
+                                        }`}
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     <div className="border-t border-slate-100 my-1" />
                     <button
                         type="button"

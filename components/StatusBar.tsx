@@ -13,6 +13,7 @@ import { cn } from '../utils';
 
 interface StatusBarProps {
   selectionCount: number;
+  activeSelectionRef?: string;
   stats: { sum: number; count: number; average: number; hasNumeric: boolean } | null;
   zoom: number;
   onZoomChange: (value: number) => void;
@@ -29,6 +30,8 @@ interface StatusBarProps {
 }
 
 const StatusBar: React.FC<StatusBarProps> = ({
+  selectionCount,
+  activeSelectionRef,
   stats,
   zoom,
   onZoomChange,
@@ -62,10 +65,10 @@ const StatusBar: React.FC<StatusBarProps> = ({
           onBlockedWhileEditing?.();
         }
       }}
-      className="hidden md:flex h-8 bg-white text-slate-600 border-t border-slate-200 items-center justify-between px-3 md:px-4 text-[11px] select-none z-50"
+      className="flex h-8 bg-white text-slate-600 border-t border-slate-200 items-center justify-between px-2.5 md:px-4 text-[11px] select-none z-50 pb-safe"
     >
-      {/* Left: Undo/Redo, Gridlines & Shortcuts */}
-      <div className="flex items-center gap-3 overflow-hidden">
+      {/* Left: Desktop/Tablet Undo/Redo, Gridlines & Shortcuts */}
+      <div className="hidden md:flex items-center gap-3 overflow-hidden">
         <div className="flex items-center gap-0.5">
           <Tooltip content="Undo (Ctrl+Z)" side="top">
             <button
@@ -119,10 +122,30 @@ const StatusBar: React.FC<StatusBarProps> = ({
         </Tooltip>
       </div>
 
-      {/* Right: Unboxed Selection Summary + Zoom Controls */}
-      <div className="flex items-center gap-4">
+      {/* Left (Mobile): Selection ref + summary stats */}
+      <div className="flex md:hidden items-center gap-2 min-w-0 overflow-x-auto no-scrollbar text-[11px] font-mono tabular-nums">
+        <span className="font-semibold text-slate-700 shrink-0">
+          {activeSelectionRef || 'Ready'}
+        </span>
+        {stats && selectionCount > 1 && (
+          <>
+            <span className="text-slate-300 shrink-0">·</span>
+            <span className="text-slate-500 shrink-0">
+              Cnt <strong className="text-slate-800">{stats.count}</strong>
+            </span>
+            {stats.hasNumeric && (
+              <span className="text-slate-500 shrink-0">
+                Sum <strong className="text-blue-700">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+              </span>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Right: Desktop/Tablet Selection Summary + Mobile/Tablet Resize + Zoom Controls */}
+      <div className="flex items-center gap-2 md:gap-4 shrink-0">
         {stats && (
-          <div className="flex items-center gap-2 text-slate-600 font-mono tabular-nums text-[11px]">
+          <div className="hidden md:flex items-center gap-2 text-slate-600 font-mono tabular-nums text-[11px]">
             {stats.hasNumeric && (
               <span>
                 <span className="text-slate-400 font-sans uppercase text-[10px] mr-1">Avg</span>
@@ -144,13 +167,27 @@ const StatusBar: React.FC<StatusBarProps> = ({
           </div>
         )}
 
-        <div className="lg:hidden flex items-center border-l border-slate-200 pl-3">
+        <div className="flex items-center gap-1 md:hidden">
+          <button
+            type="button"
+            aria-label="Toggle gridlines"
+            onClick={onToggleGridlines}
+            className={cn(
+              'p-1 rounded transition-colors cursor-pointer',
+              showGridlines ? 'text-blue-700 bg-blue-50' : 'text-slate-500 hover:bg-slate-100'
+            )}
+          >
+            <Grid3X3 size={13} />
+          </button>
+        </div>
+
+        <div className="lg:hidden flex items-center border-l border-slate-200 pl-2 md:pl-3">
           <Tooltip content="Resize Cell" side="top">
             <button
               type="button"
               aria-label="Resize active cell"
               onClick={onToggleMobileResize}
-              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors"
+              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
             >
               <Scaling size={14} />
             </button>
@@ -158,14 +195,14 @@ const StatusBar: React.FC<StatusBarProps> = ({
         </div>
 
         {/* Zoom Controls */}
-        <div className="flex items-center gap-1.5 pl-3 border-l border-slate-200">
+        <div className="flex items-center gap-1 md:gap-1.5 pl-2 md:pl-3 border-l border-slate-200">
           <Tooltip content="Zoom Out" side="top">
             <button
               type="button"
               aria-label="Zoom out"
               onClick={handleZoomOut}
               disabled={zoom <= 0.25}
-              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors"
+              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Minus size={13} />
             </button>
@@ -194,7 +231,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
             <button
               type="button"
               onClick={() => onZoomChange(1)}
-              className="min-w-[2.75rem] text-center font-mono font-semibold text-slate-700 tabular-nums text-[11px] hover:bg-slate-100 rounded py-0.5 transition-colors"
+              className="min-w-[2.5rem] md:min-w-[2.75rem] text-center font-mono font-semibold text-slate-700 tabular-nums text-[11px] hover:bg-slate-100 rounded py-0.5 transition-colors cursor-pointer"
             >
               {displayZoom}%
             </button>
@@ -206,7 +243,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               aria-label="Zoom in"
               onClick={handleZoomIn}
               disabled={zoom >= 4}
-              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors"
+              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Plus size={13} />
             </button>

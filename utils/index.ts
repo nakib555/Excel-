@@ -10,3 +10,5 @@ export * from './gridFilter';
 export * from './chartData';
 export * from './formulaSelection';
 export * from './useOverlayLayer';
+export * from './workbookHelpers';
+export * from './resizeHelpers';

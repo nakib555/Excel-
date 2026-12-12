@@ -148,6 +148,7 @@ export interface Sheet {
   columnFilters?: Record<number, ColumnFilterCriteria>;
   sparklines?: Record<CellId, SparklineConfig>;
   charts?: SheetChart[];
+  tabColor?: string;
 }
 
 export interface Revision {

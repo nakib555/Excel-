@@ -32,6 +32,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
   const [matchCase, setMatchCase] = useState(false);
   const [matchEntire, setMatchEntire] = useState(false);
   const [gotoRef, setGotoRef] = useState('');
+  const [findError, setFindError] = useState<string | null>(null);
   const [gotoError, setGotoError] = useState<string | null>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [gotoPreview, setGotoPreview] = useState<{ id: string, value: string } | null>(null);
@@ -45,6 +46,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
         setFindText('');
         setReplaceText('');
         setResults([]);
+        setFindError(null);
         setGotoRef('');
         setGotoError(null);
         setGotoPreview(null);
@@ -123,6 +125,26 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
       if (onHighlight) onHighlight(id);
   };
 
+  const handleFindSubmit = () => {
+      if (!findText.trim()) {
+          setFindError('Enter text or a value to search for.');
+          inputRef.current?.focus();
+          return;
+      }
+      setFindError(null);
+      onFind(findText, matchCase, matchEntire);
+  };
+
+  const handleReplaceSubmit = (replaceAll: boolean) => {
+      if (!findText.trim()) {
+          setFindError('Enter the text you want to find and replace.');
+          inputRef.current?.focus();
+          return;
+      }
+      setFindError(null);
+      onReplace(findText, replaceText, matchCase, matchEntire, replaceAll);
+  };
+
   const handleGoToSubmit = () => {
       const normalized = gotoRef.trim().toUpperCase();
       if (!normalized || !parseCellId(normalized)) {
@@ -175,7 +197,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
 
                     {/* Segmented Control */}
                     <div className="px-5 pt-5 pb-2 flex-shrink-0">
-                        <div className="flex p-1 bg-slate-100/80 rounded-xl relative select-none">
+                        <div role="tablist" aria-label="Find and replace modes" className="flex p-1 bg-slate-100/80 rounded-xl relative select-none">
                             {TABS.map(tab => {
                                 const isActive = activeTab === tab.id;
                                 const Icon = tab.icon;
@@ -183,8 +205,11 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                     <Tooltip key={tab.id} content={tab.label} delayDuration={500}>
                                         <button
                                             type="button"
+                                            role="tab"
+                                            aria-selected={isActive}
                                             onClick={() => {
                                                 setActiveTab(tab.id as any);
+                                                setFindError(null);
                                                 setGotoError(null);
                                             }}
                                             className={cn(
@@ -290,24 +315,36 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                     <div className="flex flex-col gap-4">
                                         {/* Search Input */}
                                         <div className="space-y-2">
-                                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Find what</label>
+                                            <label htmlFor="find-replace-query" className="text-xs font-bold text-slate-500 uppercase tracking-wider ml-1">Find what</label>
                                             <div className="relative group">
                                                 <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary-500 transition-colors" />
                                                 <input 
+                                                    id="find-replace-query"
                                                     ref={inputRef}
                                                     type="text" 
                                                     value={findText}
-                                                    onChange={(e) => setFindText(e.target.value)}
-                                                    className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/10 transition-all text-slate-800"
+                                                    onChange={(e) => {
+                                                        setFindText(e.target.value);
+                                                        if (findError) setFindError(null);
+                                                    }}
+                                                    className={cn(
+                                                        "w-full pl-10 pr-4 py-3 bg-slate-50 border rounded-xl text-sm font-medium focus:outline-none focus:ring-4 transition-all text-slate-800",
+                                                        findError
+                                                            ? "border-red-400 focus:border-red-500 focus:ring-red-500/10"
+                                                            : "border-slate-200 focus:border-primary-500 focus:ring-primary-500/10"
+                                                    )}
                                                     placeholder="Search text or number..."
                                                     onKeyDown={(e) => {
                                                         if (e.key === 'Enter') {
                                                             e.preventDefault();
-                                                            onFind(findText, matchCase, matchEntire);
+                                                            handleFindSubmit();
                                                         }
                                                     }}
                                                 />
                                             </div>
+                                            {findError && (
+                                                <p role="alert" className="text-xs font-medium text-red-600 ml-1">{findError}</p>
+                                            )}
                                         </div>
 
                                         {/* Replace Input */}
@@ -330,18 +367,18 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                         {/* Options */}
                                         <div className="flex gap-4 pt-1 px-1">
                                             <label className="flex items-center gap-2 cursor-pointer group select-none">
-                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all", matchCase ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
+                                                <input type="checkbox" className="sr-only peer" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
+                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchCase ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
                                                     {matchCase && <Check size={10} className="text-white stroke-[4]" />}
                                                 </div>
                                                 <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Match case</span>
-                                                <input type="checkbox" className="hidden" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
                                             </label>
                                             <label className="flex items-center gap-2 cursor-pointer group select-none">
-                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all", matchEntire ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
+                                                <input type="checkbox" className="sr-only peer" checked={matchEntire} onChange={(e) => setMatchEntire(e.target.checked)} />
+                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchEntire ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
                                                     {matchEntire && <Check size={10} className="text-white stroke-[4]" />}
                                                 </div>
                                                 <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Whole cell</span>
-                                                <input type="checkbox" className="hidden" checked={matchEntire} onChange={(e) => setMatchEntire(e.target.checked)} />
                                             </label>
                                         </div>
 
@@ -359,24 +396,26 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                         {results.map((res, i) => (
                                                             <div 
                                                                 key={`${res.id}-${i}`}
-                                                                onClick={() => handleResultClick(res.id)}
-                                                                className="flex items-center gap-3 p-2 hover:bg-primary-50 rounded-lg cursor-pointer group transition-colors border-b border-slate-50 last:border-0"
+                                                                className="flex items-center gap-1 hover:bg-primary-50 rounded-lg group transition-colors border-b border-slate-50 last:border-0 pr-1"
                                                             >
-                                                                <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 group-hover:bg-white group-hover:border-primary-200 group-hover:text-primary-700 transition-colors w-10 text-center flex-shrink-0">
-                                                                    {res.id}
-                                                                </span>
-                                                                <span className="text-sm text-slate-700 truncate flex-1">
-                                                                    {highlightMatch(res.content, findText)}
-                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleResultClick(res.id)}
+                                                                    className="flex-1 min-w-0 flex items-center gap-3 p-2 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+                                                                >
+                                                                    <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 group-hover:bg-white group-hover:border-primary-200 group-hover:text-primary-700 transition-colors w-10 text-center flex-shrink-0">
+                                                                        {res.id}
+                                                                    </span>
+                                                                    <span className="text-sm text-slate-700 truncate flex-1">
+                                                                        {highlightMatch(res.content, findText)}
+                                                                    </span>
+                                                                </button>
                                                                 <Tooltip content="Highlight">
                                                                     <button
                                                                         type="button"
                                                                         aria-label={`Highlight ${res.id}`}
-                                                                        onClick={(e) => {
-                                                                            e.stopPropagation();
-                                                                            handleResultClick(res.id);
-                                                                        }}
-                                                                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 p-1 text-primary-500 hover:bg-white rounded transition-all"
+                                                                        onClick={() => handleResultClick(res.id)}
+                                                                        className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 p-1.5 text-primary-500 hover:bg-white rounded transition-all cursor-pointer"
                                                                     >
                                                                         <Eye size={14} />
                                                                     </button>
@@ -408,7 +447,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                         {activeTab === 'find' && (
                             <button 
                                 type="button"
-                                onClick={() => onFind(findText, matchCase, matchEntire)}
+                                onClick={handleFindSubmit}
                                 className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
                             >
                                 Find Next
@@ -418,14 +457,14 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                             <>
                                 <button 
                                     type="button"
-                                    onClick={() => onReplace(findText, replaceText, matchCase, matchEntire, true)}
+                                    onClick={() => handleReplaceSubmit(true)}
                                     className="px-5 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                 >
                                     Replace All
                                 </button>
                                 <button 
                                     type="button"
-                                    onClick={() => onReplace(findText, replaceText, matchCase, matchEntire, false)}
+                                    onClick={() => handleReplaceSubmit(false)}
                                     className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                 >
                                     Replace

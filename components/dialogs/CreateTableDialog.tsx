@@ -161,18 +161,18 @@ const CreateTableDialog: React.FC<CreateTableDialogProps> = ({
                         </div>
                         
                         <label className="flex items-center gap-3 cursor-pointer group select-none p-2 -mx-2 rounded-lg hover:bg-slate-50 transition-colors">
-                            <div className={cn(
-                                "w-5 h-5 rounded border-2 flex items-center justify-center transition-all",
-                                hasHeaders ? "bg-blue-600 border-blue-600" : "bg-white border-slate-300 group-hover:border-blue-400"
-                            )}>
-                                {hasHeaders && <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }}><ArrowUp size={12} className="text-white rotate-45 stroke-[4]" /></motion.div>}
-                            </div>
                             <input 
                                 type="checkbox" 
                                 checked={hasHeaders} 
                                 onChange={(e) => setHasHeaders(e.target.checked)}
-                                className="hidden"
+                                className="sr-only peer"
                             />
+                            <div className={cn(
+                                "w-5 h-5 rounded border-2 flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1",
+                                hasHeaders ? "bg-blue-600 border-blue-600" : "bg-white border-slate-300 group-hover:border-blue-400"
+                            )}>
+                                {hasHeaders && <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }}><ArrowUp size={12} className="text-white rotate-45 stroke-[4]" /></motion.div>}
+                            </div>
                             <span className="text-[13px] font-medium text-slate-700">My table has headers</span>
                         </label>
                     </div>

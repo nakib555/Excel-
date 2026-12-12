@@ -1,6 +1,29 @@
-
 import { CellData } from '../types';
 import { parseCellId, getCellId } from './helpers';
+
+const PLAIN_SIGNED_NUMBER_RE = /^[+-]\d+(?:\.\d+)?$/;
+const CSV_FORMULA_PREFIX_RE = /^[=@\t\r]/;
+const CSV_LEADING_WS_FORMULA_RE = /^[ \t\r\n]+[=@+-]/;
+
+/**
+ * Neutralizes spreadsheet formula triggers in exported CSV cells
+ * while leaving legitimate plain signed numbers (e.g. -42.5) intact.
+ */
+export const sanitizeCsvCell = (rawValue: unknown): string => {
+  const str = String(rawValue ?? '');
+  if (!str) return '';
+
+  const needsPrefix =
+    CSV_FORMULA_PREFIX_RE.test(str) ||
+    CSV_LEADING_WS_FORMULA_RE.test(str) ||
+    ((str.startsWith('+') || str.startsWith('-')) && !PLAIN_SIGNED_NUMBER_RE.test(str.trim()));
+
+  const safe = needsPrefix ? `'${str}` : str;
+  if (safe.search(/[",\r\n]/) >= 0) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+};
 
 export const generateCsv = (cells: Record<string, CellData>): string => {
   let maxRow = 0;
@@ -21,22 +44,13 @@ export const generateCsv = (cells: Record<string, CellData>): string => {
 
   // 2. Build CSV Content
   let csvContent = "";
-  
+
   for (let r = 0; r <= maxRow; r++) {
     const rowValues: string[] = [];
     for (let c = 0; c <= maxCol; c++) {
       const cellId = getCellId(c, r);
       const cell = cells[cellId];
-      let val = cell?.value || ""; 
-
-      // Convert to string just in case
-      val = String(val);
-
-      // CSV Escaping: If contains quotes, commas, or newlines
-      if (val.search(/["|,\n]/g) >= 0) {
-        val = `"${val.replace(/"/g, '""')}"`;
-      }
-      rowValues.push(val);
+      rowValues.push(sanitizeCsvCell(cell?.value ?? ''));
     }
     csvContent += rowValues.join(",") + "\n";
   }

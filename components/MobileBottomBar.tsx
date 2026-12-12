@@ -15,6 +15,7 @@ interface MobileBottomBarProps {
   activeSheetName: string;
   activeCell: string | null;
   stats?: SelectionStatsSummary | null;
+  hideStatsBar?: boolean;
   hasActiveTable?: boolean;
   activePanel?: ActiveMobilePanel;
   onOpenSheets: () => void;
@@ -35,6 +36,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   activeSheetName,
   activeCell,
   stats,
+  hideStatsBar = false,
   hasActiveTable = false,
   activePanel = null,
   onOpenSheets,
@@ -141,8 +143,8 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         </button>
       </nav>
 
-      {/* Compact Selection Stats Strip (parity with Desktop StatusBar) */}
-      {stats && stats.count > 1 && (
+      {/* Compact Selection Stats Strip (shown when bottom StatusBar is hidden behind a drawer) */}
+      {!hideStatsBar && stats && stats.count > 1 && (
         <div className="px-3 py-1 bg-blue-50/60 border-t border-slate-200/70 flex items-center justify-between text-[11px] text-slate-600 font-mono tabular-nums overflow-x-auto no-scrollbar gap-3">
           <span>
             Count: <strong className="text-slate-900">{stats.count}</strong>

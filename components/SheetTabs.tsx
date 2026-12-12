@@ -1,9 +1,9 @@
-
 import React, { useRef, useState, useEffect, memo, useCallback } from 'react';
-import { Plus, ChevronLeft, ChevronRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Plus, ChevronLeft, ChevronRight, List, Check } from 'lucide-react';
 import { Sheet } from '../types';
 import SheetTabItem from './SheetTabItem';
-import { cn } from '../utils';
+import { cn, useSmartPosition, useOverlayLayer } from '../utils';
 import { Tooltip } from './shared';
 
 interface SheetTabsProps {
@@ -14,6 +14,8 @@ interface SheetTabsProps {
   onRename?: (id: string, newName: string) => void;
   onDelete?: (id: string) => void;
   onDuplicate?: (id: string) => void;
+  onMoveSheet?: (id: string, direction: 'left' | 'right') => void;
+  onSetSheetColor?: (id: string, color?: string) => void;
   isLiveEditing?: boolean;
   onBlockedWhileEditing?: () => void;
 }
@@ -26,16 +28,56 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
   onRename,
   onDelete,
   onDuplicate,
+  onMoveSheet,
+  onSetSheetColor,
   isLiveEditing = false,
   onBlockedWhileEditing
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const allSheetsBtnRef = useRef<HTMLButtonElement>(null);
+  const allSheetsMenuRef = useRef<HTMLDivElement>(null);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
   const [showRightArrow, setShowRightArrow] = useState(false);
   const [openMenuSheetId, setOpenMenuSheetId] = useState<string | null>(null);
   const [menuPos, setMenuPos] = useState<{ x: number, y: number } | null>(null);
+  const [showAllSheets, setShowAllSheets] = useState(false);
+
+  const allSheetsPos = useSmartPosition(showAllSheets, allSheetsBtnRef, allSheetsMenuRef, {
+    fixedWidth: 224,
+    maxHeightCap: 280,
+    gap: 6,
+  });
+
+  useOverlayLayer({
+    isOpen: showAllSheets,
+    onClose: () => setShowAllSheets(false),
+    containerRef: allSheetsMenuRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
+  useEffect(() => {
+    if (!showAllSheets) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      if (
+        allSheetsMenuRef.current &&
+        !allSheetsMenuRef.current.contains(target) &&
+        (!allSheetsBtnRef.current || !allSheetsBtnRef.current.contains(target))
+      ) {
+        setShowAllSheets(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('touchstart', handleOutside, { passive: true });
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showAllSheets]);
 
   const handleOpenMenu = useCallback((id: string, pos: { x: number, y: number }) => {
+    setShowAllSheets(false);
     setOpenMenuSheetId(id);
     setMenuPos(pos);
   }, []);
@@ -140,33 +182,54 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           onBlockedWhileEditing?.();
         }
       }}
-      className="hidden md:flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative"
+      className="flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative"
     >
-      
-      {/* Scroll Controls */}
+      {/* All Sheets Switcher + Desktop/Tablet Scroll Arrows */}
       <div className="flex items-center gap-0.5 mr-1 flex-shrink-0">
-           <Tooltip content="Scroll Left">
-               <button 
+           <Tooltip content="All Sheets">
+               <button
+                    ref={allSheetsBtnRef}
                     type="button"
-                    aria-label="Scroll tabs left"
-                    onClick={() => scrollTabs('left')}
-                    className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors"
-                    disabled={!showLeftArrow}
+                    aria-label="All sheets"
+                    aria-expanded={showAllSheets}
+                    onClick={() => {
+                        handleCloseMenu();
+                        setShowAllSheets((prev) => !prev);
+                    }}
+                    className={cn(
+                        'p-1.5 md:p-1 rounded transition-colors cursor-pointer',
+                        showAllSheets
+                            ? 'bg-blue-100 text-blue-700'
+                            : 'text-slate-500 hover:bg-slate-200 hover:text-slate-800'
+                    )}
                >
-                   <ChevronLeft size={14} />
+                    <List size={14} />
                </button>
            </Tooltip>
-           <Tooltip content="Scroll Right">
-               <button 
-                    type="button"
-                    aria-label="Scroll tabs right"
-                    onClick={() => scrollTabs('right')}
-                    className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors"
-                    disabled={!showRightArrow}
-               >
-                   <ChevronRight size={14} />
-               </button>
-           </Tooltip>
+           <div className="hidden sm:flex items-center gap-0.5">
+               <Tooltip content="Scroll Left">
+                   <button 
+                        type="button"
+                        aria-label="Scroll tabs left"
+                        onClick={() => scrollTabs('left')}
+                        className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors cursor-pointer"
+                        disabled={!showLeftArrow}
+                   >
+                       <ChevronLeft size={14} />
+                   </button>
+               </Tooltip>
+               <Tooltip content="Scroll Right">
+                   <button 
+                        type="button"
+                        aria-label="Scroll tabs right"
+                        onClick={() => scrollTabs('right')}
+                        className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors cursor-pointer"
+                        disabled={!showRightArrow}
+                   >
+                       <ChevronRight size={14} />
+                   </button>
+               </Tooltip>
+           </div>
       </div>
 
       {/* Tabs Container */}
@@ -175,7 +238,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           {/* Left Gradient Overlay (Subtle) */}
           <div 
              className={cn(
-                 "absolute left-0 top-0 bottom-0 z-20 w-6 bg-gradient-to-r from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
+                 "absolute left-0 top-0 bottom-0 z-20 w-5 bg-gradient-to-r from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
                  showLeftArrow ? "opacity-100" : "opacity-0"
              )}
           />
@@ -183,19 +246,22 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           <div 
             ref={scrollRef}
             className={`
-                flex-1 flex overflow-x-auto overflow-y-hidden gap-1 items-end h-full pt-1 px-1
+                flex-1 flex overflow-x-auto overflow-y-hidden gap-1 items-end h-full pt-1 px-0.5
                 no-scrollbar cursor-default scroll-smooth
             `}
           >
-            {sheets.map((sheet) => {
+            {sheets.map((sheet, idx) => {
               const isActive = sheet.id === activeSheetId;
               return (
                 <div key={sheet.id} id={`sheet-tab-${sheet.id}`}>
                     <SheetTabItem 
                         id={sheet.id}
                         name={sheet.name}
+                        tabColor={sheet.tabColor}
                         isActive={isActive}
                         canDelete={sheets.length > 1}
+                        canMoveLeft={idx > 0}
+                        canMoveRight={idx < sheets.length - 1}
                         isMenuOpen={openMenuSheetId === sheet.id}
                         menuPos={openMenuSheetId === sheet.id ? menuPos : null}
                         onOpenMenu={(pos) => handleOpenMenu(sheet.id, pos)}
@@ -204,18 +270,21 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                         onRename={onRename}
                         onDelete={onDelete}
                         onDuplicate={onDuplicate}
+                        onMoveLeft={onMoveSheet ? (sid) => onMoveSheet(sid, 'left') : undefined}
+                        onMoveRight={onMoveSheet ? (sid) => onMoveSheet(sid, 'right') : undefined}
+                        onSetColor={onSetSheetColor}
                     />
                 </div>
               );
             })}
             {/* Spacer */}
-            <div className="w-8 flex-shrink-0" />
+            <div className="w-6 flex-shrink-0" />
           </div>
 
           {/* Right Gradient Overlay */}
           <div 
              className={cn(
-                 "absolute right-0 top-0 bottom-0 z-20 w-8 bg-gradient-to-l from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
+                 "absolute right-0 top-0 bottom-0 z-20 w-6 bg-gradient-to-l from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
                  showRightArrow ? "opacity-100" : "opacity-0"
              )}
           />
@@ -228,12 +297,61 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
               type="button"
               aria-label="Add new sheet"
               onClick={onAdd}
-              className="p-1.5 ml-1 bg-transparent hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-md transition-all"
+              className="p-1.5 ml-0.5 bg-transparent hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-md transition-all cursor-pointer"
             >
               <Plus size={16} />
             </button>
         </Tooltip>
       </div>
+
+      {/* All Sheets Switcher Portal */}
+      {showAllSheets && allSheetsPos && createPortal(
+        <div
+          ref={allSheetsMenuRef}
+          data-all-sheets-menu="true"
+          className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 text-xs text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+          style={{
+            top: allSheetsPos.top,
+            left: allSheetsPos.left,
+            width: allSheetsPos.width,
+            maxHeight: allSheetsPos.maxHeight,
+            transformOrigin: allSheetsPos.transformOrigin,
+            opacity: allSheetsPos.ready ? 1 : 0,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
+            <span>Worksheets ({sheets.length})</span>
+          </div>
+          {sheets.map((s) => {
+            const active = s.id === activeSheetId;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => {
+                  onSwitch(s.id);
+                  setShowAllSheets(false);
+                }}
+                className={cn(
+                  'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer',
+                  active ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100 text-slate-700'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0 border border-black/10"
+                    style={{ backgroundColor: s.tabColor || (active ? '#2563eb' : '#cbd5e1') }}
+                  />
+                  <span className="truncate">{s.name}</span>
+                </span>
+                {active && <Check size={13} className="text-blue-600 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

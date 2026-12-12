@@ -10,6 +10,9 @@ import {
   parseCellId,
   getCellId,
   syncWorkbookToHyperFormula,
+  hasWorkbookContentChanged,
+  resolveValidActiveSheetId,
+  sanitizeRestoredSheets,
 } from '../../utils';
 
 export const WORKBOOK_STORAGE_KEY = 'lattice_workbook_v1';
@@ -34,13 +37,12 @@ const loadSavedWorkbook = (): { sheets: Sheet[]; activeSheetId: string } => {
       const raw = window.localStorage.getItem(WORKBOOK_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed?.sheets) && parsed.sheets.length > 0) {
-          const validActive = parsed.sheets.some((s: Sheet) => s.id === parsed.activeSheetId)
-            ? parsed.activeSheetId
-            : parsed.sheets[0].id;
-          syncWorkbookToHyperFormula(parsed.sheets, { clearRemovedSheets: true, clearSheetContents: true });
-          recalcFormulaValuesInSheets(parsed.sheets);
-          return { sheets: parsed.sheets, activeSheetId: validActive };
+        const restoredSheets = sanitizeRestoredSheets(parsed?.sheets);
+        if (restoredSheets.length > 0) {
+          const validActive = resolveValidActiveSheetId(restoredSheets, parsed?.activeSheetId);
+          syncWorkbookToHyperFormula(restoredSheets, { clearRemovedSheets: true, clearSheetContents: true });
+          recalcFormulaValuesInSheets(restoredSheets);
+          return { sheets: restoredSheets, activeSheetId: validActive };
         }
       }
     }
@@ -309,25 +311,32 @@ export const useSheetStore = create<SheetState>()(
     {
       limit: 50,
       partialize: (state) => ({ sheets: state.sheets }),
-      equality: (a: any, b: any) => a?.sheets === b?.sheets,
+      equality: (a: any, b: any) => !hasWorkbookContentChanged(a?.sheets, b?.sheets),
       wrapTemporal: (store: any) => (set: any, get: any, api: any) => {
         const originalState = store(set, get, api);
+        const syncRestoredState = () => {
+          const storeState = useSheetStore.getState();
+          const restored = storeState.sheets;
+          const nextActiveId = resolveValidActiveSheetId(restored, storeState.activeSheetId);
+          if (nextActiveId !== storeState.activeSheetId) {
+            useSheetStore.setState({ activeSheetId: nextActiveId });
+          }
+          syncWorkbookToHyperFormula(restored, { clearRemovedSheets: true, clearSheetContents: true });
+        };
         return {
           ...originalState,
           undo: (steps = 1) => {
             const numSteps = typeof steps === 'number' && !isNaN(steps) && steps > 0 ? Math.floor(steps) : 1;
             if (get().pastStates && get().pastStates.length > 0) {
               originalState.undo(numSteps);
-              const restored = useSheetStore.getState().sheets;
-              syncWorkbookToHyperFormula(restored, { clearRemovedSheets: true, clearSheetContents: true });
+              syncRestoredState();
             }
           },
           redo: (steps = 1) => {
             const numSteps = typeof steps === 'number' && !isNaN(steps) && steps > 0 ? Math.floor(steps) : 1;
             if (get().futureStates && get().futureStates.length > 0) {
               originalState.redo(numSteps);
-              const restored = useSheetStore.getState().sheets;
-              syncWorkbookToHyperFormula(restored, { clearRemovedSheets: true, clearSheetContents: true });
+              syncRestoredState();
             }
           },
         };

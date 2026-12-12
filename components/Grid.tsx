@@ -296,26 +296,46 @@ const SelectionOverlay = memo(
   }: SelectionOverlayProps) => {
     if (!rect && !domRect) return null;
 
-    let top: number;
-    let left: number;
-    let width: number;
-    let height: number;
+    let rawTop: number;
+    let rawLeft: number;
+    let rawWidth: number;
+    let rawHeight: number;
+
+    const headerHeight = 32 * scale;
+    const rowHeaderWidth = 46 * scale;
 
     if (domRect) {
-      top = domRect.top;
-      left = domRect.left;
-      width = domRect.width;
-      height = domRect.height;
+      rawTop = domRect.top;
+      rawLeft = domRect.left;
+      rawWidth = domRect.width;
+      rawHeight = domRect.height;
     } else if (rect) {
-      const headerHeight = 32 * scale;
-      const rowHeaderWidth = 46 * scale;
-      top = rect.y + headerHeight - scroll.top - 1;
-      left = rect.x + rowHeaderWidth - scroll.left - 1;
-      width = rect.w + 2;
-      height = rect.h + 2;
+      rawTop = rect.y + headerHeight - scroll.top - 1;
+      rawLeft = rect.x + rowHeaderWidth - scroll.left - 1;
+      rawWidth = rect.w + 2;
+      rawHeight = rect.h + 2;
     } else {
       return null;
     }
+
+    const rawRight = rawLeft + rawWidth;
+    const rawBottom = rawTop + rawHeight;
+
+    // Completely scrolled beneath sticky headers
+    if (rawBottom <= headerHeight || rawRight <= rowHeaderWidth) {
+      return null;
+    }
+
+    const minVisibleLeft = rowHeaderWidth - 1;
+    const minVisibleTop = headerHeight - 1;
+    const clippedLeft = rawLeft < minVisibleLeft;
+    const clippedTop = rawTop < minVisibleTop;
+
+    const top = clippedTop ? minVisibleTop : rawTop;
+    const left = clippedLeft ? minVisibleLeft : rawLeft;
+    const width = Math.max(2, rawRight - left);
+    const height = Math.max(2, rawBottom - top);
+    const placeBadgeBelow = top < headerHeight + 26;
 
     const fillHandleSize = isTouch
       ? Math.max(10, Math.min(13, Math.round(11 * Math.sqrt(scale))))
@@ -338,13 +358,15 @@ const SelectionOverlay = memo(
         {/* Interactive Excel Border Strips for Drag-to-Move Selection */}
         {canMove && !showHandles && onMoveInit && (
           <>
-            <div
-              data-selection-border="true"
-              title="Drag border to move selection"
-              onPointerDown={onMoveInit}
-              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
-              style={{ top: -4, left: cornerInset, right: cornerInset, height: 8 }}
-            />
+            {!clippedTop && (
+              <div
+                data-selection-border="true"
+                title="Drag border to move selection"
+                onPointerDown={onMoveInit}
+                className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+                style={{ top: -4, left: cornerInset, right: cornerInset, height: 8 }}
+              />
+            )}
             <div
               data-selection-border="true"
               title="Drag border to move selection"
@@ -352,13 +374,15 @@ const SelectionOverlay = memo(
               className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
               style={{ bottom: -4, left: cornerInset, right: cornerInset, height: 8 }}
             />
-            <div
-              data-selection-border="true"
-              title="Drag border to move selection"
-              onPointerDown={onMoveInit}
-              className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
-              style={{ left: -4, top: cornerInset, bottom: cornerInset, width: 8 }}
-            />
+            {!clippedLeft && (
+              <div
+                data-selection-border="true"
+                title="Drag border to move selection"
+                onPointerDown={onMoveInit}
+                className="absolute pointer-events-auto cursor-grab active:cursor-grabbing touch-none z-[65]"
+                style={{ left: -4, top: cornerInset, bottom: cornerInset, width: 8 }}
+              />
+            )}
             <div
               data-selection-border="true"
               title="Drag border to move selection"
@@ -373,7 +397,10 @@ const SelectionOverlay = memo(
         {dimensionBadge && (
           <div
             data-selection-badge="true"
-            className="absolute -top-6 right-0 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-bold shadow-sm whitespace-nowrap pointer-events-none z-[95]"
+            className={cn(
+              'absolute right-0 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-bold shadow-sm whitespace-nowrap pointer-events-none z-[95]',
+              placeBadgeBelow ? 'top-full mt-1' : '-top-6'
+            )}
           >
             {dimensionBadge}
           </div>
@@ -394,14 +421,20 @@ const SelectionOverlay = memo(
         {/* Formula Pick Mode handles (tl + br) OR Touch Normal Selection handles (tl + tr, keeping br clear for Fill Handle) */}
         {showHandles ? (
           <>
-            <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
+            {!clippedTop && !clippedLeft && (
+              <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
+            )}
             <SelectionHandle type="br" size={selectionHandleSize} onResizeInit={onResizeInit} />
           </>
         ) : (
           isTouch && (
             <>
-              <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
-              <SelectionHandle type="tr" size={selectionHandleSize} onResizeInit={onResizeInit} />
+              {!clippedTop && !clippedLeft && (
+                <SelectionHandle type="tl" size={selectionHandleSize} onResizeInit={onResizeInit} />
+              )}
+              {!clippedTop && (
+                <SelectionHandle type="tr" size={selectionHandleSize} onResizeInit={onResizeInit} />
+              )}
             </>
           )
         )}
@@ -1151,9 +1184,12 @@ const Grid: React.FC<GridProps> = ({
   onNavigate,
   onCellDoubleClick,
   onColumnResize,
+  onRowResize,
   onSelectionDrag,
   onExpandGrid,
   onFill,
+  onAutoFit,
+  onAutoFitRow,
   onScrollToActiveCell,
   onMoveCells,
   onContextMenu,
@@ -1179,6 +1215,9 @@ const Grid: React.FC<GridProps> = ({
   guardPulseCount = 0
 }) => {
   const [isTouch, setIsTouch] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1024
+  );
   const gridRef = useRef<DataGridHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [domSelectionRect, setDomSelectionRect] = useState<DomSelectionRect | null>(null);
@@ -1217,6 +1256,12 @@ const Grid: React.FC<GridProps> = ({
   } | null>(null);
   const [movePreviewRect, setMovePreviewRect] = useState<DomSelectionRect | null>(null);
   const [headerDrag, setHeaderDrag] = useState<{ type: 'col' | 'row'; anchorIdx: number } | null>(null);
+  const [headerResize, setHeaderResize] = useState<
+    | { type: 'col'; colChar: string; startX: number; startSize: number }
+    | { type: 'row'; rowId: number; startY: number; startSize: number }
+    | null
+  >(null);
+  const lastHeaderTapRef = useRef<{ key: string; time: number }>({ key: '', time: 0 });
   const headerMouseHandledRef = useRef<string | null>(null);
   const touchTapRef = useRef<{
     pointerId: number;
@@ -1732,12 +1777,15 @@ const Grid: React.FC<GridProps> = ({
     {
       pointer: { keys: false },
       preventScroll: true,
-      enabled: !isTouch && !resizingHandle && !movingState && !headerDrag && (!editingCellId || isFormulaPointingEnabled)
+      enabled: !isTouch && !resizingHandle && !movingState && !headerDrag && !headerResize && (!editingCellId || isFormulaPointingEnabled)
     }
   );
 
   useEffect(() => {
-    const checkTouch = () => setIsTouch(window.matchMedia('(pointer: coarse)').matches);
+    const checkViewport = () => {
+      setIsTouch(window.matchMedia('(pointer: coarse)').matches);
+      setViewportWidth(window.innerWidth);
+    };
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
         setIsTouch(true);
@@ -1745,14 +1793,64 @@ const Grid: React.FC<GridProps> = ({
         setIsTouch(false);
       }
     };
-    checkTouch();
-    window.addEventListener('resize', checkTouch);
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
     return () => {
-      window.removeEventListener('resize', checkTouch);
+      window.removeEventListener('resize', checkViewport);
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, []);
+
+  // Column & Row Header Border Drag Resize
+  useEffect(() => {
+    if (!headerResize) return;
+    let rafId = 0;
+    let pendingSize: number | null = null;
+
+    const flushResize = () => {
+      rafId = 0;
+      if (pendingSize === null) return;
+      if (headerResize.type === 'col') {
+        onColumnResize(headerResize.colChar, pendingSize);
+      } else {
+        onRowResize(headerResize.rowId, pendingSize);
+      }
+      pendingSize = null;
+    };
+
+    const onMove = (e: PointerEvent) => {
+      e.preventDefault();
+      if (headerResize.type === 'col') {
+        const delta = (e.clientX - headerResize.startX) / scale;
+        pendingSize = Math.max(40, Math.min(600, Math.round(headerResize.startSize + delta)));
+      } else {
+        const delta = (e.clientY - headerResize.startY) / scale;
+        pendingSize = Math.max(20, Math.min(400, Math.round(headerResize.startSize + delta)));
+      }
+      if (!rafId) {
+        rafId = requestAnimationFrame(flushResize);
+      }
+    };
+
+    const onUp = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        flushResize();
+      }
+      setHeaderResize(null);
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [headerResize, scale, onColumnResize, onRowResize]);
 
   const selectColumnsRange = useCallback(
     (colA: number, colB: number, isFinal: boolean = true) => {
@@ -1843,16 +1941,18 @@ const Grid: React.FC<GridProps> = ({
       const isRowActive = selectionBounds
         ? rowId >= selectionBounds.minRow && rowId <= selectionBounds.maxRow
         : activeCoords?.row === rowId;
+      const currentRowHeight = rowHeights[rowId] || DEFAULT_ROW_HEIGHT;
       return (
-        <Tooltip content={`Row ${rowId + 1} — click or drag to select row(s)`}>
+        <Tooltip content={`Row ${rowId + 1} — click or drag to select · drag bottom edge or double-click to AutoFit`}>
           <div
             data-row-header={rowId}
             className={cn(
-              'flex items-center justify-center w-full h-full font-semibold select-none cursor-e-resize transition-colors duration-150 tabular-nums',
+              'relative flex items-center justify-center w-full h-full font-semibold select-none cursor-pointer transition-colors duration-150 tabular-nums',
               isRowActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-500 hover:bg-slate-200/70'
             )}
             style={{ fontSize: `${11 * scale}px` }}
             onPointerDown={(e) => {
+              if ((e.target as Element).closest('[data-row-resize-handle]')) return;
               if (e.pointerType !== 'touch' && e.button === 0) {
                 e.stopPropagation();
                 const anchor = e.shiftKey && selectionBounds ? selectionBounds.minRow : rowId;
@@ -1862,6 +1962,7 @@ const Grid: React.FC<GridProps> = ({
               }
             }}
             onClick={(e) => {
+              if ((e.target as Element).closest('[data-row-resize-handle]')) return;
               if (headerMouseHandledRef.current === `row:${rowId}`) {
                 headerMouseHandledRef.current = null;
                 return;
@@ -1871,11 +1972,39 @@ const Grid: React.FC<GridProps> = ({
             }}
           >
             {rowId + 1}
+            <div
+              data-row-resize-handle={rowId}
+              title={`Drag to resize Row ${rowId + 1} · Double-click to AutoFit`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (e.pointerType === 'touch') {
+                  const now = Date.now();
+                  const key = `row:${rowId}`;
+                  if (lastHeaderTapRef.current.key === key && now - lastHeaderTapRef.current.time < 340) {
+                    lastHeaderTapRef.current = { key: '', time: 0 };
+                    cellCallbacksRef.current.onAutoFitRow?.(rowId);
+                    return;
+                  }
+                  lastHeaderTapRef.current = { key, time: now };
+                }
+                setHeaderResize({ type: 'row', rowId, startY: e.clientY, startSize: currentRowHeight });
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                cellCallbacksRef.current.onAutoFitRow?.(rowId);
+              }}
+              className="absolute left-0 right-0 bottom-0 h-2 cursor-row-resize touch-none z-20 flex items-end justify-center group/resize"
+            >
+              <span className="h-[2px] w-5 rounded-full bg-transparent group-hover/resize:bg-blue-500 transition-colors" />
+            </div>
           </div>
         </Tooltip>
       );
     },
-    [activeCoords, selectionBounds, scale, selectRowsRange]
+    [activeCoords, selectionBounds, rowHeights, scale, selectRowsRange]
   );
 
   const cellCallbacksRef = useRef({
@@ -1885,6 +2014,10 @@ const Grid: React.FC<GridProps> = ({
     onNavigate,
     onContextMenu,
     onIncompleteFormulaBlur,
+    onColumnResize,
+    onRowResize,
+    onAutoFit,
+    onAutoFitRow,
     onEditValueChange: handleInlineValueChange,
     onInlineCursorChange: handleInlineCursorChange,
     onStartInlineEdit: handleStartInlineEdit,
@@ -1894,22 +2027,28 @@ const Grid: React.FC<GridProps> = ({
     onMouseEnter: handleMouseEnter,
     onOpenFilterMenu: handleOpenFilterMenu,
   });
-  cellCallbacksRef.current = {
-    onCellClick,
-    onCellDoubleClick,
-    onCellChange,
-    onNavigate,
-    onContextMenu,
-    onIncompleteFormulaBlur,
-    onEditValueChange: handleInlineValueChange,
-    onInlineCursorChange: handleInlineCursorChange,
-    onStartInlineEdit: handleStartInlineEdit,
-    onCommitInlineEdit: handleCommitInlineEdit,
-    onCancelInlineEdit: handleCancelInlineEdit,
-    onInlineAutocompleteKeyDown: handleInlineAutocompleteKeyDown,
-    onMouseEnter: handleMouseEnter,
-    onOpenFilterMenu: handleOpenFilterMenu,
-  };
+  useLayoutEffect(() => {
+    cellCallbacksRef.current = {
+      onCellClick,
+      onCellDoubleClick,
+      onCellChange,
+      onNavigate,
+      onContextMenu,
+      onIncompleteFormulaBlur,
+      onColumnResize,
+      onRowResize,
+      onAutoFit,
+      onAutoFitRow,
+      onEditValueChange: handleInlineValueChange,
+      onInlineCursorChange: handleInlineCursorChange,
+      onStartInlineEdit: handleStartInlineEdit,
+      onCommitInlineEdit: handleCommitInlineEdit,
+      onCancelInlineEdit: handleCancelInlineEdit,
+      onInlineAutocompleteKeyDown: handleInlineAutocompleteKeyDown,
+      onMouseEnter: handleMouseEnter,
+      onOpenFilterMenu: handleOpenFilterMenu,
+    };
+  });
 
   const stableCellClick = useCallback((id: string, isShift: boolean) => cellCallbacksRef.current.onCellClick(id, isShift), []);
   const stableCellDoubleClick = useCallback((id: string) => cellCallbacksRef.current.onCellDoubleClick?.(id), []);
@@ -1950,6 +2089,7 @@ const Grid: React.FC<GridProps> = ({
       },
       ...Array.from({ length: size.cols }, (_, i) => {
         const colChar = numToChar(i);
+        const currentColWidth = columnWidths[colChar] || DEFAULT_COL_WIDTH;
         const sharedRendererProps = {
           cells,
           styles,
@@ -1993,8 +2133,8 @@ const Grid: React.FC<GridProps> = ({
         return {
           key: i.toString(),
           name: colChar,
-          resizable: true,
-          width: (columnWidths[colChar] || 100) * scale,
+          resizable: false,
+          width: currentColWidth * scale,
           renderCell: (props: RenderCellProps<{ id: number }, { id: number }>) => (
             <CustomCellRenderer row={props.row} column={props.column} {...sharedRendererProps} />
           ),
@@ -2006,15 +2146,16 @@ const Grid: React.FC<GridProps> = ({
               ? i >= selectionBounds.minCol && i <= selectionBounds.maxCol
               : activeCoords?.col === i;
             return (
-              <Tooltip content={`Column ${props.column.name} — click or drag to select column(s)`}>
+              <Tooltip content={`Column ${props.column.name} — click or drag to select · drag right edge or double-click to AutoFit`}>
                 <div
                   data-col-header={i}
                   className={cn(
-                    'flex items-center justify-center w-full h-full font-semibold cursor-s-resize transition-colors duration-150 select-none',
+                    'relative flex items-center justify-center w-full h-full font-semibold cursor-pointer transition-colors duration-150 select-none',
                     isColActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-600 hover:bg-slate-200/70'
                   )}
                   style={{ fontSize: `${12 * scale}px` }}
                   onPointerDown={(e) => {
+                    if ((e.target as Element).closest('[data-col-resize-handle]')) return;
                     if (e.pointerType !== 'touch' && e.button === 0) {
                       e.stopPropagation();
                       const anchor = e.shiftKey && selectionBounds ? selectionBounds.minCol : i;
@@ -2024,6 +2165,7 @@ const Grid: React.FC<GridProps> = ({
                     }
                   }}
                   onClick={(e) => {
+                    if ((e.target as Element).closest('[data-col-resize-handle]')) return;
                     if (headerMouseHandledRef.current === `col:${i}`) {
                       headerMouseHandledRef.current = null;
                       return;
@@ -2033,6 +2175,34 @@ const Grid: React.FC<GridProps> = ({
                   }}
                 >
                   {props.column.name}
+                  <div
+                    data-col-resize-handle={i}
+                    title={`Drag to resize Column ${props.column.name} · Double-click to AutoFit`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      if (e.pointerType === 'touch') {
+                        const now = Date.now();
+                        const key = `col:${i}`;
+                        if (lastHeaderTapRef.current.key === key && now - lastHeaderTapRef.current.time < 340) {
+                          lastHeaderTapRef.current = { key: '', time: 0 };
+                          cellCallbacksRef.current.onAutoFit?.(i);
+                          return;
+                        }
+                        lastHeaderTapRef.current = { key, time: now };
+                      }
+                      setHeaderResize({ type: 'col', colChar, startX: e.clientX, startSize: currentColWidth });
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      cellCallbacksRef.current.onAutoFit?.(i);
+                    }}
+                    className="absolute top-0 right-0 bottom-0 w-2.5 cursor-col-resize touch-none z-20 flex items-center justify-end group/resize"
+                  >
+                    <span className="w-[2px] h-4 rounded-full bg-transparent group-hover/resize:bg-blue-500 transition-colors" />
+                  </div>
                 </div>
               </Tooltip>
             );
@@ -2556,7 +2726,7 @@ const Grid: React.FC<GridProps> = ({
   }, [movingState, isFilling, fillTargetRange, isMouseDragging, resizingHandle, headerDrag, effectiveSelectionBounds]);
 
   const showTouchSelectionBar = Boolean(
-    (isTouch || (typeof window !== 'undefined' && window.innerWidth < 1024)) &&
+    (isTouch || viewportWidth < 768) &&
       !suppressTouchSelectionBar &&
       selectionRange &&
       selectionRange.length > 1 &&
@@ -2579,7 +2749,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }}
       onPointerDownCapture={(e) => {
-        if (e.pointerType !== 'touch' || resizingHandle || movingState || isFilling) return;
+        if (e.pointerType !== 'touch' || resizingHandle || movingState || isFilling || headerResize) return;
         const target = e.target as Element | null;
         if (
           !target ||
@@ -2589,6 +2759,8 @@ const Grid: React.FC<GridProps> = ({
           target.closest('[data-touch-selection-bar="true"]') ||
           target.closest('[data-grid-inline-editor="true"]') ||
           target.closest('[data-chart-id]') ||
+          target.closest('[data-col-resize-handle]') ||
+          target.closest('[data-row-resize-handle]') ||
           target.closest('[role="columnheader"]') ||
           target.closest('[data-row-header]') ||
           target.closest('button, a, input')
@@ -2624,35 +2796,50 @@ const Grid: React.FC<GridProps> = ({
         }
       }}
       className={cn(
-        'w-full h-full text-sm bg-white select-none relative',
+        'w-full h-full text-sm bg-white select-none relative overflow-hidden',
         !showGridlines && 'lattice-no-gridlines',
         !isTouch && isFormulaPointingEnabled && 'touch-none'
       )}
       {...bindGridGestures()}
     >
       {/* Excel-Style Color-Coded Formula Reference Highlights */}
-      {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => (
-        <div
-          key={`${span.ref}-${idx}`}
-          data-formula-ref-box={span.ref}
-          className="absolute pointer-events-none z-[58] box-border rounded-[2px]"
-          style={{
-            top,
-            left,
-            width,
-            height,
-            border: `2px dashed ${span.color}`,
-            backgroundColor: span.fillColor,
-          }}
-        >
-          <span
-            className="absolute -top-4 left-0 px-1 py-0 text-[9px] font-mono font-bold text-white rounded-t-sm shadow-2xs leading-tight"
-            style={{ backgroundColor: span.color }}
+      {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => {
+        const headerHeight = 32 * scale;
+        const rowHeaderWidth = 46 * scale;
+        const right = left + width;
+        const bottom = top + height;
+        if (bottom <= headerHeight || right <= rowHeaderWidth) return null;
+        const clippedTop = Math.max(headerHeight, top);
+        const clippedLeft = Math.max(rowHeaderWidth, left);
+        const clippedWidth = Math.max(2, right - clippedLeft);
+        const clippedHeight = Math.max(2, bottom - clippedTop);
+        const labelBelow = clippedTop < headerHeight + 18;
+        return (
+          <div
+            key={`${span.ref}-${idx}`}
+            data-formula-ref-box={span.ref}
+            className="absolute pointer-events-none z-[58] box-border rounded-[2px]"
+            style={{
+              top: clippedTop,
+              left: clippedLeft,
+              width: clippedWidth,
+              height: clippedHeight,
+              border: `2px dashed ${span.color}`,
+              backgroundColor: span.fillColor,
+            }}
           >
-            {span.ref}
-          </span>
-        </div>
-      ))}
+            <span
+              className={cn(
+                'absolute left-0 px-1 py-0 text-[9px] font-mono font-bold text-white shadow-2xs leading-tight',
+                labelBelow ? 'top-full rounded-b-sm' : '-top-4 rounded-t-sm'
+              )}
+              style={{ backgroundColor: span.color }}
+            >
+              {span.ref}
+            </span>
+          </div>
+        );
+      })}
 
       {/* Move Destination Preview Rectangle */}
       {movingState && movePreviewRect && (
@@ -2760,9 +2947,6 @@ const Grid: React.FC<GridProps> = ({
         summaryRowHeight={(rowHeights[0] || DEFAULT_ROW_HEIGHT) * scale}
         rowHeight={(row) => (rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale}
         headerRowHeight={32 * scale}
-        onColumnResize={(col, width) => {
-          if (col && typeof col.name === 'string') onColumnResize(col.name, Math.round(width / scale));
-        }}
         className={cn('rdg-light fill-grid h-full', !showGridlines && 'lattice-no-gridlines')}
         style={{ blockSize: '100%', border: 'none' }}
         rowKeyGetter={(r) => r.id}

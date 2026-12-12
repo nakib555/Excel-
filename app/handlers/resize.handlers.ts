@@ -1,7 +1,12 @@
 
 import React, { useCallback } from 'react';
-import { Sheet, CellData } from '../../types';
-import { parseCellId, numToChar, measureTextWidth, calculateCellHeight } from '../../utils';
+import { Sheet } from '../../types';
+import {
+    parseCellId,
+    numToChar,
+    computeAutoFitColumnWidth,
+    computeAutoFitRowHeight
+} from '../../utils';
 import { MIN_ROW_HEIGHT, MIN_COL_WIDTH, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
 
 interface UseResizeHandlersProps {
@@ -9,72 +14,71 @@ interface UseResizeHandlersProps {
     activeSheetId: string;
     activeSheet: Sheet;
     activeCell: string | null;
+    showFormulas?: boolean;
     onPrompt?: (opts: { title: string; label?: string; defaultValue?: string; placeholder?: string; confirmLabel?: string }) => Promise<string | null>;
 }
 
-export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activeCell, onPrompt }: UseResizeHandlersProps) => {
+export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activeCell, showFormulas = false, onPrompt }: UseResizeHandlersProps) => {
 
     const handleColumnResize = useCallback((colId: string, width: number) => {
-        setSheets(prev => prev.map(s => s.id === activeSheetId ? { ...s, columnWidths: { ...s.columnWidths, [colId]: width } } : s));
+        const clamped = Math.max(MIN_COL_WIDTH, Math.min(600, Math.round(width)));
+        setSheets(prev => prev.map(s => s.id === activeSheetId ? { ...s, columnWidths: { ...s.columnWidths, [colId]: clamped } } : s));
     }, [activeSheetId, setSheets]);
 
     const handleRowResize = useCallback((rowIdx: number, height: number) => {
-        setSheets(prev => prev.map(s => s.id === activeSheetId ? { ...s, rowHeights: { ...s.rowHeights, [rowIdx]: height } } : s));
+        const clamped = Math.max(MIN_ROW_HEIGHT, Math.min(400, Math.round(height)));
+        setSheets(prev => prev.map(s => s.id === activeSheetId ? { ...s, rowHeights: { ...s.rowHeights, [rowIdx]: clamped } } : s));
     }, [activeSheetId, setSheets]);
 
     const handleAutoFitColumn = useCallback((colIdx: number) => {
         const colChar = numToChar(colIdx);
-        let maxWidth = 0;
-        Object.values(activeSheet.cells).forEach((cell: CellData) => {
-            const { col } = parseCellId(cell.id)!;
-            if (col === colIdx) {
-                const style = cell.styleId ? activeSheet.styles[cell.styleId] : {};
-                const fontSize = style.fontSize || 13;
-                const fontFamily = style.fontFamily || 'DM Sans';
-                const bold = style.bold || false;
-                const val = cell.value || '';
-                const width = measureTextWidth(val, fontSize, fontFamily, bold);
-                if (width > maxWidth) maxWidth = width;
-            }
-        });
-        const padding = 12; 
-        const finalWidth = Math.max(MIN_COL_WIDTH, Math.min(500, maxWidth + padding));
-        handleColumnResize(colChar, finalWidth);
-    }, [activeSheet, handleColumnResize]);
+        setSheets(prev => prev.map(s => {
+            if (s.id !== activeSheetId) return s;
+            const fittedWidth = computeAutoFitColumnWidth({
+                colIdx,
+                sheet: s,
+                defaultColWidth: DEFAULT_COL_WIDTH,
+                minColWidth: MIN_COL_WIDTH,
+                maxColWidth: 500,
+                showFormulas,
+            });
+            return {
+                ...s,
+                columnWidths: { ...s.columnWidths, [colChar]: fittedWidth }
+            };
+        }));
+    }, [activeSheetId, showFormulas, setSheets]);
 
     const handleAutoFitRow = useCallback((rowIdx: number) => {
-        let maxH = DEFAULT_ROW_HEIGHT;
-        const rowCells = Object.values(activeSheet.cells).filter(c => {
-            const p = parseCellId(c.id);
-            return p && p.row === rowIdx;
-        });
-
-        rowCells.forEach(cell => {
-            const p = parseCellId(cell.id)!;
-            const colChar = numToChar(p.col);
-            const width = activeSheet.columnWidths[colChar] || DEFAULT_COL_WIDTH;
-            const style = cell.styleId ? activeSheet.styles[cell.styleId] : {};
-            
-            const dims = calculateCellHeight(cell.value, style, width);
-            if (dims > maxH) maxH = dims;
-        });
-        
-        handleRowResize(rowIdx, maxH);
-    }, [activeSheet, handleRowResize]);
+        setSheets(prev => prev.map(s => {
+            if (s.id !== activeSheetId) return s;
+            const fittedHeight = computeAutoFitRowHeight({
+                rowIdx,
+                sheet: s,
+                defaultColWidth: DEFAULT_COL_WIDTH,
+                defaultRowHeight: DEFAULT_ROW_HEIGHT,
+                minRowHeight: MIN_ROW_HEIGHT,
+                maxRowHeight: 400,
+                showFormulas,
+            });
+            return {
+                ...s,
+                rowHeights: { ...s.rowHeights, [rowIdx]: fittedHeight }
+            };
+        }));
+    }, [activeSheetId, showFormulas, setSheets]);
 
     const resizeActiveRow = useCallback((delta: number) => { 
-        if (activeCell) { 
-            const { row } = parseCellId(activeCell)!; 
-            handleRowResize(row, Math.max(MIN_ROW_HEIGHT, (activeSheet.rowHeights[row] || DEFAULT_ROW_HEIGHT) + delta)); 
-        } 
+        const parsed = activeCell ? parseCellId(activeCell) : null;
+        if (!parsed) return;
+        handleRowResize(parsed.row, Math.max(MIN_ROW_HEIGHT, (activeSheet.rowHeights[parsed.row] || DEFAULT_ROW_HEIGHT) + delta)); 
     }, [activeCell, activeSheet.rowHeights, handleRowResize]);
 
     const resizeActiveCol = useCallback((delta: number) => { 
-        if (activeCell) { 
-            const { col } = parseCellId(activeCell)!; 
-            const c = numToChar(col); 
-            handleColumnResize(c, Math.max(MIN_COL_WIDTH, (activeSheet.columnWidths[c] || DEFAULT_COL_WIDTH) + delta)); 
-        } 
+        const parsed = activeCell ? parseCellId(activeCell) : null;
+        if (!parsed) return;
+        const c = numToChar(parsed.col); 
+        handleColumnResize(c, Math.max(MIN_COL_WIDTH, (activeSheet.columnWidths[c] || DEFAULT_COL_WIDTH) + delta)); 
     }, [activeCell, activeSheet.columnWidths, handleColumnResize]);
   
     const handleResetActiveResize = useCallback(() => { 
@@ -106,28 +110,61 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
     }, [activeSheetId, activeCell, setSheets]);
 
     const autoFitSelectionCols = useCallback(() => {
-        const targets = activeSheet.selectionRange || (activeCell ? [activeCell] : []);
-        const cols = new Set<number>();
-        
-        targets.forEach(id => {
-            const p = parseCellId(id);
-            if(p) cols.add(p.col);
-        });
-        
-        cols.forEach(c => handleAutoFitColumn(c));
-    }, [activeSheet, activeCell, handleAutoFitColumn]);
+        setSheets(prev => prev.map(s => {
+            if (s.id !== activeSheetId) return s;
+            const targets = s.selectionRange && s.selectionRange.length > 0
+                ? s.selectionRange
+                : (activeCell ? [activeCell] : []);
+            const cols = new Set<number>();
+            targets.forEach(id => {
+                const p = parseCellId(id);
+                if (p) cols.add(p.col);
+            });
+            if (cols.size === 0) return s;
+
+            const nextColWidths = { ...s.columnWidths };
+            cols.forEach(colIdx => {
+                nextColWidths[numToChar(colIdx)] = computeAutoFitColumnWidth({
+                    colIdx,
+                    sheet: s,
+                    defaultColWidth: DEFAULT_COL_WIDTH,
+                    minColWidth: MIN_COL_WIDTH,
+                    maxColWidth: 500,
+                    showFormulas,
+                });
+            });
+            return { ...s, columnWidths: nextColWidths };
+        }));
+    }, [activeSheetId, activeCell, showFormulas, setSheets]);
 
     const autoFitSelectionRows = useCallback(() => {
-        const targets = activeSheet.selectionRange || (activeCell ? [activeCell] : []);
-        const rows = new Set<number>();
-        
-        targets.forEach(id => {
-            const p = parseCellId(id);
-            if(p) rows.add(p.row);
-        });
-        
-        rows.forEach(r => handleAutoFitRow(r));
-    }, [activeSheet, activeCell, handleAutoFitRow]);
+        setSheets(prev => prev.map(s => {
+            if (s.id !== activeSheetId) return s;
+            const targets = s.selectionRange && s.selectionRange.length > 0
+                ? s.selectionRange
+                : (activeCell ? [activeCell] : []);
+            const rows = new Set<number>();
+            targets.forEach(id => {
+                const p = parseCellId(id);
+                if (p) rows.add(p.row);
+            });
+            if (rows.size === 0) return s;
+
+            const nextRowHeights = { ...s.rowHeights };
+            rows.forEach(rowIdx => {
+                nextRowHeights[rowIdx] = computeAutoFitRowHeight({
+                    rowIdx,
+                    sheet: s,
+                    defaultColWidth: DEFAULT_COL_WIDTH,
+                    defaultRowHeight: DEFAULT_ROW_HEIGHT,
+                    minRowHeight: MIN_ROW_HEIGHT,
+                    maxRowHeight: 400,
+                    showFormulas,
+                });
+            });
+            return { ...s, rowHeights: nextRowHeights };
+        }));
+    }, [activeSheetId, activeCell, showFormulas, setSheets]);
 
     const handleFormatRowHeight = useCallback(async () => {
         const p = activeCell ? parseCellId(activeCell) : null;

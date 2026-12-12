@@ -14,6 +14,8 @@ import {
   formatCellRangeRef,
   isFormulaPointContext,
   applyPointedRangeToFormula,
+  isSafeObjectKey,
+  formatSelectionReference,
   cn,
   FormulaPointSession
 } from '../utils';
@@ -182,20 +184,28 @@ export const AppRoot: React.FC = () => {
   const temporal = useStore((useSheetStore as any).temporal) as any;
   const { undo, redo, pastStates = [], futureStates = [] } = temporal || {};
 
-  const canUndo = (pastStates?.length || 0) > 0;
-  const canRedo = (futureStates?.length || 0) > 0;
+  const canUndo = !previewRevisionId && (pastStates?.length || 0) > 0;
+  const canRedo = !previewRevisionId && (futureStates?.length || 0) > 0;
 
   const handleUndo = useCallback(() => {
-    if (canUndo && typeof undo === 'function') {
+    if (previewRevisionId) {
+      notify('Exit snapshot preview mode to undo changes.', 'warning');
+      return;
+    }
+    if ((pastStates?.length || 0) > 0 && typeof undo === 'function') {
       undo();
     }
-  }, [canUndo, undo]);
+  }, [previewRevisionId, pastStates, undo, notify]);
 
   const handleRedo = useCallback(() => {
-    if (canRedo && typeof redo === 'function') {
+    if (previewRevisionId) {
+      notify('Exit snapshot preview mode to redo changes.', 'warning');
+      return;
+    }
+    if ((futureStates?.length || 0) > 0 && typeof redo === 'function') {
       redo();
     }
-  }, [canRedo, redo]);
+  }, [previewRevisionId, futureStates, redo, notify]);
 
   // Support Revision Preview without mutating live workbook
   const previewRevision = useMemo(
@@ -229,6 +239,7 @@ export const AppRoot: React.FC = () => {
 
   // 4. Handlers
   const cellHandlers = useCellHandlers({
+    sheets: displayedSheets,
     setSheets,
     activeSheetId,
     activeSheetName: activeSheet.name,
@@ -259,7 +270,8 @@ export const AppRoot: React.FC = () => {
     activeSheetName: activeSheet.name,
     activeCell,
     selectionRange,
-    cells
+    cells,
+    gridSize
   });
 
   const navigationHandlers = useNavigationHandlers({
@@ -279,6 +291,7 @@ export const AppRoot: React.FC = () => {
     activeSheetId,
     activeSheet,
     activeCell,
+    showFormulas,
     onPrompt: promptAsync
   });
 
@@ -313,6 +326,8 @@ export const AppRoot: React.FC = () => {
   activeLiveEditRef.current = activeLiveEdit;
   const activeCellRef = useRef<string | null>(null);
   activeCellRef.current = activeCell;
+  const previewRevisionIdRef = useRef<string | null>(null);
+  previewRevisionIdRef.current = previewRevisionId;
 
   const triggerLiveEditWarning = useCallback(
     (edit?: FormulaBarLiveEdit | null) => {
@@ -344,15 +359,36 @@ export const AppRoot: React.FC = () => {
     [triggerLiveEditWarning]
   );
 
+  const guardMutation = useCallback(
+    <T extends any[]>(fn: (...args: T) => void, actionLabel = 'modify the workbook') =>
+      (...args: T) => {
+        const live = activeLiveEditRef.current;
+        if (live) {
+          triggerLiveEditWarning(live);
+          return;
+        }
+        if (previewRevisionIdRef.current) {
+          notify(`Exit snapshot preview mode to ${actionLabel}.`, 'warning');
+          return;
+        }
+        fn(...args);
+      },
+    [triggerLiveEditWarning, notify]
+  );
+
   // 5. Derived Stats
   const selectionStats = useSelectionStats(selectionRange, cells);
+  const activeSelectionRef = useMemo(
+    () => formatSelectionReference(selectionRange, activeCell),
+    [selectionRange, activeCell]
+  );
 
   // 6. Keyboard Shortcuts
   useKeyboardShortcuts({
     selectionRange,
     activeCell,
     cells,
-    onCellChange: updateCell,
+    onCellChange: guardMutation(updateCell, 'edit cells'),
     onNavigate: navigationHandlers.handleNavigate,
     onJumpToEdge: navigationHandlers.handleJumpToEdge,
     onSmartSelectAll: () => navigationHandlers.handleSmartSelectAll(cellHandlers.handleSelectAll),
@@ -361,13 +397,13 @@ export const AppRoot: React.FC = () => {
     onUndo: handleUndo,
     onRedo: handleRedo,
     onCopy: clipboardHandlers.handleCopy,
-    onCut: clipboardHandlers.handleCut,
-    onPaste: clipboardHandlers.handlePaste,
+    onCut: guardMutation(clipboardHandlers.handleCut, 'cut cells'),
+    onPaste: guardMutation(clipboardHandlers.handlePaste, 'paste cells'),
     onOpenShortcuts: () => setShowShortcuts(true),
     onFindReplace: (mode) => dialogs.setFindReplaceState({ open: true, mode }),
     onOpenFormatDialog: () => dialogs.handleOpenFormatDialog(),
-    onToggleStyle: styleHandlers.handleStyleChange,
-    onFillDirection: cellHandlers.handleDirectionalFill,
+    onToggleStyle: guardMutation(styleHandlers.handleStyleChange, 'format cells'),
+    onFillDirection: guardMutation(cellHandlers.handleDirectionalFill, 'fill cells'),
     isLiveEditing: Boolean(activeLiveEdit),
     isModalOpen: isAnyDialogOpen,
     onBlockedWhileEditing: () => triggerLiveEditWarning()
@@ -818,17 +854,28 @@ export const AppRoot: React.FC = () => {
   const handleAIApply = useCallback(
     (payload: any) => {
       if (!payload) return;
+      if (previewRevisionId) {
+        notify('Exit snapshot preview mode before applying AI changes.', 'warning');
+        return;
+      }
+      const serializeAiCell = (v: unknown) => {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'object') return JSON.stringify(v);
+        return String(v);
+      };
       if (payload.type === 'data' && Array.isArray(payload.data) && payload.data.length > 0) {
         let rows: string[][] = [];
         const first = payload.data[0];
         if (Array.isArray(first)) {
-          rows = payload.data.map((row: any[]) => row.map((v) => String(v ?? '')));
+          rows = payload.data.map((row: any[]) => row.map(serializeAiCell));
         } else if (first && typeof first === 'object') {
-          const headers = Object.keys(first);
-          rows.push(headers);
-          payload.data.forEach((obj: Record<string, any>) => {
-            rows.push(headers.map((h) => String(obj?.[h] ?? '')));
-          });
+          const headers = Object.keys(first).filter((k) => isSafeObjectKey(k));
+          if (headers.length > 0) {
+            rows.push(headers);
+            payload.data.forEach((obj: Record<string, any>) => {
+              rows.push(headers.map((h) => serializeAiCell(obj?.[h])));
+            });
+          }
         }
         if (rows.length > 0) {
           importCSV(rows, activeCell || 'A1', false);
@@ -840,7 +887,7 @@ export const AppRoot: React.FC = () => {
       }
       dialogs.setShowAI(false);
     },
-    [activeCell, importCSV, updateCell, dialogs, notify]
+    [activeCell, previewRevisionId, importCSV, updateCell, dialogs, notify]
   );
 
   // Data Validation
@@ -986,46 +1033,46 @@ export const AppRoot: React.FC = () => {
         <Suspense fallback={<ToolbarSkeleton />}>
           <Toolbar
             currentStyle={activeStyle}
-            onToggleStyle={styleHandlers.handleStyleChange}
-            onApplyStyle={styleHandlers.handleApplyFullStyle}
+            onToggleStyle={guardMutation(styleHandlers.handleStyleChange, 'format cells')}
+            onApplyStyle={guardMutation(styleHandlers.handleApplyFullStyle, 'apply styles')}
             onExport={handleExport}
             onExportCSV={handleExportCSV}
-            onClear={cellHandlers.handleClear}
-            onResetLayout={handleResetLayout}
+            onClear={guardMutation(cellHandlers.handleClear, 'clear cells')}
+            onResetLayout={guardMutation(handleResetLayout, 'reset layout')}
             onCopy={clipboardHandlers.handleCopy}
-            onCut={clipboardHandlers.handleCut}
-            onPaste={clipboardHandlers.handlePaste}
-            onPasteSpecial={clipboardHandlers.handlePasteSpecial}
-            onFormatPainter={handleToggleFormatPainter}
+            onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
+            onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}
+            onPasteSpecial={guardMutation(clipboardHandlers.handlePasteSpecial, 'paste cells')}
+            onFormatPainter={guardMutation(handleToggleFormatPainter, 'use Format Painter')}
             isFormatPainterActive={!!formatPainterStyle}
-            onAutoSum={cellHandlers.handleAutoSum}
-            onInsertRow={cellHandlers.handleInsertRow}
-            onInsertColumn={cellHandlers.handleInsertColumn}
-            onInsertSheet={cellHandlers.handleAddSheet}
-            onInsertCells={cellHandlers.handleInsertCells}
-            onDeleteRow={cellHandlers.handleDeleteRow}
-            onDeleteColumn={cellHandlers.handleDeleteColumn}
-            onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheetId)}
-            onDeleteCells={cellHandlers.handleDeleteCells}
-            onFormatRowHeight={resizeHandlers.handleFormatRowHeight}
-            onFormatColWidth={resizeHandlers.handleFormatColWidth}
-            onAutoFitRowHeight={resizeHandlers.autoFitSelectionRows}
-            onAutoFitColWidth={resizeHandlers.autoFitSelectionCols}
-            onHideRow={resizeHandlers.handleHideRow}
-            onHideCol={resizeHandlers.handleHideCol}
-            onUnhideRow={resizeHandlers.handleUnhideRow}
-            onUnhideCol={resizeHandlers.handleUnhideCol}
-            onRenameSheet={handleRenameSheetPrompt}
-            onMoveCopySheet={() => cellHandlers.handleDuplicateSheet(activeSheetId)}
-            onResetSize={resizeHandlers.handleResetActiveResize}
+            onAutoSum={guardMutation(cellHandlers.handleAutoSum, 'insert formulas')}
+            onInsertRow={guardMutation(cellHandlers.handleInsertRow, 'insert rows')}
+            onInsertColumn={guardMutation(cellHandlers.handleInsertColumn, 'insert columns')}
+            onInsertSheet={guardMutation(cellHandlers.handleAddSheet, 'add sheets')}
+            onInsertCells={guardMutation(cellHandlers.handleInsertCells, 'insert cells')}
+            onDeleteRow={guardMutation(cellHandlers.handleDeleteRow, 'delete rows')}
+            onDeleteColumn={guardMutation(cellHandlers.handleDeleteColumn, 'delete columns')}
+            onDeleteSheet={guardMutation(() => cellHandlers.handleDeleteSheet(activeSheetId), 'delete sheets')}
+            onDeleteCells={guardMutation(cellHandlers.handleDeleteCells, 'delete cells')}
+            onFormatRowHeight={guardMutation(resizeHandlers.handleFormatRowHeight, 'resize rows')}
+            onFormatColWidth={guardMutation(resizeHandlers.handleFormatColWidth, 'resize columns')}
+            onAutoFitRowHeight={guardMutation(resizeHandlers.autoFitSelectionRows, 'autofit rows')}
+            onAutoFitColWidth={guardMutation(resizeHandlers.autoFitSelectionCols, 'autofit columns')}
+            onHideRow={guardMutation(resizeHandlers.handleHideRow, 'hide rows')}
+            onHideCol={guardMutation(resizeHandlers.handleHideCol, 'hide columns')}
+            onUnhideRow={guardMutation(resizeHandlers.handleUnhideRow, 'unhide rows')}
+            onUnhideCol={guardMutation(resizeHandlers.handleUnhideCol, 'unhide columns')}
+            onRenameSheet={guardMutation(handleRenameSheetPrompt, 'rename sheets')}
+            onMoveCopySheet={guardMutation(() => cellHandlers.handleDuplicateSheet(activeSheetId), 'duplicate sheets')}
+            onResetSize={guardMutation(resizeHandlers.handleResetActiveResize, 'reset sizes')}
             onOpenFormatDialog={dialogs.handleOpenFormatDialog}
-            onSort={cellHandlers.handleSort}
-            onToggleFilter={cellHandlers.handleToggleFilter}
-            onMerge={cellHandlers.handleMerge}
+            onSort={guardMutation(cellHandlers.handleSort, 'sort data')}
+            onToggleFilter={guardMutation(cellHandlers.handleToggleFilter, 'toggle filters')}
+            onMerge={guardMutation(cellHandlers.handleMerge, 'merge cells')}
             onDataValidation={handleDataValidation}
             onToggleAI={() => dialogs.setShowAI(true)}
             onToggleHistory={() => dialogs.setShowHistory((prev) => !prev)}
-            onInsertTable={() =>
+            onInsertTable={guardMutation(() =>
               tableHandlers.handleFormatAsTable({
                 name: 'TableStyleMedium2',
                 headerBg: '#2563eb',
@@ -1033,19 +1080,20 @@ export const AppRoot: React.FC = () => {
                 rowOddBg: '#eff6ff',
                 rowEvenBg: '#ffffff',
                 category: 'Medium'
-              })
-            }
-            onInsertCheckbox={cellHandlers.handleInsertCheckbox}
-            onInsertLink={cellHandlers.handleInsertLink}
+              }),
+              'create a table'
+            )}
+            onInsertCheckbox={guardMutation(cellHandlers.handleInsertCheckbox, 'insert checkboxes')}
+            onInsertLink={guardMutation(cellHandlers.handleInsertLink, 'insert links')}
             onInsertComment={handleOpenCommentDialog}
-            onDeleteComment={cellHandlers.handleDeleteComment}
+            onDeleteComment={guardMutation(cellHandlers.handleDeleteComment, 'delete comments')}
             onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
             onSelectSpecial={cellHandlers.handleSelectSpecial}
             onMergeStyles={() => dialogs.setShowMergeStyles(true)}
-            onFormatAsTable={tableHandlers.handleFormatAsTable}
+            onFormatAsTable={guardMutation(tableHandlers.handleFormatAsTable, 'create a table')}
             activeTable={activeTable}
-            onTableOptionChange={tableHandlers.handleTableOptionChange}
-            onConvertToRange={tableHandlers.handleConvertToRange}
+            onTableOptionChange={guardMutation(tableHandlers.handleTableOptionChange, 'edit table options')}
+            onConvertToRange={guardMutation(tableHandlers.handleConvertToRange, 'convert table to range')}
             onSave={handleSave}
             onToggleAutoSave={handleToggleAutoSave}
             isAutoSave={isAutoSave}
@@ -1063,17 +1111,17 @@ export const AppRoot: React.FC = () => {
             onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
             zoom={zoom}
             onZoomChange={setZoom}
-            onNewWorkbook={handleNewWorkbook}
-            onApplyBorder={styleHandlers.handleApplyBorder}
+            onNewWorkbook={guardMutation(handleNewWorkbook, 'start a new workbook')}
+            onApplyBorder={guardMutation(styleHandlers.handleApplyBorder, 'apply borders')}
             onOpenShortcuts={() => setShowShortcuts(true)}
-            onImportCSV={() => setShowImportCSV(true)}
-            onApplyCFRule={cellHandlers.handleApplyCFRule}
-            onClearRules={cellHandlers.handleClearRules}
-            onFillDirection={cellHandlers.handleDirectionalFill}
-            onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
-            onTextToColumns={cellHandlers.handleTextToColumns}
-            onInsertChart={cellHandlers.handleInsertChart}
-            onInsertSparkline={cellHandlers.handleInsertSparkline}
+            onImportCSV={guardMutation(() => setShowImportCSV(true), 'import files')}
+            onApplyCFRule={guardMutation(cellHandlers.handleApplyCFRule, 'apply conditional formatting')}
+            onClearRules={guardMutation(cellHandlers.handleClearRules, 'clear conditional formatting')}
+            onFillDirection={guardMutation(cellHandlers.handleDirectionalFill, 'fill cells')}
+            onRemoveDuplicates={guardMutation(cellHandlers.handleRemoveDuplicates, 'remove duplicates')}
+            onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
+            onInsertChart={guardMutation(cellHandlers.handleInsertChart, 'insert charts')}
+            onInsertSparkline={guardMutation(cellHandlers.handleInsertSparkline, 'insert sparklines')}
             chartsCount={charts.length}
             isLiveEditing={Boolean(activeLiveEdit)}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
@@ -1087,6 +1135,7 @@ export const AppRoot: React.FC = () => {
           activeSheetName={activeSheet.name}
           activeCell={activeCell}
           stats={selectionStats}
+          hideStatsBar={!mobileDrawerState.open}
           hasActiveTable={!!activeTable}
           isLiveEditing={Boolean(activeLiveEdit)}
           liveEditSource={activeLiveEdit?.source ?? null}
@@ -1162,21 +1211,21 @@ export const AppRoot: React.FC = () => {
             onCellDoubleClick={handleGridCellDoubleClick}
             onCellChange={handleGridCellChange}
             onNavigate={navigationHandlers.handleNavigate}
-            onColumnResize={resizeHandlers.handleColumnResize}
-            onRowResize={resizeHandlers.handleRowResize}
+            onColumnResize={guardMutation(resizeHandlers.handleColumnResize, 'resize columns')}
+            onRowResize={guardMutation(resizeHandlers.handleRowResize, 'resize rows')}
             onExpandGrid={handleExpandGrid}
             onZoom={handleZoomWheel}
-            onFill={cellHandlers.handleFill}
-            onAutoFit={resizeHandlers.handleAutoFitColumn}
-            onAutoFitRow={resizeHandlers.handleAutoFitRow}
+            onFill={guardMutation(cellHandlers.handleFill, 'fill cells')}
+            onAutoFit={guardMutation(resizeHandlers.handleAutoFitColumn, 'autofit columns')}
+            onAutoFitRow={guardMutation(resizeHandlers.handleAutoFitRow, 'autofit rows')}
             onScrollToActiveCell={() => setForceCenter(false)}
-            onMoveCells={guardAction(cellHandlers.handleMoveCells)}
+            onMoveCells={guardMutation(cellHandlers.handleMoveCells, 'move cells')}
             onCopy={guardAction(clipboardHandlers.handleCopy)}
-            onCut={guardAction(clipboardHandlers.handleCut)}
-            onPaste={guardAction(clipboardHandlers.handlePaste)}
+            onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
+            onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}
             hasClipboard={clipboardHandlers.hasClipboard}
-            onAutoSum={guardAction(cellHandlers.handleAutoSum)}
-            onClearSelection={guardAction(cellHandlers.handleClear)}
+            onAutoSum={guardMutation(cellHandlers.handleAutoSum, 'insert formulas')}
+            onClearSelection={guardMutation(cellHandlers.handleClear, 'clear cells')}
             suppressTouchSelectionBar={showMobileEditor || mobileDrawerState.open || isAnyDialogOpen}
             onContextMenu={(e, cellId) => {
               if (activeLiveEdit) {
@@ -1185,10 +1234,10 @@ export const AppRoot: React.FC = () => {
               }
               setGridContextMenu({ x: e.clientX, y: e.clientY, cellId });
             }}
-            onApplyColumnFilter={cellHandlers.handleApplyColumnFilter}
-            onSortColumn={cellHandlers.handleSortColumn}
-            onUpdateChart={cellHandlers.handleUpdateChart}
-            onDeleteChart={cellHandlers.handleDeleteChart}
+            onApplyColumnFilter={guardMutation(cellHandlers.handleApplyColumnFilter, 'filter columns')}
+            onSortColumn={guardMutation(cellHandlers.handleSortColumn, 'sort columns')}
+            onUpdateChart={guardMutation(cellHandlers.handleUpdateChart, 'edit charts')}
+            onDeleteChart={guardMutation(cellHandlers.handleDeleteChart, 'delete charts')}
             formulaSession={formulaSession}
             onFormulaSessionChange={handleFormulaSessionChange}
             onFormulaPointRange={handleFormulaPointRange}
@@ -1220,8 +1269,8 @@ export const AppRoot: React.FC = () => {
         activeSheetName={activeSheet.name}
         cells={cells}
         currentStyle={activeStyle}
-        onToggleStyle={styleHandlers.handleStyleChange}
-        onClearFormats={() => cellHandlers.handleClear('formats')}
+        onToggleStyle={guardMutation(styleHandlers.handleStyleChange, 'format cells')}
+        onClearFormats={guardMutation(() => cellHandlers.handleClear('formats'), 'clear formats')}
         formulaSession={formulaSession}
         onFormulaSessionChange={handleFormulaSessionChange}
         onLiveEditChange={setMobileLiveEdit}
@@ -1250,22 +1299,22 @@ export const AppRoot: React.FC = () => {
         isAutoSave={isAutoSave}
         isFormatPainterActive={!!formatPainterStyle}
         activeTable={activeTable}
-        onToggleStyle={styleHandlers.handleStyleChange}
-        onApplyStyle={styleHandlers.handleApplyFullStyle}
-        onApplyBorder={styleHandlers.handleApplyBorder}
-        onMerge={cellHandlers.handleMerge}
+        onToggleStyle={guardMutation(styleHandlers.handleStyleChange, 'format cells')}
+        onApplyStyle={guardMutation(styleHandlers.handleApplyFullStyle, 'apply styles')}
+        onApplyBorder={guardMutation(styleHandlers.handleApplyBorder, 'apply borders')}
+        onMerge={guardMutation(cellHandlers.handleMerge, 'merge cells')}
         onMergeStyles={() => dialogs.setShowMergeStyles(true)}
         onOpenFormatDialog={dialogs.handleOpenFormatDialog}
-        onClear={cellHandlers.handleClear}
-        onSort={cellHandlers.handleSort}
-        onToggleFilter={cellHandlers.handleToggleFilter}
-        onAutoSum={cellHandlers.handleAutoSum}
+        onClear={guardMutation(cellHandlers.handleClear, 'clear cells')}
+        onSort={guardMutation(cellHandlers.handleSort, 'sort data')}
+        onToggleFilter={guardMutation(cellHandlers.handleToggleFilter, 'toggle filters')}
+        onAutoSum={guardMutation(cellHandlers.handleAutoSum, 'insert formulas')}
         onDataValidation={handleDataValidation}
         onInsertComment={handleOpenCommentDialog}
-        onDeleteComment={cellHandlers.handleDeleteComment}
-        onInsertLink={cellHandlers.handleInsertLink}
-        onInsertCheckbox={cellHandlers.handleInsertCheckbox}
-        onInsertTable={() =>
+        onDeleteComment={guardMutation(cellHandlers.handleDeleteComment, 'delete comments')}
+        onInsertLink={guardMutation(cellHandlers.handleInsertLink, 'insert links')}
+        onInsertCheckbox={guardMutation(cellHandlers.handleInsertCheckbox, 'insert checkboxes')}
+        onInsertTable={guardMutation(() =>
           tableHandlers.handleFormatAsTable({
             name: 'TableStyleMedium2',
             headerBg: '#2563eb',
@@ -1273,38 +1322,41 @@ export const AppRoot: React.FC = () => {
             rowOddBg: '#eff6ff',
             rowEvenBg: '#ffffff',
             category: 'Medium'
-          })
-        }
-        onFormatAsTable={tableHandlers.handleFormatAsTable}
-        onTableOptionChange={tableHandlers.handleTableOptionChange}
-        onConvertToRange={tableHandlers.handleConvertToRange}
+          }),
+          'create a table'
+        )}
+        onFormatAsTable={guardMutation(tableHandlers.handleFormatAsTable, 'create a table')}
+        onTableOptionChange={guardMutation(tableHandlers.handleTableOptionChange, 'edit table options')}
+        onConvertToRange={guardMutation(tableHandlers.handleConvertToRange, 'convert table to range')}
         onToggleAI={() => dialogs.setShowAI(true)}
         onFindReplace={(mode) => dialogs.setFindReplaceState({ open: true, mode })}
         onSelectSpecial={cellHandlers.handleSelectSpecial}
-        onInsertCells={cellHandlers.handleInsertCells}
-        onDeleteCells={cellHandlers.handleDeleteCells}
-        onInsertRow={cellHandlers.handleInsertRow}
-        onInsertColumn={cellHandlers.handleInsertColumn}
-        onDeleteRow={cellHandlers.handleDeleteRow}
-        onDeleteColumn={cellHandlers.handleDeleteColumn}
-        onFormatRowHeight={resizeHandlers.handleFormatRowHeight}
-        onFormatColWidth={resizeHandlers.handleFormatColWidth}
-        onHideRow={resizeHandlers.handleHideRow}
-        onHideCol={resizeHandlers.handleHideCol}
-        onUnhideRow={resizeHandlers.handleUnhideRow}
-        onUnhideCol={resizeHandlers.handleUnhideCol}
-        onAutoFitCol={resizeHandlers.autoFitSelectionCols}
-        onAutoFitRow={resizeHandlers.autoFitSelectionRows}
-        onResizeRow={resizeHandlers.resizeActiveRow}
-        onResizeCol={resizeHandlers.resizeActiveCol}
-        onResetSize={resizeHandlers.handleResetActiveResize}
-        onSwitchSheet={setActiveSheetId}
-        onAddSheet={cellHandlers.handleAddSheet}
-        onRenameSheet={handleRenameSheetPrompt}
-        onDuplicateSheet={() => cellHandlers.handleDuplicateSheet(activeSheet.id)}
-        onDeleteSheet={() => cellHandlers.handleDeleteSheet(activeSheet.id)}
-        onNewWorkbook={handleNewWorkbook}
-        onImportCSV={() => setShowImportCSV(true)}
+        onInsertCells={guardMutation(cellHandlers.handleInsertCells, 'insert cells')}
+        onDeleteCells={guardMutation(cellHandlers.handleDeleteCells, 'delete cells')}
+        onInsertRow={guardMutation(cellHandlers.handleInsertRow, 'insert rows')}
+        onInsertColumn={guardMutation(cellHandlers.handleInsertColumn, 'insert columns')}
+        onDeleteRow={guardMutation(cellHandlers.handleDeleteRow, 'delete rows')}
+        onDeleteColumn={guardMutation(cellHandlers.handleDeleteColumn, 'delete columns')}
+        onFormatRowHeight={guardMutation(resizeHandlers.handleFormatRowHeight, 'resize rows')}
+        onFormatColWidth={guardMutation(resizeHandlers.handleFormatColWidth, 'resize columns')}
+        onHideRow={guardMutation(resizeHandlers.handleHideRow, 'hide rows')}
+        onHideCol={guardMutation(resizeHandlers.handleHideCol, 'hide columns')}
+        onUnhideRow={guardMutation(resizeHandlers.handleUnhideRow, 'unhide rows')}
+        onUnhideCol={guardMutation(resizeHandlers.handleUnhideCol, 'unhide columns')}
+        onAutoFitCol={guardMutation(resizeHandlers.autoFitSelectionCols, 'autofit columns')}
+        onAutoFitRow={guardMutation(resizeHandlers.autoFitSelectionRows, 'autofit rows')}
+        onResizeRow={guardMutation(resizeHandlers.resizeActiveRow, 'resize rows')}
+        onResizeCol={guardMutation(resizeHandlers.resizeActiveCol, 'resize columns')}
+        onResetSize={guardMutation(resizeHandlers.handleResetActiveResize, 'reset sizes')}
+        onSwitchSheet={guardAction(setActiveSheetId)}
+        onAddSheet={guardMutation(cellHandlers.handleAddSheet, 'add sheets')}
+        onRenameSheet={guardMutation(handleRenameSheetPrompt, 'rename sheets')}
+        onDuplicateSheet={guardMutation(() => cellHandlers.handleDuplicateSheet(activeSheet.id), 'duplicate sheets')}
+        onDeleteSheet={guardMutation(() => cellHandlers.handleDeleteSheet(activeSheet.id), 'delete sheets')}
+        onMoveSheet={guardMutation(cellHandlers.handleMoveSheet, 'reorder sheets')}
+        onSetSheetColor={guardMutation(cellHandlers.handleSetSheetColor, 'change sheet tab color')}
+        onNewWorkbook={guardMutation(handleNewWorkbook, 'start a new workbook')}
+        onImportCSV={guardMutation(() => setShowImportCSV(true), 'import files')}
         onExport={handleExport}
         onExportCSV={handleExportCSV}
         onSave={handleSave}
@@ -1315,45 +1367,48 @@ export const AppRoot: React.FC = () => {
         onZoomChange={setZoom}
         onToggleGridlines={() => setShowGridlines((prev) => !prev)}
         onCopy={clipboardHandlers.handleCopy}
-        onCut={clipboardHandlers.handleCut}
-        onPaste={clipboardHandlers.handlePaste}
-        onPasteSpecial={clipboardHandlers.handlePasteSpecial}
-        onFormatPainter={handleToggleFormatPainter}
-        onApplyCFRule={cellHandlers.handleApplyCFRule}
-        onClearRules={cellHandlers.handleClearRules}
-        onFillDirection={cellHandlers.handleDirectionalFill}
-        onInsertChart={cellHandlers.handleInsertChart}
-        onInsertSparkline={cellHandlers.handleInsertSparkline}
-        onRemoveDuplicates={cellHandlers.handleRemoveDuplicates}
-        onTextToColumns={cellHandlers.handleTextToColumns}
+        onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
+        onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}
+        onPasteSpecial={guardMutation(clipboardHandlers.handlePasteSpecial, 'paste cells')}
+        onFormatPainter={guardMutation(handleToggleFormatPainter, 'use Format Painter')}
+        onApplyCFRule={guardMutation(cellHandlers.handleApplyCFRule, 'apply conditional formatting')}
+        onClearRules={guardMutation(cellHandlers.handleClearRules, 'clear conditional formatting')}
+        onFillDirection={guardMutation(cellHandlers.handleDirectionalFill, 'fill cells')}
+        onInsertChart={guardMutation(cellHandlers.handleInsertChart, 'insert charts')}
+        onInsertSparkline={guardMutation(cellHandlers.handleInsertSparkline, 'insert sparklines')}
+        onRemoveDuplicates={guardMutation(cellHandlers.handleRemoveDuplicates, 'remove duplicates')}
+        onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
         showFormulas={showFormulas}
         onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
         freezeHeaderRow={freezeHeaderRow}
         onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
       />
 
-      {/* Desktop/Tablet Sheet Tabs */}
-      <div className="flex-shrink-0 z-40">
+      {/* Desktop/Tablet/Mobile Sheet Tabs (hidden on mobile while bottom sheets are open so drawers get full space) */}
+      <div className={cn('flex-shrink-0 z-40', (showMobileEditor || mobileDrawerState.open) && 'hidden md:block')}>
         <Suspense fallback={<SheetTabsSkeleton />}>
           <SheetTabs
             sheets={displayedSheets}
             activeSheetId={activeSheet.id}
             onSwitch={guardAction(setActiveSheetId)}
-            onAdd={guardAction(cellHandlers.handleAddSheet)}
-            onRename={guardAction(cellHandlers.handleRenameSheet)}
-            onDelete={guardAction(cellHandlers.handleDeleteSheet)}
-            onDuplicate={guardAction(cellHandlers.handleDuplicateSheet)}
+            onAdd={guardMutation(cellHandlers.handleAddSheet, 'add sheets')}
+            onRename={guardMutation(cellHandlers.handleRenameSheet, 'rename sheets')}
+            onDelete={guardMutation(cellHandlers.handleDeleteSheet, 'delete sheets')}
+            onDuplicate={guardMutation(cellHandlers.handleDuplicateSheet, 'duplicate sheets')}
+            onMoveSheet={guardMutation(cellHandlers.handleMoveSheet, 'reorder sheets')}
+            onSetSheetColor={guardMutation(cellHandlers.handleSetSheetColor, 'change sheet tab color')}
             isLiveEditing={Boolean(activeLiveEdit)}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
           />
         </Suspense>
       </div>
 
-      {/* Desktop/Tablet Status Bar */}
-      <div className="flex-shrink-0 z-40">
+      {/* Desktop/Tablet/Mobile Status Bar */}
+      <div className={cn('flex-shrink-0 z-40', (showMobileEditor || mobileDrawerState.open) && 'hidden md:block')}>
         <Suspense fallback={<StatusBarSkeleton />}>
           <StatusBar
             selectionCount={selectionRange ? selectionRange.length : 0}
+            activeSelectionRef={activeSelectionRef}
             stats={selectionStats}
             zoom={zoom}
             onZoomChange={setZoom}
@@ -1389,9 +1444,9 @@ export const AppRoot: React.FC = () => {
           isOpen={dialogs.showMobileResize}
           onClose={() => dialogs.setShowMobileResize(false)}
           activeCell={activeCell}
-          onResizeRow={resizeHandlers.resizeActiveRow}
-          onResizeCol={resizeHandlers.resizeActiveCol}
-          onReset={resizeHandlers.handleResetActiveResize}
+          onResizeRow={guardMutation(resizeHandlers.resizeActiveRow, 'resize rows')}
+          onResizeCol={guardMutation(resizeHandlers.resizeActiveCol, 'resize columns')}
+          onReset={guardMutation(resizeHandlers.handleResetActiveResize, 'reset sizes')}
           onEditComment={handleOpenCommentDialog}
         />
       </Suspense>
@@ -1403,7 +1458,7 @@ export const AppRoot: React.FC = () => {
           isOpen={dialogs.showFormatCells}
           onClose={() => dialogs.setShowFormatCells(false)}
           initialStyle={activeStyle}
-          onApply={styleHandlers.handleApplyFullStyle}
+          onApply={guardMutation(styleHandlers.handleApplyFullStyle, 'apply formatting')}
           initialTab={dialogs.formatDialogTab}
         />
       </Suspense>
@@ -1431,7 +1486,7 @@ export const AppRoot: React.FC = () => {
           isOpen={dialogs.createTableState.isOpen}
           initialRange={dialogs.createTableState.range}
           onClose={() => dialogs.setCreateTableState((p) => ({ ...p, isOpen: false }))}
-          onConfirm={tableHandlers.handleCreateTableConfirm}
+          onConfirm={guardMutation(tableHandlers.handleCreateTableConfirm, 'create a table')}
         />
       </Suspense>
       <Suspense fallback={null}>
@@ -1439,7 +1494,7 @@ export const AppRoot: React.FC = () => {
           isOpen={dialogs.dataValidationState.isOpen}
           initialRule={dialogs.dataValidationState.rule}
           onClose={() => dialogs.setDataValidationState((p) => ({ ...p, isOpen: false }))}
-          onSave={cellHandlers.handleDataValidationSave}
+          onSave={guardMutation(cellHandlers.handleDataValidationSave, 'edit validation rules')}
         />
       </Suspense>
       <Suspense fallback={null}>
@@ -1448,11 +1503,11 @@ export const AppRoot: React.FC = () => {
           initialComment={dialogs.commentDialogState.initialText}
           cellId={dialogs.commentDialogState.cellId}
           onClose={() => dialogs.setCommentDialogState((p) => ({ ...p, isOpen: false }))}
-          onSave={handleSaveComment}
-          onDelete={() => {
+          onSave={guardMutation(handleSaveComment, 'save comments')}
+          onDelete={guardMutation(() => {
             cellHandlers.handleDeleteComment();
             dialogs.setCommentDialogState((p) => ({ ...p, isOpen: false }));
-          }}
+          }, 'delete comments')}
         />
       </Suspense>
 
@@ -1464,12 +1519,12 @@ export const AppRoot: React.FC = () => {
             y={gridContextMenu.y}
             cellId={gridContextMenu.cellId}
             onClose={() => setGridContextMenu(null)}
-            onFormatNumber={(format) => styleHandlers.handleStyleChange('format', format)}
-            onFormatAlignment={(key, val) => styleHandlers.handleStyleChange(key, val)}
-            onCut={clipboardHandlers.handleCut}
+            onFormatNumber={guardMutation((format) => styleHandlers.handleStyleChange('format', format), 'format cells')}
+            onFormatAlignment={guardMutation((key, val) => styleHandlers.handleStyleChange(key, val), 'format cells')}
+            onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
             onCopy={clipboardHandlers.handleCopy}
-            onPaste={clipboardHandlers.handlePaste}
-            onClear={cellHandlers.handleClear}
+            onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}
+            onClear={guardMutation(cellHandlers.handleClear, 'clear cells')}
             onOpenFormatCells={dialogs.handleOpenFormatDialog}
             onInsertComment={handleOpenCommentDialog}
           />
@@ -1487,8 +1542,8 @@ export const AppRoot: React.FC = () => {
           isOpen={showImportCSV}
           onClose={() => setShowImportCSV(false)}
           activeCell={activeCell}
-          onImport={importCSV}
-          onImportWorkbook={importWorkbook}
+          onImport={guardMutation(importCSV, 'import data')}
+          onImportWorkbook={guardMutation(importWorkbook, 'import a workbook')}
         />
       </Suspense>
     </div>

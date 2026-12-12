@@ -317,18 +317,19 @@ export const getMergeRangeDimensions = (
 let measureCtx: CanvasRenderingContext2D | null = null;
 
 export const measureTextWidth = (text: string, fontSize: number = 13, fontFamily: string = 'Inter, sans-serif', bold: boolean = false, italic: boolean = false): number => {
-    if (typeof document === 'undefined') return 0;
-    
-    if (!measureCtx) {
-        const canvas = document.createElement('canvas');
-        measureCtx = canvas.getContext('2d');
+    if (!text) return 0;
+    if (typeof document !== 'undefined') {
+        if (!measureCtx) {
+            const canvas = document.createElement('canvas');
+            measureCtx = canvas.getContext('2d');
+        }
+        if (measureCtx) {
+            measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
+            const measured = measureCtx.measureText(text).width;
+            if (measured > 0) return measured;
+        }
     }
-    
-    if (measureCtx) {
-        measureCtx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
-        return measureCtx.measureText(text).width;
-    }
-    return 0;
+    return text.length * fontSize * (bold ? 0.62 : 0.56);
 };
 
 // --- AUTO-RESIZE CALCULATION ---
@@ -347,27 +348,30 @@ export const calculateRotatedDimensions = (text: string, style: CellStyle): { wi
 
     // Use the formatted text to calculate actual visible dimensions
     const formattedText = formatCellValue(text, style);
+    const lines = formattedText.split(/\r?\n/);
 
     // If standard text (no rotation/vertical) AND no shrinkToFit, return 0 (no forced resize)
     if (rotation === 0 && !isVertical && !shrinkToFit) return { width: 0, height: 0 };
 
-    const textWidth = measureTextWidth(formattedText, fontSize, fontFamily, bold, italic);
+    const textWidth = Math.max(0, ...lines.map((line) => measureTextWidth(line, fontSize, fontFamily, bold, italic)));
     // Line height estimation (Excel is roughly 1.3-1.5x)
-    const lineHeight = fontSize * 1.4; 
+    const lineHeight = fontSize * 1.4;
+    const blockHeight = lineHeight * Math.max(1, lines.length);
 
     // Handle ShrinkToFit (Behaves as AutoFit) when not rotated
     if (rotation === 0 && !isVertical && shrinkToFit) {
         return { 
             width: Math.ceil(textWidth) + 16, // + padding
-            height: Math.ceil(lineHeight) + 4
+            height: Math.ceil(blockHeight) + 6
         }; 
     }
 
     if (isVertical) {
         // Stacked text vertical height
-        const h = (formattedText.length * fontSize) + (formattedText.length * 2) + 10;
-        // Width is roughly one char width + padding
-        const w = fontSize + 10; 
+        const charCount = formattedText.replace(/\r?\n/g, '').length;
+        const h = (charCount * fontSize) + (charCount * 2) + 10;
+        // Width is roughly one char width per column line + padding
+        const w = (fontSize * Math.max(1, lines.length)) + 10; 
         return { width: w, height: h }; 
     }
 
@@ -376,19 +380,27 @@ export const calculateRotatedDimensions = (text: string, style: CellStyle): { wi
     // Height = Width * sin(theta) + Height * cos(theta)
     // Width = Width * cos(theta) + Height * sin(theta)
     
-    const h = (textWidth * Math.sin(rad)) + (lineHeight * Math.cos(rad));
-    const w = (textWidth * Math.cos(rad)) + (lineHeight * Math.sin(rad));
+    const h = (textWidth * Math.sin(rad)) + (blockHeight * Math.cos(rad));
+    const w = (textWidth * Math.cos(rad)) + (blockHeight * Math.sin(rad));
     
     // Add comfortable padding like Excel
     return { 
-        width: Math.ceil(w) + 12, 
+        width: Math.ceil(w) + 14, 
         height: Math.ceil(h) + 10 
     }; 
 };
 
 // --- ROW AUTO-FIT HELPER ---
-// Calculates required height for a cell including wrapped text logic
-export const calculateCellHeight = (text: string, style: CellStyle, colWidth: number): number => {
+// Calculates required height for a cell including explicit newlines, wrapped text, and insets
+export const calculateCellHeight = (
+    text: string,
+    style: CellStyle,
+    colWidth: number,
+    options?: {
+        rightActionInset?: number;
+        measureFn?: (text: string, fontSize: number, fontFamily: string, bold: boolean, italic: boolean) => number;
+    }
+): number => {
     if (!text) return 0;
     
     // Formatting
@@ -396,28 +408,38 @@ export const calculateCellHeight = (text: string, style: CellStyle, colWidth: nu
     
     // Style Props
     const fontSize = style.fontSize || 13;
-    const fontFamily = style.fontFamily || 'Inter, sans-serif';
+    const fontFamily = style.fontFamily || 'DM Sans, Inter, sans-serif';
     const bold = !!style.bold;
     const italic = !!style.italic;
-    const lineHeight = fontSize * 1.4; // Approx
+    const lineHeight = fontSize * 1.4;
+    const measure = options?.measureFn || measureTextWidth;
     
     // 1. Rotation takes precedence
     if (style.textRotation || style.verticalText) {
         const dims = calculateRotatedDimensions(text, style);
         return dims.height;
     }
+
+    const explicitLines = formattedText.split(/\r?\n/);
     
-    // 2. Wrap Text
+    // 2. Wrap Text (respects both explicit newlines and soft line wraps)
     if (style.wrapText) {
-        const textWidth = measureTextWidth(formattedText, fontSize, fontFamily, bold, italic);
-        const padding = 8 + (style.indent || 0) * 10;
-        const avail = Math.max(10, colWidth - padding);
-        const lines = Math.max(1, Math.ceil(textWidth / avail));
-        return (lines * lineHeight) + 6; // + padding
+        const padding = 12 + (style.indent || 0) * 10 + (options?.rightActionInset || 0);
+        const avail = Math.max(16, colWidth - padding);
+        let totalLines = 0;
+        for (const line of explicitLines) {
+            if (!line) {
+                totalLines += 1;
+                continue;
+            }
+            const lineWidth = measure(line, fontSize, fontFamily, bold, italic);
+            totalLines += Math.max(1, Math.ceil(lineWidth / avail));
+        }
+        return Math.ceil(totalLines * lineHeight) + 8;
     }
     
-    // 3. Default (Font Height)
-    return lineHeight + 6;
+    // 3. Default (respects explicit newlines)
+    return Math.ceil(Math.max(1, explicitLines.length) * lineHeight) + 6;
 };
 
 // Kept for backward compatibility if needed, wrapping new function

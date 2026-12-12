@@ -1,7 +1,7 @@
 
 import React, { useCallback } from 'react';
 import { Sheet, Table, CellData, CellStyle } from '../../types';
-import { parseCellId, getCellId, getStyleId } from '../../utils';
+import { parseCellId, getCellId, getStyleId, isValidCellOrRangeRef } from '../../utils';
 
 interface UseTableHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
@@ -115,6 +115,8 @@ export const useTableHandlers = ({ setSheets, activeSheetId, setCreateTableState
 
     const handleCreateTableConfirm = useCallback((rangeStr: string, hasHeaders: boolean) => {
         if (!createTableState.preset) return;
+        const validRange = isValidCellOrRangeRef(rangeStr);
+        if (!validRange) return;
         const preset = createTableState.preset;
 
         setSheets(prev => prev.map(sheet => {
@@ -129,7 +131,7 @@ export const useTableHandlers = ({ setSheets, activeSheetId, setCreateTableState
             const newTable: Table = {
                 id: tableId,
                 name: tableId,
-                range: rangeStr,
+                range: validRange,
                 headerRow: hasHeaders,
                 totalRow: false,
                 bandedRows: true,

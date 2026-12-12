@@ -10,7 +10,19 @@ import {
   formatCellValue,
   getStyleId
 } from './helpers';
-import { generateCsv } from './csv';
+import { generateCsv, sanitizeCsvCell } from './csv';
+import {
+  isSafeObjectKey,
+  sanitizePlainRecord,
+  isValidCellOrRangeRef,
+  sanitizeTabColor,
+  formatSelectionReference,
+  hasWorkbookContentChanged,
+  resolveValidActiveSheetId,
+  sanitizeRestoredSheets
+} from './workbookHelpers';
+import { computeAutoFitColumnWidth, computeAutoFitRowHeight } from './resizeHelpers';
+import { Sheet } from '../types';
 import { validateCellValue } from './validation';
 import {
   adjustFormulaReferences,
@@ -321,5 +333,202 @@ test('XLSX import validation blocks dangerous sheet names, unsupported extension
   assert.doesNotThrow(() => validateXlsxImportFile({ name: 'report.xlsx', size: 4096 }));
 });
 
+test('sanitizeCsvCell neutralizes formula triggers while preserving plain signed numbers and escaping CR/LF', () => {
+  assert.equal(sanitizeCsvCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
+  assert.equal(sanitizeCsvCell('@cmd'), "'@cmd");
+  assert.equal(sanitizeCsvCell('\t123'), "'\t123");
+  assert.equal(sanitizeCsvCell('\r=1+1'), `"'` + `\r=1+1"`);
+  assert.equal(sanitizeCsvCell(' =1+1'), "' =1+1");
+  assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
+  assert.equal(sanitizeCsvCell('-@SUM(A1)'), "'-@SUM(A1)");
+  // Plain signed numbers remain numeric
+  assert.equal(sanitizeCsvCell('-42.5'), '-42.5');
+  assert.equal(sanitizeCsvCell('+12'), '+12');
+  // Line breaks and quotes get RFC4180 escaped
+  assert.equal(sanitizeCsvCell('line1\rline2'), '"line1\rline2"');
+  assert.equal(sanitizeCsvCell('=HYPERLINK("http://x","a")'), `"'=HYPERLINK(""http://x"",""a"")"`);
+});
 
+test('workbookHelpers isolate content edits from cursor moves and sanitize restored storage data', () => {
+  const baseSheet: Sheet = {
+    id: 'sheet_1',
+    name: 'Sheet 1',
+    cells: { A1: { id: 'A1', raw: '10', value: '10' } },
+    styles: {},
+    merges: [],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1'],
+    columnWidths: {},
+    rowHeights: {}
+  };
 
+  // Cursor-only change returns false
+  const cursorMoved: Sheet = {
+    ...baseSheet,
+    activeCell: 'B4',
+    selectionAnchor: 'B4',
+    selectionRange: ['B4', 'C5']
+  };
+  assert.equal(hasWorkbookContentChanged([baseSheet], [cursorMoved]), false);
+
+  // Content or sheet-level property changes return true
+  const cellEdited: Sheet = {
+    ...baseSheet,
+    cells: { ...baseSheet.cells, B1: { id: 'B1', raw: '20', value: '20' } }
+  };
+  assert.equal(hasWorkbookContentChanged([baseSheet], [cellEdited]), true);
+  assert.equal(hasWorkbookContentChanged([baseSheet], [{ ...baseSheet, name: 'Renamed' }]), true);
+
+  // Sheet ID resolution clamps stale IDs after undo/redo
+  assert.equal(resolveValidActiveSheetId([baseSheet], 'sheet_deleted'), 'sheet_1');
+  assert.equal(resolveValidActiveSheetId([baseSheet], 'sheet_1'), 'sheet_1');
+
+  // Prototype key guard & range parser
+  assert.equal(isSafeObjectKey('__proto__'), false);
+  assert.equal(isSafeObjectKey('constructor'), false);
+  assert.equal(isSafeObjectKey('A1'), true);
+  assert.equal(isValidCellOrRangeRef(' $a$1 : $c$10 '), 'A1:C10');
+  assert.equal(isValidCellOrRangeRef('bad_ref'), null);
+
+  // Sanitization strips dangerous keys from restored localStorage objects
+  const polluted = JSON.parse('{"__proto__":{"polluted":true},"A1":{"id":"A1","raw":"1","value":"1"}}');
+  const cleanRecord = sanitizePlainRecord(polluted);
+  assert.equal(Object.prototype.hasOwnProperty.call(cleanRecord, '__proto__'), false);
+  assert.ok(cleanRecord.A1);
+
+  const restored = sanitizeRestoredSheets([
+    {
+      id: '',
+      name: '__proto__',
+      cells: polluted,
+      activeCell: 'INVALID',
+      selectionRange: ['BAD', 'C3'],
+      hiddenRows: [-1, 2]
+    }
+  ]);
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].name, 'Sheet 1');
+  assert.equal(restored[0].activeCell, 'A1');
+  assert.deepEqual(restored[0].selectionRange, ['C3']);
+  assert.deepEqual(restored[0].hiddenRows, [2]);
+});
+
+test('paste formula delta shifts copied cell formulas by targetRow - sourceRow and targetCol - sourceCol', () => {
+  // Copying A2 (=A1*2) and pasting to C5 => rowShift = 4 - 1 = 3, colShift = 2 - 0 = 2 => =C4*2
+  const shifted = adjustFormulaReferences('=A1*2', 4 - 1, 2 - 0);
+  assert.equal(shifted, '=C4*2');
+
+  // Copying multi-cell selection base A1 where cell B2 (=SUM(A1:A2)) is pasted to E6 (delta +4 rows, +3 cols)
+  const shiftedMulti = adjustFormulaReferences('=SUM(A1:A2)', 5 - 1, 4 - 1);
+  assert.equal(shiftedMulti, '=SUM(D5:D6)');
+});
+
+test('formatSelectionReference formats rectangular ranges cleanly and falls back for non-contiguous cells', () => {
+  assert.equal(formatSelectionReference(['A1', 'B1', 'C1', 'D1'], 'A1'), 'A1:D1');
+  assert.equal(formatSelectionReference(['D2', 'C1', 'D1', 'C2'], 'D2'), 'C1:D2');
+  assert.equal(formatSelectionReference(['B3'], 'B3'), 'B3');
+  assert.equal(formatSelectionReference([], 'A1'), 'A1');
+  // Non-contiguous Select Special selection (A1 and C3 without B1/A2/etc.) falls back to activeCell
+  assert.equal(formatSelectionReference(['A1', 'C3'], 'C3'), 'C3');
+});
+
+test('sanitizeTabColor validates hex colors and workbookHelpers tracks & restores tabColor safely', () => {
+  assert.equal(sanitizeTabColor('#2563eb'), '#2563eb');
+  assert.equal(sanitizeTabColor(' #0f172a '), '#0f172a');
+  assert.equal(sanitizeTabColor('red'), undefined);
+  assert.equal(sanitizeTabColor('javascript:alert(1)'), undefined);
+
+  const baseSheet: Sheet = {
+    id: 'sheet_tab',
+    name: 'Sheet 1',
+    cells: {},
+    styles: {},
+    merges: [],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1'],
+    columnWidths: {},
+    rowHeights: {}
+  };
+
+  assert.equal(hasWorkbookContentChanged([baseSheet], [{ ...baseSheet, tabColor: '#16a34a' }]), true);
+
+  const restored = sanitizeRestoredSheets([
+    { ...baseSheet, tabColor: '#16a34a' },
+    { ...baseSheet, id: 'sheet_2', tabColor: 'url(evil)' }
+  ]);
+  assert.equal(restored[0].tabColor, '#16a34a');
+  assert.equal(restored[1].tabColor, undefined);
+});
+
+test('computeAutoFitColumnWidth and computeAutoFitRowHeight handle formatting, multiline wrapping, insets, merges, and empty columns', () => {
+  const sheet: Sheet = {
+    id: 'fit_sheet',
+    name: 'AutoFit',
+    cells: {
+      A1: { id: 'A1', raw: '123456.78', value: '123456.78', styleId: 's_curr' },
+      B1: { id: 'B1', raw: 'Status', value: 'Status', filterButton: true },
+      C1: { id: 'C1', raw: 'Multi\nLine\nHeader', value: 'Multi\nLine\nHeader' },
+      C2: {
+        id: 'C2',
+        raw: 'This is a long wrapped paragraph inside a narrow column',
+        value: 'This is a long wrapped paragraph inside a narrow column',
+        styleId: 's_wrap'
+      },
+      D1: {
+        id: 'D1',
+        raw: 'Very Wide Merged Banner Title Spanning Multiple Columns',
+        value: 'Very Wide Merged Banner Title Spanning Multiple Columns'
+      }
+    },
+    styles: {
+      s_curr: { format: 'currency', decimalPlaces: 2, bold: true },
+      s_wrap: { wrapText: true }
+    },
+    merges: ['D1:F1'],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1'],
+    columnWidths: { C: 90 },
+    rowHeights: {}
+  };
+
+  // Currency formatted string ($123,456.78) expands beyond default 100px
+  const colA = computeAutoFitColumnWidth({ colIdx: 0, sheet, defaultColWidth: 100 });
+  assert.ok(colA > 100, `Expected formatted currency colA > 100, got ${colA}`);
+
+  // Column with filterButton reserves extra right action inset compared to plain text
+  const plainSheet: Sheet = {
+    ...sheet,
+    cells: { B1: { id: 'B1', raw: 'Status', value: 'Status' } }
+  };
+  const colBWithFilter = computeAutoFitColumnWidth({ colIdx: 1, sheet, defaultColWidth: 40 });
+  const colBPlain = computeAutoFitColumnWidth({ colIdx: 1, sheet: plainSheet, defaultColWidth: 40 });
+  assert.ok(colBWithFilter > colBPlain, `Expected filter button inset to widen column (${colBWithFilter} vs ${colBPlain})`);
+
+  // Empty column E preserves defaultColWidth
+  const colE = computeAutoFitColumnWidth({ colIdx: 4, sheet, defaultColWidth: 100 });
+  assert.equal(colE, 100);
+
+  // Horizontal merge D1:F1 should NOT over-expand constituent column D alone
+  const colD = computeAutoFitColumnWidth({ colIdx: 3, sheet, defaultColWidth: 100 });
+  assert.equal(colD, 100);
+
+  // Multiline text in Row 1 (C1) expands row height past default 28px
+  const row1Height = computeAutoFitRowHeight({ rowIdx: 0, sheet, defaultRowHeight: 28 });
+  assert.ok(row1Height >= 60, `Expected 3-line header row height >= 60, got ${row1Height}`);
+
+  // Wrapped text in Row 2 (C2 inside 90px col) expands row height past default 28px
+  const row2Height = computeAutoFitRowHeight({ rowIdx: 1, sheet, defaultRowHeight: 28 });
+  assert.ok(row2Height >= 60, `Expected wrapped text row height >= 60, got ${row2Height}`);
+});

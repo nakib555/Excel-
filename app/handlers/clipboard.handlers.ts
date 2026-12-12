@@ -10,6 +10,7 @@ interface UseClipboardHandlersProps {
     activeCell: string | null;
     selectionRange: string[] | null;
     cells: Record<string, CellData>;
+    gridSize?: { rows: number; cols: number };
 }
 
 const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName: string) => {
@@ -23,7 +24,15 @@ const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName:
     });
 };
 
-export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName, activeCell, selectionRange, cells }: UseClipboardHandlersProps) => {
+export const useClipboardHandlers = ({
+    setSheets,
+    activeSheetId,
+    activeSheetName,
+    activeCell,
+    selectionRange,
+    cells,
+    gridSize = { rows: 1000, cols: 100 }
+}: UseClipboardHandlersProps) => {
     const clipboardRef = useRef<{ cells: Record<CellId, CellData>; baseRow: number; baseCol: number } | null>(null);
     const [hasClipboard, setHasClipboard] = React.useState(false);
 
@@ -34,14 +43,21 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
         if (targets.length === 0) return;
 
         const c: Record<string, CellData> = {};
+        let minRow = Infinity;
+        let minCol = Infinity;
+
         targets.forEach(id => {
+            const coord = parseCellId(id);
+            if (coord) {
+                minRow = Math.min(minRow, coord.row);
+                minCol = Math.min(minCol, coord.col);
+            }
             if (cells[id]) {
                 c[id] = JSON.parse(JSON.stringify(cells[id]));
             }
         });
-        const p = parseCellId(targets[0]);
-        if (!p) return;
-        clipboardRef.current = { cells: c, baseRow: p.row, baseCol: p.col };
+        if (!Number.isFinite(minRow) || !Number.isFinite(minCol)) return;
+        clipboardRef.current = { cells: c, baseRow: minRow, baseCol: minCol };
         setHasClipboard(true);
     }, [selectionRange, activeCell, cells]);
 
@@ -77,13 +93,16 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
             Object.values(cc).forEach((c: CellData) => {
                 const o = parseCellId(c.id);
                 if (!o) return;
-                const dRow = o.row - baseRow;
-                const dCol = o.col - baseCol;
-                const nid = getCellId(t.col + dCol, t.row + dRow);
+                const targetCol = t.col + (o.col - baseCol);
+                const targetRow = t.row + (o.row - baseRow);
+                if (targetCol < 0 || targetRow < 0 || targetCol >= gridSize.cols || targetRow >= gridSize.rows) {
+                    return;
+                }
+                const nid = getCellId(targetCol, targetRow);
 
                 let nextRaw = c.raw || '';
                 if (nextRaw.startsWith('=')) {
-                    nextRaw = adjustFormulaReferences(nextRaw, dRow, dCol);
+                    nextRaw = adjustFormulaReferences(nextRaw, targetRow - o.row, targetCol - o.col);
                 }
                 updateCellInHF(nid, nextRaw, activeSheetName);
                 nextCells[nid] = {
@@ -97,7 +116,7 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
             recalculateFormulaCells(nextCells, activeSheetName);
             return { ...s, cells: nextCells };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, setSheets]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets]);
 
     const [isFormatPainterActive, setIsFormatPainterActive] = React.useState(false);
     const formatPainterStyleIdRef = useRef<string | undefined>(undefined);
@@ -143,24 +162,27 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
 
                 const dCol = o.col - baseCol;
                 const dRow = o.row - baseRow;
-                let nid: CellId;
-                if (mode === 'transpose') {
-                    nid = getCellId(t.col + dRow, t.row + dCol);
-                } else {
-                    nid = getCellId(t.col + dCol, t.row + dRow);
+                const targetCol = mode === 'transpose' ? t.col + dRow : t.col + dCol;
+                const targetRow = mode === 'transpose' ? t.row + dCol : t.row + dRow;
+
+                if (targetCol < 0 || targetRow < 0 || targetCol >= gridSize.cols || targetRow >= gridSize.rows) {
+                    return;
                 }
 
+                const nid = getCellId(targetCol, targetRow);
                 const existing = newCells[nid] || { id: nid, raw: '', value: '' };
+                const rowShift = targetRow - o.row;
+                const colShift = targetCol - o.col;
 
                 if (mode === 'values') {
-                    const valStr = c.value || c.raw || '';
+                    const valStr = c.value !== undefined && c.value !== null ? String(c.value) : String(c.raw ?? '');
                     updateCellInHF(nid, valStr, activeSheetName);
                     newCells[nid] = { ...existing, raw: valStr, value: valStr };
                 } else if (mode === 'formats') {
                     newCells[nid] = { ...existing, styleId: c.styleId };
                 } else if (mode === 'formulas') {
                     const nextRaw = c.raw?.startsWith('=')
-                        ? adjustFormulaReferences(c.raw, dRow, dCol)
+                        ? adjustFormulaReferences(c.raw, rowShift, colShift)
                         : (c.raw || '');
                     updateCellInHF(nid, nextRaw, activeSheetName);
                     newCells[nid] = {
@@ -169,7 +191,9 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
                         value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
                     };
                 } else {
-                    const nextRaw = c.raw || '';
+                    const nextRaw = c.raw?.startsWith('=')
+                        ? adjustFormulaReferences(c.raw, rowShift, colShift)
+                        : (c.raw || '');
                     updateCellInHF(nid, nextRaw, activeSheetName);
                     newCells[nid] = {
                         ...c,
@@ -186,7 +210,7 @@ export const useClipboardHandlers = ({ setSheets, activeSheetId, activeSheetName
 
             return { ...s, cells: newCells };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, setSheets]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets]);
 
     return {
         handleCopy,

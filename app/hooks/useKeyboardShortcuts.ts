@@ -189,9 +189,9 @@ export const useKeyboardShortcuts = ({
     onToggleStyle?.('underline', undefined);
   }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onToggleStyle]);
 
-  // Find, Replace, Go To, Format Cells, Fill Down/Right — guard while live editing
+  // Find, Replace, Go To, Format Cells, Fill Down/Right — guard while live editing or overlays open
   useHotkeys(['ctrl+f', 'meta+f'], (e) => {
-    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -203,7 +203,7 @@ export const useKeyboardShortcuts = ({
   }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+h', 'meta+h'], (e) => {
-    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -215,7 +215,7 @@ export const useKeyboardShortcuts = ({
   }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+g', 'meta+g'], (e) => {
-    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();
@@ -227,7 +227,7 @@ export const useKeyboardShortcuts = ({
   }, { enableOnFormTags: true }, [isLiveEditing, isModalOpen, onBlockedWhileEditing, onFindReplace]);
 
   useHotkeys(['ctrl+1', 'meta+1'], (e) => {
-    if (isModalOpen || isFormElement(e.target) || isLiveEditing) {
+    if (isModalOpen || isInteractiveOrOverlayTarget(e.target) || isLiveEditing) {
       if (isLiveEditing) {
         e.preventDefault();
         onBlockedWhileEditing?.();

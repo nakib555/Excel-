@@ -86,11 +86,13 @@ import {
   ZoomIn,
   ZoomOut,
   ShieldCheck,
+  Ban,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
 import { cn, useOverlayLayer } from '../utils';
 import { TABLE_STYLES } from './tabs/Home/Styles/tableData';
 import type { BorderPlacement, LineStyle } from './tabs/Home/Font/Borders';
+import { SHEET_TAB_COLORS } from './SheetTabItem';
 
 export type MobileDrawerTab = 'format' | 'insert' | 'data' | 'layout' | 'view' | 'sheets' | 'table';
 
@@ -166,6 +168,8 @@ interface MobileToolsDrawerProps {
   onRenameSheet: () => void;
   onDuplicateSheet: () => void;
   onDeleteSheet: () => void;
+  onMoveSheet?: (id: string, direction: 'left' | 'right') => void;
+  onSetSheetColor?: (id: string, color?: string) => void;
   onNewWorkbook?: () => void;
   onImportCSV: () => void;
   onExport: () => void;
@@ -445,6 +449,8 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
   onRenameSheet,
   onDuplicateSheet,
   onDeleteSheet,
+  onMoveSheet,
+  onSetSheetColor,
   onNewWorkbook,
   onImportCSV,
   onExport,
@@ -1436,8 +1442,11 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                     )}
                   >
                     <span className="flex items-center gap-2 truncate">
-                      <Layers size={13} />
-                      {s.name}
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                        style={{ backgroundColor: s.tabColor || (s.id === activeSheetId ? '#2563eb' : '#cbd5e1') }}
+                      />
+                      <span className="truncate">{s.name}</span>
                     </span>
                     {s.id === activeSheetId && <span className="text-[11px] font-medium text-blue-600">Active</span>}
                   </button>
@@ -1448,6 +1457,57 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                 <ActionBtn icon={<Copy size={14} />} label="Duplicate" onClick={() => onDuplicateSheet()} />
                 <ActionBtn icon={<Trash2 size={14} />} label="Delete" tone="danger" onClick={() => onDeleteSheet()} />
               </div>
+              {onMoveSheet && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <ActionBtn
+                    icon={<ArrowLeft size={14} />}
+                    label="Move Left"
+                    onClick={() => onMoveSheet(activeSheetId, 'left')}
+                  />
+                  <ActionBtn
+                    icon={<ArrowRight size={14} />}
+                    label="Move Right"
+                    onClick={() => onMoveSheet(activeSheetId, 'right')}
+                  />
+                </div>
+              )}
+              {onSetSheetColor && (
+                <SubSection label="Active Sheet Tab Color" icon={<Palette size={11} />}>
+                  <div className="flex items-center justify-between gap-1.5 p-2 rounded-xl border border-slate-200 bg-slate-50/70">
+                    {(() => {
+                      const activeColor = sheets.find((s) => s.id === activeSheetId)?.tabColor;
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            aria-label="Clear sheet tab color"
+                            onClick={() => onSetSheetColor(activeSheetId, undefined)}
+                            className={cn(
+                              'w-7 h-7 rounded-full border flex items-center justify-center text-slate-500 bg-white cursor-pointer',
+                              !activeColor ? 'ring-2 ring-blue-600 border-blue-600' : 'border-slate-300'
+                            )}
+                          >
+                            <Ban size={12} />
+                          </button>
+                          {SHEET_TAB_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              aria-label={`Set sheet tab color ${c}`}
+                              onClick={() => onSetSheetColor(activeSheetId, c)}
+                              style={{ backgroundColor: c }}
+                              className={cn(
+                                'w-7 h-7 rounded-full cursor-pointer transition-transform active:scale-95',
+                                activeColor === c ? 'ring-2 ring-slate-900 ring-offset-1' : 'ring-1 ring-black/10'
+                              )}
+                            />
+                          ))}
+                        </>
+                      );
+                    })()}
+                  </div>
+                </SubSection>
+              )}
             </ToolSection>
 
             <ToolSection icon={<Save size={13} />} title="Save & History">

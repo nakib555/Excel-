@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { FileUp, X, Check, Eye, HelpCircle, Sliders, Layers } from 'lucide-react';
-import { cn, importXlsx, useOverlayLayer, useBackdropDismiss } from '../../utils';
+import { cn, importXlsx, MAX_XLSX_FILE_BYTES, useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 interface CSVImportDialogProps {
     isOpen: boolean;
@@ -11,7 +11,8 @@ interface CSVImportDialogProps {
     onImportWorkbook: (sheetsMap: Record<string, string[][]>) => void;
 }
 
-export const parseCSVData = (text: string, delimiter: ',' | '\t' | ';' | 'auto'): { rows: string[][], detectedDelimiter: string } => {
+export const parseCSVData = (rawText: string, delimiter: ',' | '\t' | ';' | 'auto'): { rows: string[][], detectedDelimiter: string } => {
+    const text = rawText.replace(/^\uFEFF/, '');
     let activeDel: ',' | '\t' | ';' = ',';
     
     if (delimiter === 'auto') {
@@ -132,11 +133,23 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
 
     const handleFileLoad = async (selectedFile: File) => {
         setImportError(null);
+        const name = selectedFile.name.toLowerCase();
+
+        if (selectedFile.size <= 0) {
+            setImportError('The selected file is empty.');
+            setFile(null);
+            return;
+        }
+        if (selectedFile.size > MAX_XLSX_FILE_BYTES) {
+            setImportError('File exceeds the 10 MB import safety limit.');
+            setFile(null);
+            return;
+        }
+
         setFile(selectedFile);
         setIsParsing(true);
-        const name = selectedFile.name.toLowerCase();
-        
-        if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.xlsm')) {
+
+        if (name.endsWith('.xlsx') || name.endsWith('.xls') || name.endsWith('.ods')) {
             setIsXlsx(true);
             try {
                 const sheetsMap = await importXlsx(selectedFile);
@@ -145,9 +158,9 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                 if (sheetNames.length > 0) {
                     setSelectedXlsxSheet(sheetNames[0]);
                 }
-            } catch (err) {
+            } catch (err: any) {
                 console.error("XLSX parsing failed:", err);
-                setImportError("Failed to parse spreadsheet workbook. Check that the file is a valid .xlsx, .xls, or .xlsm file.");
+                setImportError(err?.message || "Failed to parse spreadsheet workbook. Check that the file is a valid .xlsx, .xls, or .ods file.");
                 setFile(null);
             } finally {
                 setIsParsing(false);
@@ -157,8 +170,8 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
             setXlsxWorkbook(null);
             const reader = new FileReader();
             reader.onload = (e) => {
-                if (e.target?.result) {
-                    setFileText(e.target.result as string);
+                if (typeof e.target?.result === 'string') {
+                    setFileText(e.target.result.replace(/^\uFEFF/, ''));
                 }
                 setIsParsing(false);
             };
@@ -271,12 +284,21 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                     {/* File Upload / Drop Area */}
                     {!file ? (
                         <div
+                            role="button"
+                            tabIndex={0}
+                            aria-label="Choose or drop a spreadsheet file to import"
                             onDragOver={handleDragOver}
                             onDragLeave={handleDragLeave}
                             onDrop={handleDrop}
                             onClick={() => fileInputRef.current?.click()}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    fileInputRef.current?.click();
+                                }
+                            }}
                             className={cn(
-                                "border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all",
+                                "border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500",
                                 isDragging 
                                     ? "border-blue-500 bg-blue-50/30 scale-[1.01]" 
                                     : "border-slate-300 hover:border-slate-400 hover:bg-slate-50/50"
@@ -285,7 +307,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                             <input 
                                 ref={fileInputRef}
                                 type="file" 
-                                accept=".csv,.txt,.tsv,.xlsx,.xls,.xlsm" 
+                                accept=".csv,.txt,.tsv,.xlsx,.xls,.ods" 
                                 className="hidden" 
                                 onChange={handleFileChange}
                             />
@@ -297,7 +319,7 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                     Drag and drop your file here, or <span className="text-blue-600 hover:underline">browse</span>
                                 </p>
                                 <p className="text-[10px] text-slate-400 mt-1">
-                                    Supports Spreadsheet (.xlsx, .xls, .xlsm) and text-delimited files (.csv, .txt, .tsv)
+                                    Supports Spreadsheet (.xlsx, .xls, .ods) and text-delimited files (.csv, .txt, .tsv)
                                 </p>
                             </div>
                         </div>
