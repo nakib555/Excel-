@@ -794,7 +794,11 @@ const CustomCellRenderer = memo(
             if (now - lastTapRef.current < 340) {
               lastTapRef.current = 0;
               onCellClick(cellId, false);
-              onCellDoubleClick?.(cellId);
+              if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                onCellDoubleClick?.(cellId);
+              } else {
+                onStartInlineEdit(cellId);
+              }
               return;
             }
             lastTapRef.current = now;
@@ -806,7 +810,7 @@ const CustomCellRenderer = memo(
         onDoubleClick={(e) => {
           e.stopPropagation();
           if (isFormulaPointingEnabled && !isEditing) return;
-          if (isTouch) {
+          if (isTouch && typeof window !== 'undefined' && window.innerWidth < 768) {
             onCellDoubleClick?.(cellId);
           } else {
             onStartInlineEdit(cellId);
@@ -1874,6 +1878,54 @@ const Grid: React.FC<GridProps> = ({
     [activeCoords, selectionBounds, scale, selectRowsRange]
   );
 
+  const cellCallbacksRef = useRef({
+    onCellClick,
+    onCellDoubleClick,
+    onCellChange,
+    onNavigate,
+    onContextMenu,
+    onIncompleteFormulaBlur,
+    onEditValueChange: handleInlineValueChange,
+    onInlineCursorChange: handleInlineCursorChange,
+    onStartInlineEdit: handleStartInlineEdit,
+    onCommitInlineEdit: handleCommitInlineEdit,
+    onCancelInlineEdit: handleCancelInlineEdit,
+    onInlineAutocompleteKeyDown: handleInlineAutocompleteKeyDown,
+    onMouseEnter: handleMouseEnter,
+    onOpenFilterMenu: handleOpenFilterMenu,
+  });
+  cellCallbacksRef.current = {
+    onCellClick,
+    onCellDoubleClick,
+    onCellChange,
+    onNavigate,
+    onContextMenu,
+    onIncompleteFormulaBlur,
+    onEditValueChange: handleInlineValueChange,
+    onInlineCursorChange: handleInlineCursorChange,
+    onStartInlineEdit: handleStartInlineEdit,
+    onCommitInlineEdit: handleCommitInlineEdit,
+    onCancelInlineEdit: handleCancelInlineEdit,
+    onInlineAutocompleteKeyDown: handleInlineAutocompleteKeyDown,
+    onMouseEnter: handleMouseEnter,
+    onOpenFilterMenu: handleOpenFilterMenu,
+  };
+
+  const stableCellClick = useCallback((id: string, isShift: boolean) => cellCallbacksRef.current.onCellClick(id, isShift), []);
+  const stableCellDoubleClick = useCallback((id: string) => cellCallbacksRef.current.onCellDoubleClick?.(id), []);
+  const stableCellChange = useCallback((id: string, val: string) => cellCallbacksRef.current.onCellChange(id, val), []);
+  const stableNavigate = useCallback((dir: NavigationDirection, isShift: boolean) => cellCallbacksRef.current.onNavigate(dir, isShift), []);
+  const stableContextMenu = useCallback((e: React.MouseEvent, id: string) => cellCallbacksRef.current.onContextMenu?.(e, id), []);
+  const stableIncompleteFormulaBlur = useCallback((id: string) => cellCallbacksRef.current.onIncompleteFormulaBlur?.(id), []);
+  const stableEditValueChange = useCallback((val: string, pos?: number) => cellCallbacksRef.current.onEditValueChange(val, pos), []);
+  const stableInlineCursorChange = useCallback((pos: number) => cellCallbacksRef.current.onInlineCursorChange(pos), []);
+  const stableStartInlineEdit = useCallback((id: string, init?: string) => cellCallbacksRef.current.onStartInlineEdit(id, init), []);
+  const stableCommitInlineEdit = useCallback((id: string, val: string, nextDir?: NavigationDirection) => cellCallbacksRef.current.onCommitInlineEdit(id, val, nextDir), []);
+  const stableCancelInlineEdit = useCallback(() => cellCallbacksRef.current.onCancelInlineEdit(), []);
+  const stableInlineAutocompleteKeyDown = useCallback((key: string) => cellCallbacksRef.current.onInlineAutocompleteKeyDown(key), []);
+  const stableMouseEnter = useCallback((id: string) => cellCallbacksRef.current.onMouseEnter(id), []);
+  const stableOpenFilterMenu = useCallback((cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => cellCallbacksRef.current.onOpenFilterMenu(cellId, colIdx, rowIdx, anchorEl), []);
+
   const columns = useMemo((): Column<{ id: number }, { id: number }>[] => {
     return [
       {
@@ -1888,7 +1940,7 @@ const Grid: React.FC<GridProps> = ({
         renderHeaderCell: () => (
           <div
             className="w-full h-full bg-slate-50 flex items-end justify-end p-0.5 cursor-pointer hover:bg-slate-200 transition-colors"
-            onClick={() => (onSelectAll ? onSelectAll() : onCellClick('A1', false))}
+            onClick={() => (onSelectAll ? onSelectAll() : stableCellClick('A1', false))}
           >
             <svg viewBox="0 0 10 10" className="w-3 h-3 fill-slate-400 mr-0.5 mb-0.5">
               <path d="M10 10H0L10 0z" />
@@ -1919,24 +1971,24 @@ const Grid: React.FC<GridProps> = ({
           editingValue,
           liveEditCellId: liveEdit && liveEdit.source !== 'grid' ? liveEdit.cellId : null,
           liveEditDraft: liveEdit && liveEdit.source !== 'grid' ? liveEdit.draft : '',
-          onEditValueChange: handleInlineValueChange,
-          onInlineCursorChange: handleInlineCursorChange,
-          onStartInlineEdit: handleStartInlineEdit,
-          onCommitInlineEdit: handleCommitInlineEdit,
-          onCancelInlineEdit: handleCancelInlineEdit,
+          onEditValueChange: stableEditValueChange,
+          onInlineCursorChange: stableInlineCursorChange,
+          onStartInlineEdit: stableStartInlineEdit,
+          onCommitInlineEdit: stableCommitInlineEdit,
+          onCancelInlineEdit: stableCancelInlineEdit,
           hasInlineSuggestions: inlineSuggestions.length > 0,
-          onInlineAutocompleteKeyDown: handleInlineAutocompleteKeyDown,
-          onCellDoubleClick,
-          onCellChange,
-          onNavigate,
-          onMouseEnter: handleMouseEnter,
-          onCellClick,
+          onInlineAutocompleteKeyDown: stableInlineAutocompleteKeyDown,
+          onCellDoubleClick: onCellDoubleClick ? stableCellDoubleClick : undefined,
+          onCellChange: stableCellChange,
+          onNavigate: stableNavigate,
+          onMouseEnter: stableMouseEnter,
+          onCellClick: stableCellClick,
           isFormulaPointingEnabled,
           guardHighlight: showGridGuardHighlight,
-          onIncompleteFormulaBlur,
-          onContextMenu,
+          onIncompleteFormulaBlur: onIncompleteFormulaBlur ? stableIncompleteFormulaBlur : undefined,
+          onContextMenu: onContextMenu ? stableContextMenu : undefined,
           activeFilterCellId: activeFilterMenu?.cellId ?? null,
-          onOpenFilterMenu: handleOpenFilterMenu
+          onOpenFilterMenu: stableOpenFilterMenu
         };
         return {
           key: i.toString(),
@@ -2014,23 +2066,27 @@ const Grid: React.FC<GridProps> = ({
     activeFilterMenu,
     isFormulaPointingEnabled,
     showGridGuardHighlight,
+    inlineSuggestions.length,
     onIncompleteFormulaBlur,
-    onFormulaPointRange,
     renderRowHeaderCell,
     selectColumnsRange,
-    handleInlineValueChange,
-    handleInlineCursorChange,
-    handleStartInlineEdit,
-    handleCommitInlineEdit,
-    handleCancelInlineEdit,
-    handleOpenFilterMenu,
+    stableCellClick,
+    stableCellDoubleClick,
+    stableCellChange,
+    stableNavigate,
+    stableContextMenu,
+    stableIncompleteFormulaBlur,
+    stableEditValueChange,
+    stableInlineCursorChange,
+    stableStartInlineEdit,
+    stableCommitInlineEdit,
+    stableCancelInlineEdit,
+    stableInlineAutocompleteKeyDown,
+    stableMouseEnter,
+    stableOpenFilterMenu,
     onCellDoubleClick,
-    onCellChange,
-    onNavigate,
-    handleMouseEnter,
-    onCellClick,
-    onSelectAll,
-    onContextMenu
+    onContextMenu,
+    onSelectAll
   ]);
 
   const topSummaryRows = useMemo(() => (freezeHeaderRow ? [{ id: 0 }] : undefined), [freezeHeaderRow]);

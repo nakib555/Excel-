@@ -849,6 +849,15 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 value={draft}
                 onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
                 onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    commit('down');
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    handleEscape();
+                  }
+                }}
                 onChange={(e) => {
                   const next = e.target.value;
                   const pos = e.target.selectionStart ?? next.length;

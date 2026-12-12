@@ -309,33 +309,39 @@ export const AppRoot: React.FC = () => {
       mobileDrawerState.open
   );
 
+  const activeLiveEditRef = useRef<FormulaBarLiveEdit | null>(null);
+  activeLiveEditRef.current = activeLiveEdit;
+  const activeCellRef = useRef<string | null>(null);
+  activeCellRef.current = activeCell;
+
   const triggerLiveEditWarning = useCallback(
     (edit?: FormulaBarLiveEdit | null) => {
-      const current = edit || activeLiveEdit;
+      const current = edit || activeLiveEditRef.current;
       setGuardPulseCount((c) => c + 1);
       const now = Date.now();
       if (now - lastGuardNotifyRef.current < 1200) return;
       lastGuardNotifyRef.current = now;
-      const cellLabel = current?.cellId || activeCell || 'the active cell';
+      const cellLabel = current?.cellId || activeCellRef.current || 'the active cell';
       if (current?.source === 'mobile') {
         notify(`Finish or cancel your edit in ${cellLabel} (tap Done or ✕) first.`, 'warning');
       } else {
         notify(`Finish editing ${cellLabel} (press Enter or Esc) before using other tools.`, 'warning');
       }
     },
-    [activeLiveEdit, activeCell, notify]
+    [notify]
   );
 
   const guardAction = useCallback(
     <T extends any[]>(fn: (...args: T) => void) =>
       (...args: T) => {
-        if (activeLiveEdit) {
-          triggerLiveEditWarning(activeLiveEdit);
+        const live = activeLiveEditRef.current;
+        if (live) {
+          triggerLiveEditWarning(live);
           return;
         }
         fn(...args);
       },
-    [activeLiveEdit, triggerLiveEditWarning]
+    [triggerLiveEditWarning]
   );
 
   // 5. Derived Stats
@@ -587,12 +593,13 @@ export const AppRoot: React.FC = () => {
 
   const handleGridCellClick = useCallback(
     (id: string, isShift: boolean) => {
+      const live = activeLiveEditRef.current;
       if (
-        activeLiveEdit &&
-        (activeLiveEdit.source === 'mobile' || activeLiveEdit.source === 'formulabar') &&
+        live &&
+        (live.source === 'mobile' || live.source === 'formulabar') &&
         !formulaSessionRef.current?.isPickingOnGrid
       ) {
-        triggerLiveEditWarning(activeLiveEdit);
+        triggerLiveEditWarning(live);
         return;
       }
       cellHandlers.handleCellClick(id, isShift);
@@ -604,7 +611,7 @@ export const AppRoot: React.FC = () => {
         }, 0);
       }
     },
-    [activeLiveEdit, triggerLiveEditWarning, cellHandlers, formatPainterStyle, styleHandlers]
+    [triggerLiveEditWarning, cellHandlers, formatPainterStyle, styleHandlers]
   );
 
   // Force Center State for Search/Goto & Mobile Split Docking
@@ -612,8 +619,9 @@ export const AppRoot: React.FC = () => {
 
   const openMobileEditorPanel = useCallback(
     (view: 'edit' | 'functions' = 'edit') => {
-      if (activeLiveEdit && activeLiveEdit.source !== 'mobile') {
-        triggerLiveEditWarning(activeLiveEdit);
+      const live = activeLiveEditRef.current;
+      if (live && live.source !== 'mobile') {
+        triggerLiveEditWarning(live);
         return;
       }
       setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
@@ -634,13 +642,14 @@ export const AppRoot: React.FC = () => {
       setShowMobileEditor(true);
       setForceCenter(true);
     },
-    [activeLiveEdit, triggerLiveEditWarning, activeCell, mobileLiveEdit, cells, handleFormulaSessionChange]
+    [triggerLiveEditWarning, activeCell, mobileLiveEdit, cells, handleFormulaSessionChange]
   );
 
   const toggleMobileToolsPanel = useCallback(
     (tab: MobileDrawerTab, allowToggleOff = true) => {
-      if (activeLiveEdit) {
-        triggerLiveEditWarning(activeLiveEdit);
+      const live = activeLiveEditRef.current;
+      if (live) {
+        triggerLiveEditWarning(live);
         return;
       }
       setShowMobileEditor(false);
@@ -652,21 +661,22 @@ export const AppRoot: React.FC = () => {
       });
       setForceCenter(true);
     },
-    [activeLiveEdit, triggerLiveEditWarning]
+    [triggerLiveEditWarning]
   );
 
   const handleGridCellDoubleClick = useCallback(
     (id: string) => {
-      if (activeLiveEdit && activeLiveEdit.cellId !== id) {
-        triggerLiveEditWarning(activeLiveEdit);
+      const live = activeLiveEditRef.current;
+      if (live && live.cellId !== id) {
+        triggerLiveEditWarning(live);
         return;
       }
       cellHandlers.handleCellDoubleClick(id);
-      if (typeof window !== 'undefined' && (window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches)) {
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
         openMobileEditorPanel('edit');
       }
     },
-    [activeLiveEdit, triggerLiveEditWarning, cellHandlers, openMobileEditorPanel]
+    [triggerLiveEditWarning, cellHandlers, openMobileEditorPanel]
   );
 
   // Search & Replace Handlers

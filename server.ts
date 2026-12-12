@@ -19,6 +19,11 @@ async function startServer() {
     next();
   });
 
+  app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, runtime: 'node-express' });
+  });
+
   app.post('/api/ai', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -66,6 +71,11 @@ Do not include markdown formatting (like \`\`\`json). Just raw content.`,
       console.error('AI route error:', error);
       return res.status(500).json({ error: 'Failed to generate AI content. Please try again.' });
     }
+  });
+
+  app.use('/api', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).json({ error: 'API route not found.' });
   });
 
   const distPath = path.resolve('dist');

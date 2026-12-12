@@ -455,6 +455,8 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     if (nameBoxValue.trim()) {
       onNameBoxSubmit(nameBoxValue.toUpperCase());
       nameBoxRef.current?.blur();
+      const gridEl = document.querySelector('[role="grid"]') as HTMLElement | null;
+      gridEl?.focus({ preventScroll: true });
     }
   };
 
