@@ -18,7 +18,7 @@ export type BorderPlacement =
   | 'top-bottom'
   | 'top-double-bottom';
 
-export type LineStyle = 'thin' | 'medium' | 'thick' | 'double' | 'dashed';
+export type LineStyle = 'thin' | 'medium' | 'thick' | 'double' | 'dashed' | 'dotted';
 
 interface BordersProps {
   onApplyBorder?: (placement: BorderPlacement, lineStyle: LineStyle, lineColor: string) => void;
@@ -59,6 +59,11 @@ const LINE_STYLES: { id: LineStyle; label: string; preview: React.ReactNode }[] 
     id: 'dashed',
     label: 'Dashed',
     preview: <div className="w-16 border-t-2 border-dashed border-slate-800" />
+  },
+  {
+    id: 'dotted',
+    label: 'Dotted',
+    preview: <div className="w-16 border-t-2 border-dotted border-slate-800" />
   }
 ];
 

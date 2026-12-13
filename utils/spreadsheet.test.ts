@@ -8,8 +8,14 @@ import {
   getRange,
   getNextCellId,
   formatCellValue,
-  getStyleId
+  getStyleId,
+  resolveMergeMasterId,
+  expandBoundsWithMerges,
+  getNextCellInSelection
 } from './helpers';
+import { validateFormulaFormat, explainFormulaError } from './formulaValidation';
+import { toggleRefAbsolutismAtCursor } from './formulaSelection';
+import { computeAutoFillPatches } from './autoFill';
 import { generateCsv, sanitizeCsvCell } from './csv';
 import {
   isSafeObjectKey,
@@ -532,3 +538,153 @@ test('computeAutoFitColumnWidth and computeAutoFitRowHeight handle formatting, m
   const row2Height = computeAutoFitRowHeight({ rowIdx: 1, sheet, defaultRowHeight: 28 });
   assert.ok(row2Height >= 60, `Expected wrapped text row height >= 60, got ${row2Height}`);
 });
+
+test('validateFormulaFormat detects missing =, typos with quick fixes, arg count issues, bad refs, and unclosed quotes/parens', () => {
+  const missingEq = validateFormulaFormat('SUM(A1:A5)');
+  assert.equal(missingEq[0]?.code, 'missing-equals');
+  assert.equal(missingEq[0]?.quickFixValue, '=SUM(A1:A5)');
+
+  const exprMissingEq = validateFormulaFormat('A1+B1');
+  assert.equal(exprMissingEq[0]?.code, 'missing-equals');
+  assert.equal(exprMissingEq[0]?.quickFixValue, '=A1+B1');
+
+  assert.equal(validateFormulaFormat('Plain Label').length, 0);
+
+  const typoFn = validateFormulaFormat('=SUMM(A1:A5)');
+  assert.equal(typoFn[0]?.code, 'unknown-function');
+  assert.equal(typoFn[0]?.quickFixLabel, 'Use SUM');
+  assert.equal(typoFn[0]?.quickFixValue, '=SUM(A1:A5)');
+
+  const typoAndUnclosed = validateFormulaFormat('=SUMM(A1:A5');
+  assert.equal(typoAndUnclosed[0]?.code, 'unknown-function');
+  assert.equal(typoAndUnclosed[1]?.code, 'unbalanced-parens');
+
+  const unclosedParen = validateFormulaFormat('=SUM(A1:A5');
+  assert.equal(unclosedParen[0]?.code, 'unbalanced-parens');
+  assert.equal(unclosedParen[0]?.quickFixValue, '=SUM(A1:A5)');
+
+  const unclosedQuote = validateFormulaFormat('=CONCAT("hello)');
+  assert.equal(unclosedQuote[0]?.code, 'unclosed-quote');
+
+  const tooFewArgs = validateFormulaFormat('=AVERAGE()');
+  assert.equal(tooFewArgs[0]?.code, 'arg-count');
+
+  const tooManyArgs = validateFormulaFormat('=LEN(A1, B1)');
+  assert.equal(tooManyArgs[0]?.code, 'arg-count');
+
+  const badZeroRef = validateFormulaFormat('=SUM(A0)');
+  assert.equal(badZeroRef[0]?.code, 'invalid-ref');
+
+  const semicolonArg = validateFormulaFormat('=IF(A1>10; "Yes"; "No;Keep")');
+  const semiDiag = semicolonArg.find((d) => d.code === 'semicolon-separator');
+  assert.ok(semiDiag, 'Expected semicolon-separator diagnostic');
+  assert.equal(semiDiag?.quickFixLabel, "Use ','");
+  assert.equal(semiDiag?.quickFixValue, '=IF(A1>10, "Yes", "No;Keep")');
+
+  const rangeDots = validateFormulaFormat('=SUM(A1..B5)');
+  const dotsDiag = rangeDots.find((d) => d.code === 'range-dots');
+  assert.ok(dotsDiag, 'Expected range-dots diagnostic');
+  assert.equal(dotsDiag?.quickFixLabel, "Use ':'");
+  assert.equal(dotsDiag?.quickFixValue, '=SUM(A1:B5)');
+
+  // Quoted ';' and '..' inside string literals should NOT trigger false diagnostics
+  assert.equal(
+    validateFormulaFormat('=CONCAT("A1..B5", ";")').some(
+      (d) => d.code === 'semicolon-separator' || d.code === 'range-dots'
+    ),
+    false
+  );
+
+  assert.equal(explainFormulaError('#DIV/0!')?.includes('zero'), true);
+  assert.equal(explainFormulaError('42'), null);
+});
+
+test('toggleRefAbsolutismAtCursor cycles A1 -> $A$1 -> A$1 -> $A1 -> A1 and handles ranges', () => {
+  const s1 = toggleRefAbsolutismAtCursor('=A1+B2', 2);
+  assert.equal(s1.changed, true);
+  assert.equal(s1.nextFormula, '=$A$1+B2');
+
+  const s2 = toggleRefAbsolutismAtCursor(s1.nextFormula, 3);
+  assert.equal(s2.nextFormula, '=A$1+B2');
+
+  const s3 = toggleRefAbsolutismAtCursor(s2.nextFormula, 3);
+  assert.equal(s3.nextFormula, '=$A1+B2');
+
+  const s4 = toggleRefAbsolutismAtCursor(s3.nextFormula, 3);
+  assert.equal(s4.nextFormula, '=A1+B2');
+
+  const rng = toggleRefAbsolutismAtCursor('=SUM(A1:B5)', 7);
+  assert.equal(rng.nextFormula, '=SUM($A$1:$B$5)');
+
+  const atEnd = toggleRefAbsolutismAtCursor('=SUM(A1:B5)', '=SUM(A1:B5)'.length);
+  assert.equal(atEnd.changed, true);
+  assert.equal(atEnd.nextFormula, '=SUM($A$1:$B$5)');
+});
+
+test('merge helpers resolve masters, expand selection bounds around merges, and cycle inside selection', () => {
+  const merges = ['F3:F12'];
+  assert.equal(resolveMergeMasterId('F7', merges), 'F3');
+  assert.equal(resolveMergeMasterId('E7', merges), 'E7');
+
+  // Selecting E5:F6 overlaps F3:F12 so expanded bounds include rows 3..12 (0-based 2..11)
+  const expanded = expandBoundsWithMerges(4, 5, 4, 5, merges);
+  assert.deepEqual(expanded, { minCol: 4, maxCol: 5, minRow: 2, maxRow: 11 });
+
+  // Enter cycles down columns within B2:C3; Tab cycles across rows
+  const box = ['B2', 'C2', 'B3', 'C3'];
+  assert.equal(getNextCellInSelection('B2', box, 'down'), 'B3');
+  assert.equal(getNextCellInSelection('B3', box, 'down'), 'C2');
+  assert.equal(getNextCellInSelection('C3', box, 'down'), 'B2');
+  assert.equal(getNextCellInSelection('B2', box, 'right'), 'C2');
+  assert.equal(getNextCellInSelection('C2', box, 'right'), 'B3');
+});
+
+test('computeAutoFillPatches handles numeric/text/month progressions, formula shifting, and fill modes', () => {
+  const cells = {
+    A1: { id: 'A1', raw: '1', value: '1', styleId: 's1' },
+    A2: { id: 'A2', raw: '2', value: '2', styleId: 's1' },
+    B1: { id: 'B1', raw: 'Item 01', value: 'Item 01' },
+    B2: { id: 'B2', raw: 'Item 02', value: 'Item 02' },
+    C1: { id: 'C1', raw: 'Jan', value: 'Jan' },
+    D1: { id: 'D1', raw: '=A1*2', value: '2', styleId: 's1' },
+    A3: { id: 'A3', raw: '', value: '', styleId: 'existing_style' },
+  };
+
+  // Numeric progression 1, 2 -> 3, 4
+  const numPatches = computeAutoFillPatches(['A1', 'A2'], ['A1', 'A2', 'A3', 'A4'], cells, 'auto');
+  assert.deepEqual(
+    numPatches.map((p) => [p.targetId, p.nextRaw]),
+    [['A3', '3'], ['A4', '4']]
+  );
+
+  // Copy mode overrides progression to repeat 1, 2
+  const copyPatches = computeAutoFillPatches(['A1', 'A2'], ['A1', 'A2', 'A3', 'A4'], cells, 'copy');
+  assert.deepEqual(
+    copyPatches.map((p) => [p.targetId, p.nextRaw]),
+    [['A3', '1'], ['A4', '2']]
+  );
+
+  // Zero-padded prefix series Item 01, Item 02 -> Item 03
+  const prefixPatches = computeAutoFillPatches(['B1', 'B2'], ['B1', 'B2', 'B3'], cells, 'auto');
+  assert.equal(prefixPatches[0]?.nextRaw, 'Item 03');
+
+  // Month cycling Jan -> Feb, Mar
+  const monthPatches = computeAutoFillPatches(['C1'], ['C1', 'C2', 'C3'], cells, 'auto');
+  assert.deepEqual(
+    monthPatches.map((p) => p.nextRaw),
+    ['Feb', 'Mar']
+  );
+
+  // Formula shift & valuesOnly style preservation
+  const formulaPatches = computeAutoFillPatches(['D1'], ['D1', 'D2'], cells, 'auto');
+  assert.equal(formulaPatches[0]?.nextRaw, '=A2*2');
+
+  const formatsOnly = computeAutoFillPatches(['A1'], ['A1', 'A3'], cells, 'formatsOnly');
+  assert.equal(formatsOnly[0]?.preserveTargetValue, true);
+  assert.equal(formatsOnly[0]?.nextStyleId, 's1');
+
+  const valuesOnly = computeAutoFillPatches(['A1'], ['A1', 'A3'], cells, 'valuesOnly');
+  assert.equal(valuesOnly[0]?.preserveTargetStyle, true);
+  assert.equal(valuesOnly[0]?.nextStyleId, 'existing_style');
+});
+

@@ -279,9 +279,11 @@ export const AppRoot: React.FC = () => {
     selectionAnchor: activeSheet.selectionAnchor,
     selectionRange,
     cells,
+    merges,
     gridSize,
     handleCellClick: cellHandlers.handleCellClick,
     handleSelectionDrag: cellHandlers.handleSelectionDrag,
+    handleCycleActiveCell: cellHandlers.handleCycleActiveCell,
     setGridSize,
     onNotify: notify
   });
@@ -300,7 +302,12 @@ export const AppRoot: React.FC = () => {
     if (showMobileEditor && mobileLiveEdit && (mobileLiveEdit.isDirty || Boolean(formulaSession?.isPickingOnGrid))) {
       return mobileLiveEdit;
     }
-    if (formulaBarLiveEdit && (formulaBarLiveEdit.isDirty || formulaSession?.source === 'formulabar')) {
+    if (
+      formulaBarLiveEdit &&
+      (formulaBarLiveEdit.isDirty ||
+        (formulaSession?.source === 'formulabar' &&
+          isFormulaPointContext(formulaSession.draft, formulaSession.cursor).canPoint))
+    ) {
       return formulaBarLiveEdit;
     }
     return null;
@@ -390,6 +397,7 @@ export const AppRoot: React.FC = () => {
     cells,
     onCellChange: guardMutation(updateCell, 'edit cells'),
     onNavigate: navigationHandlers.handleNavigate,
+    onEnterOrTabNavigate: navigationHandlers.handleEnterOrTabNavigate,
     onJumpToEdge: navigationHandlers.handleJumpToEdge,
     onSmartSelectAll: () => navigationHandlers.handleSmartSelectAll(cellHandlers.handleSelectAll),
     onSelectColumns: navigationHandlers.handleSelectColumns,
@@ -529,7 +537,7 @@ export const AppRoot: React.FC = () => {
   }, []);
 
   const handleFormulaPointRange = useCallback(
-    (startId: string, endId: string, isFinal: boolean) => {
+    (startId: string, endId: string, isFinal: boolean, options?: { multi?: boolean }) => {
       const session = formulaSessionRef.current;
       if (!session || !session.draft.startsWith('=')) return;
 
@@ -538,18 +546,21 @@ export const AppRoot: React.FC = () => {
 
       let replaceStart: number;
       let replaceEnd: number;
+      let prefixText = '';
 
       if (pointDragSpanRef.current && pointDragSpanRef.current.sessionKey === sessionKey) {
         replaceStart = pointDragSpanRef.current.tokenStart;
         replaceEnd = pointDragSpanRef.current.tokenEnd;
       } else {
-        const ctx = isFormulaPointContext(session.draft, session.cursor);
+        const effectivePickMode = options?.multi ? 'multi' : session.pickMode ?? 'replace';
+        const ctx = isFormulaPointContext(session.draft, session.cursor, effectivePickMode);
         if (!ctx.canPoint) return;
         replaceStart = ctx.replaceStart;
         replaceEnd = ctx.replaceEnd;
+        prefixText = ctx.prefixText || '';
       }
 
-      const applied = applyPointedRangeToFormula(session.draft, replaceStart, replaceEnd, rangeRef);
+      const applied = applyPointedRangeToFormula(session.draft, replaceStart, replaceEnd, rangeRef, prefixText);
       const nextSession: FormulaPointSession = {
         ...session,
         draft: applied.nextFormula,
@@ -650,8 +661,65 @@ export const AppRoot: React.FC = () => {
     [triggerLiveEditWarning, cellHandlers, formatPainterStyle, styleHandlers]
   );
 
+  const handleHandoffToFormulaBar = useCallback(() => {
+    const live = gridLiveEdit;
+    if (!live || live.source !== 'grid') return;
+
+    setFormulaBarLiveEdit({
+      cellId: live.cellId,
+      source: 'formulabar',
+      draft: live.draft,
+      initialValue: live.initialValue,
+      isDirty: live.isDirty,
+    });
+    setGridLiveEdit(null);
+
+    const activeSess = formulaSessionRef.current;
+    if (activeSess && activeSess.cellId === live.cellId && activeSess.source === 'grid') {
+      handleFormulaSessionChange({
+        ...activeSess,
+        source: 'formulabar',
+        draft: live.draft,
+      });
+    }
+
+    requestAnimationFrame(() => {
+      const target = document.querySelector('[data-formulabar-input="true"]') as
+        | HTMLInputElement
+        | HTMLTextAreaElement
+        | null;
+      if (target && document.activeElement !== target) {
+        target.focus();
+      }
+    });
+  }, [gridLiveEdit, handleFormulaSessionChange]);
+
   // Force Center State for Search/Goto & Mobile Split Docking
   const [forceCenter, setForceCenter] = useState(false);
+
+  // Keep shell height locked cleanly to visualViewport height when mobile virtual keyboard opens
+  const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const updateHeight = () => {
+      const isNarrow = window.innerWidth < 1024;
+      const heightDiff = window.innerHeight - vv.height;
+      if (isNarrow && heightDiff > 80) {
+        setVisualViewportHeight(Math.round(vv.height));
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      } else {
+        setVisualViewportHeight(null);
+      }
+    };
+    updateHeight();
+    vv.addEventListener('resize', updateHeight);
+    vv.addEventListener('scroll', updateHeight);
+    return () => {
+      vv.removeEventListener('resize', updateHeight);
+      vv.removeEventListener('scroll', updateHeight);
+    };
+  }, []);
 
   const openMobileEditorPanel = useCallback(
     (view: 'edit' | 'functions' = 'edit') => {
@@ -999,7 +1067,10 @@ export const AppRoot: React.FC = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-    <div className="flex flex-col h-[100dvh] w-screen bg-slate-50 overflow-hidden font-sans text-slate-900 relative">
+    <div
+      className="flex flex-col h-[100dvh] w-screen bg-slate-50 overflow-hidden font-sans text-slate-900 relative"
+      style={visualViewportHeight ? { height: `${visualViewportHeight}px` } : undefined}
+    >
       {/* Preview Mode Banner */}
       {previewRevision && (
         <div className="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900 z-[70]">
@@ -1159,13 +1230,14 @@ export const AppRoot: React.FC = () => {
         <Suspense fallback={<FormulaBarSkeleton />}>
           <FormulaBar
             value={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+            calculatedValue={activeCell && cells[activeCell] ? String(cells[activeCell].value ?? '') : ''}
             onChange={handleFormulaChange}
             onSubmit={(finalVal, options) => {
               if (finalVal !== undefined && activeCell && !previewRevisionId) {
                 updateCell(activeCell, finalVal);
               }
               if (options?.navigateDown !== false) {
-                navigationHandlers.handleNavigate('down', false);
+                navigationHandlers.handleEnterOrTabNavigate('down');
               }
             }}
             selectedCell={activeCell}
@@ -1177,6 +1249,7 @@ export const AppRoot: React.FC = () => {
             onFormulaSessionChange={handleFormulaSessionChange}
             externalLiveEdit={activeLiveEdit}
             onLiveEditChange={setFormulaBarLiveEdit}
+            onTakeOverFromGrid={handleHandoffToFormulaBar}
             guardPulseCount={guardPulseCount}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
           />
@@ -1211,6 +1284,8 @@ export const AppRoot: React.FC = () => {
             onCellDoubleClick={handleGridCellDoubleClick}
             onCellChange={handleGridCellChange}
             onNavigate={navigationHandlers.handleNavigate}
+            onEnterOrTabNavigate={navigationHandlers.handleEnterOrTabNavigate}
+            onJumpToEdge={navigationHandlers.handleJumpToEdge}
             onColumnResize={guardMutation(resizeHandlers.handleColumnResize, 'resize columns')}
             onRowResize={guardMutation(resizeHandlers.handleRowResize, 'resize rows')}
             onExpandGrid={handleExpandGrid}
@@ -1245,6 +1320,7 @@ export const AppRoot: React.FC = () => {
             isExternalEditBlocking={Boolean((activeLiveEdit && activeLiveEdit.source !== 'grid') || isAnyDialogOpen)}
             liveEdit={activeLiveEdit}
             onLiveEditChange={setGridLiveEdit}
+            onHandoffToFormulaBar={handleHandoffToFormulaBar}
             onIncompleteFormulaBlur={(cid) => {
               setGuardPulseCount((c) => c + 1);
               notify(`Complete your formula in ${cid} or press Esc to cancel.`, 'warning');

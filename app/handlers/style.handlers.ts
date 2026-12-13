@@ -138,7 +138,7 @@ export const useStyleHandlers = ({ setSheets, activeSheetId }: UseStyleHandlersP
 
     const handleApplyBorder = useCallback((
         placement: 'bottom' | 'top' | 'left' | 'right' | 'all' | 'outside' | 'thick-outside' | 'none' | 'bottom-double' | 'thick-bottom' | 'top-bottom' | 'top-double-bottom',
-        lineStyle: 'thin' | 'medium' | 'thick' | 'double' | 'dashed' = 'thin',
+        lineStyle: 'thin' | 'medium' | 'thick' | 'double' | 'dashed' | 'dotted' = 'thin',
         lineColor: string = '#000000'
     ) => {
         setSheets(prevSheets => prevSheets.map(sheet => {
@@ -185,6 +185,8 @@ export const useStyleHandlers = ({ setSheets, activeSheetId }: UseStyleHandlersP
                     delete curBorders.bottom;
                     delete curBorders.left;
                     delete curBorders.right;
+                    delete curBorders.diagonalUp;
+                    delete curBorders.diagonalDown;
                 } else if (placement === 'all') {
                     curBorders.top = borderDef;
                     curBorders.bottom = borderDef;
@@ -220,10 +222,15 @@ export const useStyleHandlers = ({ setSheets, activeSheetId }: UseStyleHandlersP
                     if (row === maxRow) curBorders.bottom = doubleDef;
                 }
 
-                const newStyle: CellStyle = { ...currentStyle, borders: curBorders };
+                const newStyle: CellStyle = { ...currentStyle };
+                if (Object.keys(curBorders).length > 0) {
+                    newStyle.borders = curBorders;
+                } else {
+                    delete newStyle.borders;
+                }
                 const res = getStyleId(nextStyles, newStyle);
                 nextStyles = res.registry;
-                nextCells[id] = { ...cell, styleId: res.id };
+                nextCells[id] = { ...cell, styleId: res.id || undefined };
             });
 
             return { ...sheet, cells: nextCells, styles: nextStyles };

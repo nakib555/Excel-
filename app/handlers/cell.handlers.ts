@@ -4,7 +4,8 @@ import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteri
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
-    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor
+    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor,
+    resolveMergeMasterId, expandBoundsWithMerges, computeAutoFillPatches, AutoFillMode
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
 
@@ -110,28 +111,44 @@ export const useCellHandlers = ({
     const handleCellClick = useCallback((id: CellId, isShift: boolean) => {
         setSheets(prevSheets => prevSheets.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
-            
-            // Standard spreadsheet behavior:
-            // Click sets anchor and active cell; Shift+Click keeps anchor and expands selection.
+
+            const merges = sheet.merges || [];
+            const targetMaster = resolveMergeMasterId(id, merges);
+
             let anchor = sheet.selectionAnchor;
             let active = sheet.activeCell;
 
             if (!isShift || !anchor) {
-                anchor = id;
-                active = id;
+                anchor = targetMaster;
+                active = targetMaster;
+            } else {
+                active = resolveMergeMasterId(sheet.activeCell || targetMaster, merges);
             }
 
-            let newSelection = [id];
-            if (isShift && anchor) {
-                newSelection = getRange(anchor, id);
-                active = sheet.activeCell || id; 
+            const pAnchor = parseCellId(anchor);
+            const pTarget = parseCellId(targetMaster);
+            let newSelection = [targetMaster];
+
+            if (pAnchor && pTarget) {
+                const startBounds = isShift ? pAnchor : pTarget;
+                const expanded = expandBoundsWithMerges(
+                    Math.min(startBounds.col, pTarget.col),
+                    Math.max(startBounds.col, pTarget.col),
+                    Math.min(startBounds.row, pTarget.row),
+                    Math.max(startBounds.row, pTarget.row),
+                    merges
+                );
+                newSelection = getRange(
+                    getCellId(expanded.minCol, expanded.minRow),
+                    getCellId(expanded.maxCol, expanded.maxRow)
+                );
             }
-            
-            return { 
-                ...sheet, 
-                activeCell: active, 
+
+            return {
+                ...sheet,
+                activeCell: active,
                 selectionAnchor: anchor,
-                selectionRange: newSelection 
+                selectionRange: newSelection
             };
         }));
     }, [activeSheetId, setSheets]);
@@ -139,11 +156,43 @@ export const useCellHandlers = ({
     const handleSelectionDrag = useCallback((startId: string, endId: string) => {
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
-            return { 
-                ...s, 
-                activeCell: startId,
-                selectionAnchor: startId,
-                selectionRange: getRange(startId, endId) 
+            const merges = s.merges || [];
+            const startMaster = resolveMergeMasterId(startId, merges);
+            const pStart = parseCellId(startMaster);
+            const pEnd = parseCellId(endId);
+            if (!pStart || !pEnd) {
+                return {
+                    ...s,
+                    activeCell: startMaster,
+                    selectionAnchor: startMaster,
+                    selectionRange: getRange(startId, endId)
+                };
+            }
+            const expanded = expandBoundsWithMerges(
+                Math.min(pStart.col, pEnd.col),
+                Math.max(pStart.col, pEnd.col),
+                Math.min(pStart.row, pEnd.row),
+                Math.max(pStart.row, pEnd.row),
+                merges
+            );
+            return {
+                ...s,
+                activeCell: startMaster,
+                selectionAnchor: startMaster,
+                selectionRange: getRange(
+                    getCellId(expanded.minCol, expanded.minRow),
+                    getCellId(expanded.maxCol, expanded.maxRow)
+                )
+            };
+        }));
+    }, [activeSheetId, setSheets]);
+
+    const handleCycleActiveCell = useCallback((nextActiveId: CellId) => {
+        setSheets(prev => prev.map(s => {
+            if (s.id !== activeSheetId) return s;
+            return {
+                ...s,
+                activeCell: resolveMergeMasterId(nextActiveId, s.merges || [])
             };
         }));
     }, [activeSheetId, setSheets]);
@@ -152,10 +201,11 @@ export const useCellHandlers = ({
         if (!ids.length) return;
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
+            const master = resolveMergeMasterId(ids[0], s.merges || []);
             return { 
                 ...s, 
-                activeCell: ids[0], 
-                selectionAnchor: ids[0],
+                activeCell: master, 
+                selectionAnchor: master,
                 selectionRange: ids 
             };
         }));
@@ -290,63 +340,48 @@ export const useCellHandlers = ({
         }));
     }, [activeSheetId, setSheets]);
 
-    const handleFill = useCallback((sourceRange: CellId[], targetRange: CellId[]) => {
+    const handleFill = useCallback((sourceRange: CellId[], targetRange: CellId[], mode: AutoFillMode = 'auto') => {
         if (!sourceRange.length || !targetRange.length) return;
 
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
 
             const nextCells = { ...sheet.cells };
-            
-            const sourceStart = parseCellId(sourceRange[0]);
-            if (!sourceStart) return sheet;
+            const patches = computeAutoFillPatches(sourceRange, targetRange, sheet.cells, mode);
 
-            targetRange.forEach(targetId => {
-                if (sourceRange.includes(targetId)) return;
-
-                const targetPos = parseCellId(targetId);
-                if (!targetPos) return;
-
-                const rowOffset = targetPos.row - sourceStart.row;
-                const colOffset = targetPos.col - sourceStart.col;
-                
-                const sourceRows = new Set(sourceRange.map(id => parseCellId(id)!.row)).size;
-                const sourceCols = new Set(sourceRange.map(id => parseCellId(id)!.col)).size;
-                
-                const srcRowIdx = sourceStart.row + (rowOffset % sourceRows);
-                const srcColIdx = sourceStart.col + (colOffset % sourceCols);
-                const sourceId = getCellId(srcColIdx, srcRowIdx);
-                
-                const sourceCell = sheet.cells[sourceId];
-
-                if (sourceCell) {
-                    let newRaw = sourceCell.raw;
-                    
-                    if (newRaw.startsWith('=')) {
-                         const rDelta = targetPos.row - srcRowIdx;
-                         const cDelta = targetPos.col - srcColIdx;
-                         newRaw = adjustFormulaReferences(newRaw, rDelta, cDelta);
-                    }
-
-                    nextCells[targetId] = {
-                        ...sourceCell,
-                        id: targetId,
-                        raw: newRaw,
-                        value: newRaw 
-                    };
-                    
-                    updateCellInHF(targetId, newRaw, activeSheetName);
-                } else {
-                    if (nextCells[targetId]) {
-                        delete nextCells[targetId];
-                        updateCellInHF(targetId, '', activeSheetName);
-                    }
+            patches.forEach(patch => {
+                if (patch.shouldDelete) {
+                    delete nextCells[patch.targetId];
+                    updateCellInHF(patch.targetId, '', activeSheetName);
+                    return;
                 }
+
+                const existing = nextCells[patch.targetId] || { id: patch.targetId, raw: '', value: '' };
+                if (patch.preserveTargetValue) {
+                    nextCells[patch.targetId] = {
+                        ...existing,
+                        styleId: patch.nextStyleId
+                    };
+                    return;
+                }
+
+                nextCells[patch.targetId] = {
+                    ...existing,
+                    id: patch.targetId,
+                    raw: patch.nextRaw,
+                    value: patch.nextRaw,
+                    styleId: patch.preserveTargetStyle ? existing.styleId : patch.nextStyleId
+                };
+                updateCellInHF(patch.targetId, patch.nextRaw, activeSheetName);
             });
-            
+
             recalculateSheetFormulas(nextCells, activeSheetName);
 
-            return { ...sheet, cells: nextCells };
+            return {
+                ...sheet,
+                cells: nextCells,
+                selectionRange: targetRange.length > 0 ? targetRange : sheet.selectionRange
+            };
         }));
     }, [activeSheetId, activeSheetName, setSheets]);
 
@@ -1579,6 +1614,7 @@ export const useCellHandlers = ({
         handleCellClick,
         handleSelectAll,
         handleSelectionDrag,
+        handleCycleActiveCell,
         handleBatchSelection,
         handleCellDoubleClick,
         handleAutoSum,

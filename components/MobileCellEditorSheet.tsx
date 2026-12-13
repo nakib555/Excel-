@@ -24,6 +24,9 @@ import {
   ChevronDown,
   ChevronUp,
   RotateCcw,
+  AlertTriangle,
+  Lock,
+  Plus,
 } from 'lucide-react';
 import {
   cn,
@@ -33,9 +36,21 @@ import {
   extractFormulaReferences,
   autoCloseFormulaParens,
   isFormulaPointContext,
+  getReferenceTargetAtCursor,
+  setRefAbsolutismModeAtCursor,
+  setRefAbsolutismModeAtSpan,
+  setAllRefsAbsolutismMode,
+  removeFormulaReferenceSpan,
+  toggleRefAbsolutismAtCursor,
+  formatAbsolutismLabel,
+  validateFormulaFormat,
+  explainFormulaError,
   parseCellId,
   getCellId,
   FormulaPointSession,
+  FormulaPickMode,
+  FormulaReferenceSpan,
+  RefAbsolutismMode,
   useOverlayLayer,
 } from '../utils';
 import { CellStyle } from '../types';
@@ -101,14 +116,56 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   const [isTall, setIsTall] = useState(false);
   const [isPeeking, setIsPeeking] = useState(false);
   const [isPickingOnGrid, setIsPickingOnGrid] = useState(false);
+  const [pickMode, setPickMode] = useState<FormulaPickMode>('replace');
+  const [showLockModes, setShowLockModes] = useState(false);
   const [showGuardHighlight, setShowGuardHighlight] = useState(false);
+  const [isCompactKeyboardViewport, setIsCompactKeyboardViewport] = useState(false);
+  const [showFormatStripOverride, setShowFormatStripOverride] = useState<boolean | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const prevOpenCellRef = useRef<{ open: boolean; cellId: string | null }>({ open: false, cellId: null });
   const draftRef = useRef(draft);
   const cursorPosRef = useRef(cursorPos);
+  const pickModeRef = useRef(pickMode);
+  const lastReportedLiveEditRef = useRef<MobileLiveEdit | null>(null);
 
   draftRef.current = draft;
   cursorPosRef.current = cursorPos;
+  pickModeRef.current = pickMode;
+
+  // Track mobile virtual keyboard height via visualViewport and prevent window scroll from hiding A/B/C headers
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') {
+      setIsCompactKeyboardViewport(false);
+      setShowFormatStripOverride(null);
+      return;
+    }
+
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      const height = vv ? vv.height : window.innerHeight;
+      setIsCompactKeyboardViewport(height < 520);
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    window.addEventListener('scroll', syncViewport);
+
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('scroll', syncViewport);
+    };
+  }, [isOpen]);
+
+  const showFormattingToolbar =
+    showFormatStripOverride !== null ? showFormatStripOverride : !isCompactKeyboardViewport;
 
   // Sync active view when caller requests editor vs fx mode
   useEffect(() => {
@@ -132,6 +189,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       setBaselineValue(rawValue);
       setDraft(initial);
       setCursorPos(initial.length);
+      setPickMode(formulaSession?.pickMode ?? 'replace');
+      setShowLockModes(false);
       setIsPeeking(false);
       if (!isPickingOnGrid && initialView === 'edit') {
         setTimeout(() => {
@@ -144,25 +203,43 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       }
     } else if (!isOpen && prev.open) {
       setIsPickingOnGrid(false);
+      setPickMode('replace');
+      setShowLockModes(false);
       setShowGuardHighlight(false);
       setIsPeeking(false);
       onLiveEditChange?.(null);
     }
   }, [isOpen, cellId, rawValue, formulaSession, initialView, isPickingOnGrid, onLiveEditChange]);
 
-  // Report live edit status to parent orchestrator
+  // Report live edit status to parent orchestrator without redundant emissions
   useEffect(() => {
+    const prev = lastReportedLiveEditRef.current;
     if (!isOpen || !cellId) {
-      onLiveEditChange?.(null);
+      if (prev !== null) {
+        lastReportedLiveEditRef.current = null;
+        onLiveEditChange?.(null);
+      }
       return;
     }
-    onLiveEditChange?.({
+    const nextEdit: MobileLiveEdit = {
       cellId,
       source: 'mobile',
       draft,
       initialValue: baselineValue,
       isDirty: draft !== baselineValue,
-    });
+    };
+    if (
+      prev &&
+      prev.cellId === nextEdit.cellId &&
+      prev.source === nextEdit.source &&
+      prev.draft === nextEdit.draft &&
+      prev.initialValue === nextEdit.initialValue &&
+      prev.isDirty === nextEdit.isDirty
+    ) {
+      return;
+    }
+    lastReportedLiveEditRef.current = nextEdit;
+    onLiveEditChange?.(nextEdit);
   }, [isOpen, cellId, draft, baselineValue, onLiveEditChange]);
 
   // Visual highlight when user tries to navigate away during an unfinished live edit
@@ -193,10 +270,17 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       setDraft(formulaSession.draft);
       setCursorPos(formulaSession.cursor);
     }
+    if (formulaSession.pickMode && formulaSession.pickMode !== pickModeRef.current) {
+      setPickMode(formulaSession.pickMode);
+    }
   }, [isOpen, cellId, formulaSession]);
 
-  // Escape dismissal via LIFO overlay stack: Pick mode -> Functions browser -> Close editor
+  // Escape dismissal via LIFO overlay stack: Lock popover -> Pick mode -> Functions browser -> Close editor
   const handleEscape = useCallback(() => {
+    if (showLockModes) {
+      setShowLockModes(false);
+      return;
+    }
     if (isPickingOnGrid) {
       setIsPickingOnGrid(false);
       if (cellId) {
@@ -206,6 +290,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
           cursor: cursorPosRef.current,
           source: 'mobile',
           isPickingOnGrid: false,
+          pickMode: pickModeRef.current,
         });
       }
       return;
@@ -218,7 +303,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     onClose();
-  }, [isPickingOnGrid, activeView, cellId, onFormulaSessionChange, onViewChange, onLiveEditChange, onClose]);
+  }, [showLockModes, isPickingOnGrid, activeView, cellId, onFormulaSessionChange, onViewChange, onLiveEditChange, onClose]);
 
   useOverlayLayer({
     isOpen,
@@ -228,7 +313,13 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   });
 
   const publishSession = useCallback(
-    (nextDraft: string, nextCursor: number, picking: boolean) => {
+    (
+      nextDraft: string,
+      nextCursor: number,
+      picking: boolean,
+      overridePickMode?: FormulaPickMode,
+      pointSpan?: { start: number; end: number } | null
+    ) => {
       if (!cellId || !onFormulaSessionChange) return;
       onFormulaSessionChange({
         cellId,
@@ -236,6 +327,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
         cursor: nextCursor,
         source: 'mobile',
         isPickingOnGrid: picking,
+        pickMode: overridePickMode ?? pickModeRef.current,
+        pointStart: pointSpan === undefined ? undefined : pointSpan?.start,
+        pointEnd: pointSpan === undefined ? undefined : pointSpan?.end,
       });
     },
     [cellId, onFormulaSessionChange]
@@ -245,6 +339,17 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     if (!draft.startsWith('=')) return null;
     return previewFormulaInHF(draft, activeSheetName);
   }, [draft, activeSheetName]);
+
+  const formulaDiagnostics = useMemo(() => validateFormulaFormat(draft), [draft]);
+  const primaryDiagnostic = formulaDiagnostics[0] ?? null;
+
+  const errorExplanation = useMemo(() => {
+    if (livePreview?.isError) return explainFormulaError(livePreview.value);
+    if (draft.startsWith('=') && calculatedValue) {
+      return explainFormulaError(calculatedValue);
+    }
+    return null;
+  }, [livePreview, draft, calculatedValue]);
 
   const activeFnHelp = useMemo(() => getActiveFunctionContext(draft, cursorPos), [draft, cursorPos]);
 
@@ -256,7 +361,15 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
   const formulaReferences = useMemo(() => extractFormulaReferences(draft), [draft]);
 
-  const pointContext = useMemo(() => isFormulaPointContext(draft, cursorPos), [draft, cursorPos]);
+  const pointContext = useMemo(
+    () => isFormulaPointContext(draft, cursorPos, pickMode),
+    [draft, cursorPos, pickMode]
+  );
+
+  const targetReference = useMemo(
+    () => getReferenceTargetAtCursor(draft, cursorPos, formulaSession),
+    [draft, cursorPos, formulaSession]
+  );
 
   // Detect contiguous numeric cells directly above or left of active cell for 1-tap formula range
   const suggestedRange = useMemo(() => {
@@ -395,7 +508,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   const toggleGridPickMode = () => {
     if (isPickingOnGrid) {
       setIsPickingOnGrid(false);
-      publishSession(draft, cursorPos, false);
+      publishSession(draft, cursorPos, false, pickMode);
       setTimeout(() => {
         if (inputRef.current) {
           inputRef.current.focus();
@@ -407,23 +520,59 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     }
 
     let nextDraft = draft;
-    let nextCursor = cursorPos;
+    let nextCursor = inputRef.current?.selectionStart ?? cursorPos;
     if (!nextDraft.startsWith('=')) {
       nextDraft = `=${nextDraft}`;
       nextCursor = nextDraft.length;
       setDraft(nextDraft);
       setCursorPos(nextCursor);
+    } else if (!isFormulaPointContext(nextDraft, nextCursor, pickMode).canPoint) {
+      const lastCloseIdx = nextDraft.lastIndexOf(')');
+      if (lastCloseIdx > 0 && nextCursor >= lastCloseIdx && /^\s*$/.test(nextDraft.slice(lastCloseIdx + 1))) {
+        nextCursor = lastCloseIdx;
+        setCursorPos(nextCursor);
+      }
     }
+    // Dismiss mobile virtual keyboard during Pick mode so the sheet viewport has full room to scroll & tap
+    inputRef.current?.blur();
     setActiveView('edit');
     onViewChange?.('edit');
     setIsPickingOnGrid(true);
-    publishSession(nextDraft, nextCursor, true);
+    publishSession(nextDraft, nextCursor, true, pickMode);
+  };
+
+  const handlePickModeChange = (nextMode: FormulaPickMode) => {
+    setPickMode(nextMode);
+    publishSession(draft, cursorPos, isPickingOnGrid, nextMode);
+  };
+
+  const handleSelectRefChip = (span: FormulaReferenceSpan) => {
+    const nextCursor = span.end;
+    setDraft(draft);
+    setCursorPos(nextCursor);
+    setPickMode('replace');
+    setActiveView('edit');
+    onViewChange?.('edit');
+    if (!isPickingOnGrid) {
+      inputRef.current?.blur();
+      setIsPickingOnGrid(true);
+    }
+    publishSession(draft, nextCursor, true, 'replace', { start: span.start, end: span.end });
+  };
+
+  const handleRemoveRefChip = (spanIdx: number) => {
+    const removed = removeFormulaReferenceSpan(draft, spanIdx);
+    setDraft(removed.nextFormula);
+    setCursorPos(removed.nextCursor);
+    publishSession(removed.nextFormula, removed.nextCursor, isPickingOnGrid, pickMode, null);
   };
 
   const revertDraft = () => {
     setDraft(baselineValue);
     setCursorPos(baselineValue.length);
-    publishSession(baselineValue, baselineValue.length, false);
+    setPickMode('replace');
+    setShowLockModes(false);
+    publishSession(baselineValue, baselineValue.length, false, 'replace', null);
     setIsPickingOnGrid(false);
     inputRef.current?.focus();
   };
@@ -432,6 +581,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     const finalVal = draft.startsWith('=') ? autoCloseFormulaParens(draft) : draft;
     setBaselineValue(finalVal);
     setShowGuardHighlight(false);
+    setShowLockModes(false);
     onSave(cellId, finalVal);
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
@@ -445,6 +595,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
   const closeSheet = () => {
     setShowGuardHighlight(false);
+    setShowLockModes(false);
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     setIsPickingOnGrid(false);
@@ -459,13 +610,96 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     onToggleStyle(key, next);
   };
 
+  const focusDraftCaret = (pos: number) => {
+    setTimeout(() => {
+      if (inputRef.current) {
+        if (!isPickingOnGrid) inputRef.current.focus();
+        try {
+          inputRef.current.setSelectionRange(pos, pos);
+        } catch {
+          // ignore
+        }
+      }
+    }, 0);
+  };
+
+  const handleToggleRefAbsolutism = () => {
+    if (!draft.startsWith('=')) return;
+    const caret = inputRef.current?.selectionStart ?? cursorPos;
+    const target = targetReference;
+    if (target) {
+      const cycleOrder: RefAbsolutismMode[] = ['relative', 'absolute', 'rowAbsolute', 'colAbsolute'];
+      const nextMode = cycleOrder[(cycleOrder.indexOf(target.lockMode) + 1) % cycleOrder.length];
+      const res = setRefAbsolutismModeAtSpan(draft, target.index, nextMode);
+      if (!res.changed) return;
+      setDraft(res.nextFormula);
+      setCursorPos(res.nextCursor);
+      publishSession(res.nextFormula, res.nextCursor, isPickingOnGrid, pickMode, {
+        start: res.pointStart,
+        end: res.pointEnd,
+      });
+      focusDraftCaret(res.nextCursor);
+      return;
+    }
+    const cycled = toggleRefAbsolutismAtCursor(draft, caret);
+    if (!cycled.changed) return;
+    setDraft(cycled.nextFormula);
+    setCursorPos(cycled.nextCursor);
+    publishSession(cycled.nextFormula, cycled.nextCursor, isPickingOnGrid, pickMode);
+    focusDraftCaret(cycled.nextCursor);
+  };
+
+  const handleSetRefLockMode = (mode: RefAbsolutismMode) => {
+    if (!draft.startsWith('=')) return;
+    const caret = inputRef.current?.selectionStart ?? cursorPos;
+    if (targetReference) {
+      const res = setRefAbsolutismModeAtSpan(draft, targetReference.index, mode);
+      if (!res.changed) return;
+      setDraft(res.nextFormula);
+      setCursorPos(res.nextCursor);
+      publishSession(res.nextFormula, res.nextCursor, isPickingOnGrid, pickMode, {
+        start: res.pointStart,
+        end: res.pointEnd,
+      });
+      focusDraftCaret(res.nextCursor);
+      return;
+    }
+    const res = setRefAbsolutismModeAtCursor(draft, caret, mode);
+    if (!res.changed) return;
+    setDraft(res.nextFormula);
+    setCursorPos(res.nextCursor);
+    publishSession(res.nextFormula, res.nextCursor, isPickingOnGrid, pickMode);
+    focusDraftCaret(res.nextCursor);
+  };
+
+  const handleSetAllRefsLockMode = (mode: RefAbsolutismMode) => {
+    if (!draft.startsWith('=')) return;
+    const res = setAllRefsAbsolutismMode(draft, mode);
+    if (!res.changed) return;
+    setDraft(res.nextFormula);
+    setCursorPos(res.nextCursor);
+    publishSession(res.nextFormula, res.nextCursor, isPickingOnGrid, pickMode, null);
+    focusDraftCaret(res.nextCursor);
+  };
+
+  const applyQuickFix = (nextValue: string) => {
+    setDraft(nextValue);
+    setCursorPos(nextValue.length);
+    publishSession(nextValue, nextValue.length, isPickingOnGrid);
+    focusDraftCaret(nextValue.length);
+  };
+
   const heightClass = isPeeking
     ? 'h-auto'
     : isTall
-    ? 'h-[50dvh] min-h-[260px] max-h-[430px]'
+    ? 'h-[50dvh] min-h-[240px] max-h-[430px]'
     : activeView === 'functions'
-    ? 'h-[40dvh] min-h-[240px] max-h-[340px]'
-    : 'h-auto min-h-[184px] max-h-[300px]';
+    ? 'h-[40dvh] min-h-[220px] max-h-[340px]'
+    : isPickingOnGrid
+    ? 'h-auto max-h-[255px]'
+    : isCompactKeyboardViewport
+    ? 'h-auto max-h-[230px]'
+    : 'h-auto min-h-[176px] max-h-[300px]';
 
   return (
     <section
@@ -554,6 +788,25 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 <span>{isPickingOnGrid ? 'Picking' : 'Pick'}</span>
               </button>
 
+              {onToggleStyle && activeView === 'edit' && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setShowFormatStripOverride(!showFormattingToolbar)}
+                  aria-label="Toggle formatting controls"
+                  aria-pressed={showFormattingToolbar}
+                  title="Formatting controls"
+                  className={cn(
+                    'h-7 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
+                    showFormattingToolbar
+                      ? 'bg-slate-100 border-slate-300 text-slate-900'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  )}
+                >
+                  Aa
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setIsPeeking(true)}
@@ -594,8 +847,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
       {!isPeeking && (
         <>
-          {/* Top Text & Formatting Controls Strip (mirrored from Desktop Top Bars) */}
-          {onToggleStyle && activeView === 'edit' && (
+          {/* Top Text & Formatting Controls Strip (collapsible via Aa when keyboard is open) */}
+          {onToggleStyle && activeView === 'edit' && showFormattingToolbar && (
             <div
               aria-label="Text and cell formatting"
               className="px-2.5 py-1.5 border-b border-slate-100 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0"
@@ -784,20 +1037,62 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
           {/* Body */}
           {activeView === 'edit' ? (
             <div className="flex-1 min-h-0 flex flex-col px-2.5 py-1.5 gap-1.5 overflow-hidden">
-              {/* Contextual Row: Picking hint / Autocomplete / Syntax Help / Formula Refs */}
+              {/* Contextual Row: Picking Banner (with Edit Ref vs + Multi toggle) / Autocomplete / Syntax Help */}
               {isPickingOnGrid ? (
-                <div className="flex items-center justify-between gap-2 text-xs text-blue-700 bg-blue-50/70 px-2.5 py-1 rounded-lg flex-shrink-0">
-                  <span className="truncate font-medium">
-                    {pointContext.canPoint
-                      ? 'Tap any cell or drag on the sheet above to insert range'
-                      : 'Tap an operator below (, + - *) to pick another range'}
+                <div
+                  data-mobile-pick-banner="true"
+                  className="flex items-center justify-between gap-2 text-xs text-blue-800 bg-blue-50/90 border border-blue-200/80 px-2 py-1 rounded-lg flex-shrink-0"
+                >
+                  <div className="flex items-center gap-1 bg-white border border-blue-200 rounded-md p-0.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      data-mobile-pick-mode="replace"
+                      aria-pressed={pickMode === 'replace'}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handlePickModeChange('replace')}
+                      className={cn(
+                        'h-6 px-2 rounded text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                        pickMode === 'replace'
+                          ? 'bg-blue-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      )}
+                    >
+                      Edit Ref
+                    </button>
+                    <button
+                      type="button"
+                      data-mobile-pick-mode="multi"
+                      aria-pressed={pickMode === 'multi'}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => handlePickModeChange('multi')}
+                      className={cn(
+                        'h-6 px-2 rounded text-[11px] font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap',
+                        pickMode === 'multi'
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      )}
+                    >
+                      <Plus size={11} />
+                      <span>Multi</span>
+                    </button>
+                  </div>
+
+                  <span className="truncate text-[11px] font-medium min-w-0">
+                    {!pointContext.canPoint
+                      ? 'Tap an operator (+ , =) to pick more'
+                      : pickMode === 'multi'
+                      ? 'Scroll sheet, tap cells to add (,Cell)'
+                      : targetReference
+                      ? `Tap sheet to replace ${targetReference.rawRef}`
+                      : 'Scroll sheet & tap cell or drag corners'}
                   </span>
+
                   <button
                     type="button"
                     onClick={toggleGridPickMode}
-                    className="font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0"
+                    className="font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0 text-[11px] cursor-pointer"
                   >
-                    Done picking
+                    Done
                   </button>
                 </div>
               ) : matchingAutocomplete.length > 0 ? (
@@ -830,17 +1125,161 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   <span className="font-bold text-blue-700">)</span>
                   <span className="font-sans text-slate-400 ml-1 truncate">— {activeFnHelp.definition.description}</span>
                 </div>
-              ) : formulaReferences.length > 0 ? (
-                <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 overflow-x-auto no-scrollbar flex-shrink-0">
-                  <span className="text-slate-400 font-sans">Refs:</span>
-                  {formulaReferences.slice(0, 5).map((span, idx) => (
-                    <span key={`${span.ref}-${idx}`} className="font-semibold" style={{ color: span.color }}>
-                      {span.ref}
-                    </span>
-                  ))}
-                  {formulaReferences.length > 5 && <span className="text-slate-400">+{formulaReferences.length - 5}</span>}
-                </div>
               ) : null}
+
+              {/* Interactive Picked References Strip (tap any chip to edit/replace on grid, or remove with ×) */}
+              {formulaReferences.length > 0 && (
+                <div
+                  data-mobile-refs-strip="true"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0 py-0.5"
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 flex-shrink-0">
+                    Refs:
+                  </span>
+                  {formulaReferences.map((span, idx) => {
+                    const isTargeted = targetReference?.index === idx;
+                    return (
+                      <div
+                        key={`${span.rawRef}-${span.start}-${idx}`}
+                        className={cn(
+                          'inline-flex items-center rounded-md border text-[11px] font-mono flex-shrink-0 transition-all',
+                          isTargeted
+                            ? 'bg-blue-50/90 border-blue-500 ring-1 ring-blue-500 shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        )}
+                      >
+                        <button
+                          type="button"
+                          data-mobile-ref-chip={span.rawRef}
+                          aria-pressed={isTargeted}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleSelectRefChip(span)}
+                          title={`Edit ${span.rawRef} on sheet`}
+                          className="h-6 pl-2 pr-1.5 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          style={{ color: span.color }}
+                        >
+                          <span
+                            className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                            style={{ backgroundColor: span.color }}
+                          />
+                          <span>{span.rawRef}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-mobile-ref-remove={span.rawRef}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleRemoveRefChip(idx)}
+                          aria-label={`Remove ${span.rawRef}`}
+                          className="h-6 w-5 flex items-center justify-center text-slate-400 hover:text-rose-600 border-l border-slate-200/80 cursor-pointer"
+                        >
+                          <X size={10} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Original Excel 4-Mode $A$1 Reference Lock Strip */}
+              {draft.startsWith('=') && showLockModes && (
+                <div
+                  data-mobile-lock-panel="true"
+                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200 overflow-x-auto no-scrollbar flex-shrink-0"
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-700 mr-0.5 flex-shrink-0">
+                    Lock:
+                  </span>
+                  {(
+                    [
+                      { mode: 'absolute', sample: '$A$1', label: 'Both' },
+                      { mode: 'rowAbsolute', sample: 'A$1', label: 'Row' },
+                      { mode: 'colAbsolute', sample: '$A1', label: 'Col' },
+                      { mode: 'relative', sample: 'A1', label: 'None' },
+                    ] as const
+                  ).map((opt) => {
+                    const isActive = targetReference?.lockMode === opt.mode;
+                    return (
+                      <button
+                        key={opt.mode}
+                        type="button"
+                        data-mobile-lock-mode={opt.mode}
+                        aria-pressed={isActive}
+                        disabled={!targetReference && formulaReferences.length === 0}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSetRefLockMode(opt.mode)}
+                        className={cn(
+                          'h-6 px-2 rounded border text-[11px] font-mono font-semibold inline-flex items-center gap-1 flex-shrink-0 transition-colors cursor-pointer disabled:opacity-40',
+                          isActive
+                            ? 'bg-indigo-600 border-indigo-600 text-white'
+                            : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
+                        )}
+                      >
+                        <span>{opt.sample}</span>
+                        <span className="font-sans text-[10px] opacity-80">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                  {formulaReferences.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        data-mobile-lock-all="absolute"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSetAllRefsLockMode('absolute')}
+                        className="h-6 px-2 rounded border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/70 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        Lock All
+                      </button>
+                      <button
+                        type="button"
+                        data-mobile-lock-all="relative"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSetAllRefsLockMode('relative')}
+                        className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                      >
+                        Unlock All
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* Formula Format Warning / Quick-Fix Strip */}
+              {(primaryDiagnostic || errorExplanation) && (
+                <div
+                  data-formula-diagnostic="true"
+                  className={cn(
+                    'flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg border text-[11px] flex-shrink-0',
+                    primaryDiagnostic?.severity === 'error' || errorExplanation
+                      ? 'bg-rose-50 border-rose-200 text-rose-800'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  )}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <AlertTriangle
+                      size={12}
+                      className={cn(
+                        'flex-shrink-0',
+                        primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+                      )}
+                    />
+                    <span className="truncate font-medium">
+                      {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+                    </span>
+                  </div>
+                  {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+                    <button
+                      type="button"
+                      data-formula-quickfix="true"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+                      className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 font-semibold text-[11px] flex-shrink-0 active:bg-amber-100 cursor-pointer"
+                    >
+                      {primaryDiagnostic.quickFixLabel}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Calm Input Box */}
               <textarea
@@ -850,6 +1289,30 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
                 onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
                 onKeyDown={(e) => {
+                  if (e.key === 'F4' && draft.startsWith('=')) {
+                    e.preventDefault();
+                    handleToggleRefAbsolutism();
+                    return;
+                  }
+                  if (e.key === 'Enter' && e.altKey) {
+                    e.preventDefault();
+                    const el = e.currentTarget;
+                    const start = el.selectionStart ?? draft.length;
+                    const end = el.selectionEnd ?? start;
+                    const next = `${draft.slice(0, start)}\n${draft.slice(end)}`;
+                    const nextPos = start + 1;
+                    setDraft(next);
+                    setCursorPos(nextPos);
+                    publishSession(next, nextPos, isPickingOnGrid);
+                    requestAnimationFrame(() => {
+                      try {
+                        el.setSelectionRange(nextPos, nextPos);
+                      } catch {
+                        // ignore
+                      }
+                    });
+                    return;
+                  }
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
                     commit('down');
@@ -866,7 +1329,10 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   publishSession(next, pos, isPickingOnGrid);
                 }}
                 placeholder="Enter value or =formula..."
-                className="flex-1 min-h-[48px] w-full p-2 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none leading-relaxed"
+                className={cn(
+                  'flex-1 w-full p-2 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none leading-relaxed',
+                  isCompactKeyboardViewport ? 'min-h-[38px]' : 'min-h-[48px]'
+                )}
                 style={{ fontSize: '16px' }}
                 spellCheck={false}
                 autoComplete="off"
@@ -875,6 +1341,36 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
               {/* Single Quiet Helper Bar: Operators + Smart Range + fx Functions */}
               <div className="flex items-center justify-between gap-2 flex-shrink-0">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+                  {draft.startsWith('=') && (
+                    <div className="inline-flex items-center rounded-lg border border-indigo-200 overflow-hidden bg-indigo-50 divide-x divide-indigo-200 flex-shrink-0">
+                      <button
+                        type="button"
+                        data-mobile-lock-cycle="true"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={handleToggleRefAbsolutism}
+                        disabled={!targetReference && formulaReferences.length === 0}
+                        title="Cycle Excel $A$1 lock (F4)"
+                        className="h-8 px-2 text-indigo-700 font-mono text-xs font-bold inline-flex items-center gap-1 active:bg-indigo-100 cursor-pointer disabled:opacity-45"
+                      >
+                        <Lock size={11} />
+                        <span>{targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$A$1'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-mobile-lock-toggle="true"
+                        aria-label="Choose $A$1 reference lock mode"
+                        aria-expanded={showLockModes}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setShowLockModes((prev) => !prev)}
+                        className={cn(
+                          'h-8 px-1.5 flex items-center justify-center transition-colors cursor-pointer',
+                          showLockModes ? 'bg-indigo-600 text-white' : 'text-indigo-700 hover:bg-indigo-100'
+                        )}
+                      >
+                        <ChevronDown size={12} />
+                      </button>
+                    </div>
+                  )}
                   {suggestedRange && (
                     <button
                       type="button"

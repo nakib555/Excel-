@@ -9,6 +9,8 @@ export * from './xlsx';
 export * from './gridFilter';
 export * from './chartData';
 export * from './formulaSelection';
+export * from './formulaValidation';
+export * from './autoFill';
 export * from './useOverlayLayer';
 export * from './workbookHelpers';
 export * from './resizeHelpers';

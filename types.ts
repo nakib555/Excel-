@@ -2,6 +2,8 @@
 
 export type CellId = string; // e.g., "A1", "B2"
 
+export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
+
 export interface CellBorder {
   style: 'thin' | 'medium' | 'thick' | 'dashed' | 'dotted' | 'double' | 'none';
   color: string;

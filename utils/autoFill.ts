@@ -1,0 +1,211 @@
+import { CellData, CellId } from '../types';
+import { adjustFormulaReferences } from './evaluator';
+import { getCellId, parseCellId } from './helpers';
+
+export type AutoFillMode = 'auto' | 'copy' | 'series' | 'formatsOnly' | 'valuesOnly';
+
+const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const FULL_MONTHS = [
+  'january', 'february', 'march', 'april', 'may', 'june',
+  'july', 'august', 'september', 'october', 'november', 'december'
+];
+const SHORT_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const FULL_DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+const matchCaseStyle = (template: string, replacementLower: string): string => {
+  if (template === template.toUpperCase()) return replacementLower.toUpperCase();
+  if (template === template.toLowerCase()) return replacementLower.toLowerCase();
+  return replacementLower.charAt(0).toUpperCase() + replacementLower.slice(1).toLowerCase();
+};
+
+const tryCycleListValue = (samples: string[], stepIndex: number): string | null => {
+  if (samples.length === 0) return null;
+  const lists = [FULL_MONTHS, SHORT_MONTHS, FULL_DAYS, SHORT_DAYS];
+  for (const list of lists) {
+    const indices = samples.map((s) => list.indexOf(s.trim().toLowerCase()));
+    if (indices.every((idx) => idx !== -1)) {
+      let delta = 1;
+      if (indices.length >= 2) {
+        const diff = (indices[indices.length - 1] - indices[indices.length - 2] + list.length) % list.length;
+        delta = diff === 0 ? 0 : diff;
+      }
+      const baseIdx = indices[0];
+      const len = list.length;
+      const targetIdx = (((baseIdx + stepIndex * delta) % len) + len) % len;
+      return matchCaseStyle(samples[0].trim(), list[targetIdx]);
+    }
+  }
+  return null;
+};
+
+const tryNumberOrPrefixSeries = (
+  samples: string[],
+  stepIndex: number,
+  allowSingleNumericIncrement: boolean
+): string | null => {
+  if (samples.length === 0 || samples.some((s) => !s || s.startsWith('='))) return null;
+
+  // 1. Pure numeric series (e.g. "1, 2" -> "3, 4" or "10, 20" -> "30, 40")
+  const pureNumRegex = /^-?\d+(?:\.\d+)?$/;
+  if (samples.every((s) => pureNumRegex.test(s.trim()))) {
+    const nums = samples.map((s) => parseFloat(s.trim()));
+    if (nums.length >= 2) {
+      const step = nums[nums.length - 1] - nums[nums.length - 2];
+      // Verify uniform or close-to-uniform step or linear trend
+      const base = nums[0];
+      const val = base + stepIndex * step;
+      // Avoid floating point noise like 0.30000000000000004
+      const rounded = Math.round(val * 1e10) / 1e10;
+      return String(rounded);
+    }
+    if (allowSingleNumericIncrement) {
+      return String(Math.round((nums[0] + stepIndex) * 1e10) / 1e10);
+    }
+    return null;
+  }
+
+  // 2. Text + integer suffix (e.g. "Item 1", "Q1", "Row-02")
+  const textNumRegex = /^(.*?)(\d+)$/;
+  const parsed = samples.map((s) => s.trim().match(textNumRegex));
+  if (parsed.every((m) => Boolean(m))) {
+    const matches = parsed as RegExpMatchArray[];
+    const prefix = matches[0][1];
+    if (matches.every((m) => m[1] === prefix)) {
+      const nums = matches.map((m) => parseInt(m[2], 10));
+      const padLen = matches[0][2].startsWith('0') && matches[0][2].length > 1 ? matches[0][2].length : 0;
+      const step = nums.length >= 2 ? nums[nums.length - 1] - nums[nums.length - 2] : 1;
+      const nextNum = Math.max(0, nums[0] + stepIndex * step);
+      const formattedNum = padLen > 0 ? String(nextNum).padStart(padLen, '0') : String(nextNum);
+      return `${prefix}${formattedNum}`;
+    }
+  }
+
+  return null;
+};
+
+export interface AutoFillPatch {
+  targetId: CellId;
+  nextRaw: string;
+  nextStyleId?: string;
+  preserveTargetValue?: boolean;
+  preserveTargetStyle?: boolean;
+  shouldDelete?: boolean;
+}
+
+/**
+ * Computes Excel-compatible AutoFill patches from `sourceRange` across `targetRange`.
+ * Supports vertical & horizontal fills (positive and reverse directions), series progressions,
+ * date/weekday cycles, formula reference shifting, and Auto Fill Options modes.
+ */
+export const computeAutoFillPatches = (
+  sourceRange: CellId[],
+  targetRange: CellId[],
+  cells: Record<CellId, CellData | undefined>,
+  mode: AutoFillMode = 'auto'
+): AutoFillPatch[] => {
+  if (!sourceRange.length || !targetRange.length) return [];
+
+  const srcCoords = sourceRange.map(parseCellId).filter(Boolean) as { col: number; row: number }[];
+  const tgtCoords = targetRange.map(parseCellId).filter(Boolean) as { col: number; row: number }[];
+  if (!srcCoords.length || !tgtCoords.length) return [];
+
+  const sMinRow = Math.min(...srcCoords.map((p) => p.row));
+  const sMaxRow = Math.max(...srcCoords.map((p) => p.row));
+  const sMinCol = Math.min(...srcCoords.map((p) => p.col));
+  const sMaxCol = Math.max(...srcCoords.map((p) => p.col));
+  const srcRowCount = sMaxRow - sMinRow + 1;
+  const srcColCount = sMaxCol - sMinCol + 1;
+
+  const tMinRow = Math.min(...tgtCoords.map((p) => p.row));
+  const tMaxRow = Math.max(...tgtCoords.map((p) => p.row));
+  const tMinCol = Math.min(...tgtCoords.map((p) => p.col));
+  const tMaxCol = Math.max(...tgtCoords.map((p) => p.col));
+
+  const srcSet = new Set(sourceRange);
+  const verticalFill = tMaxRow > sMaxRow || tMinRow < sMinRow;
+  const horizontalFill = tMaxCol > sMaxCol || tMinCol < sMinCol;
+
+  const modPos = (n: number, m: number) => ((n % m) + m) % m;
+
+  // Build strip sample caches along primary fill axis
+  const getColSeriesSamples = (srcCol: number): string[] => {
+    const out: string[] = [];
+    for (let r = sMinRow; r <= sMaxRow; r++) {
+      out.push(cells[getCellId(srcCol, r)]?.raw ?? '');
+    }
+    return out;
+  };
+  const getRowSeriesSamples = (srcRow: number): string[] => {
+    const out: string[] = [];
+    for (let c = sMinCol; c <= sMaxCol; c++) {
+      out.push(cells[getCellId(c, srcRow)]?.raw ?? '');
+    }
+    return out;
+  };
+
+  const patches: AutoFillPatch[] = [];
+
+  for (const targetId of targetRange) {
+    if (srcSet.has(targetId)) continue;
+    const tPos = parseCellId(targetId);
+    if (!tPos) continue;
+
+    const rowOffset = tPos.row - sMinRow;
+    const colOffset = tPos.col - sMinCol;
+    const srcRowIdx = sMinRow + modPos(rowOffset, srcRowCount);
+    const srcColIdx = sMinCol + modPos(colOffset, srcColCount);
+    const sourceId = getCellId(srcColIdx, srcRowIdx);
+    const sourceCell = cells[sourceId];
+
+    if (mode === 'formatsOnly') {
+      patches.push({
+        targetId,
+        nextRaw: cells[targetId]?.raw ?? '',
+        nextStyleId: sourceCell?.styleId,
+        preserveTargetValue: true,
+      });
+      continue;
+    }
+
+    if (!sourceCell) {
+      if (mode !== 'valuesOnly' && cells[targetId]) {
+        patches.push({ targetId, nextRaw: '', shouldDelete: true });
+      }
+      continue;
+    }
+
+    let nextRaw = sourceCell.raw;
+
+    if (nextRaw.startsWith('=')) {
+      const rDelta = tPos.row - srcRowIdx;
+      const cDelta = tPos.col - srcColIdx;
+      nextRaw = adjustFormulaReferences(nextRaw, rDelta, cDelta);
+    } else if (mode === 'auto' || mode === 'series') {
+      const allowSingleNum = mode === 'series';
+      if (verticalFill && !horizontalFill) {
+        const samples = getColSeriesSamples(srcColIdx);
+        const stepIdx = tPos.row - sMinRow;
+        const cycled =
+          tryCycleListValue(samples, stepIdx) ??
+          tryNumberOrPrefixSeries(samples, stepIdx, allowSingleNum);
+        if (cycled !== null) nextRaw = cycled;
+      } else if (horizontalFill && !verticalFill) {
+        const samples = getRowSeriesSamples(srcRowIdx);
+        const stepIdx = tPos.col - sMinCol;
+        const cycled =
+          tryCycleListValue(samples, stepIdx) ??
+          tryNumberOrPrefixSeries(samples, stepIdx, allowSingleNum);
+        if (cycled !== null) nextRaw = cycled;
+      }
+    }
+
+    patches.push({
+      targetId,
+      nextRaw,
+      nextStyleId: mode === 'valuesOnly' ? cells[targetId]?.styleId : sourceCell.styleId,
+      preserveTargetStyle: mode === 'valuesOnly',
+    });
+  }
+
+  return patches;
+};

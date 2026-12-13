@@ -8,6 +8,9 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  AlertTriangle,
+  Lock,
+  Plus,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
@@ -20,6 +23,15 @@ import {
   autoCloseFormulaParens,
   extractFormulaReferences,
   getFunctionAutocompleteToken,
+  getReferenceTargetAtCursor,
+  setRefAbsolutismModeAtCursor,
+  setAllRefsAbsolutismMode,
+  removeFormulaReferenceSpan,
+  formatAbsolutismLabel,
+  RefAbsolutismMode,
+  FormulaPickMode,
+  validateFormulaFormat,
+  explainFormulaError,
   FormulaPointSession,
   useOverlayLayer,
   formatSelectionReference,
@@ -38,6 +50,7 @@ export interface FormulaBarLiveEdit {
 
 interface FormulaBarProps {
   value: string;
+  calculatedValue?: string;
   onChange?: (val: string) => void;
   onSubmit: (finalValue?: string, options?: { navigateDown?: boolean }) => void;
   selectedCell: string | null;
@@ -49,6 +62,7 @@ interface FormulaBarProps {
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
   externalLiveEdit?: FormulaBarLiveEdit | null;
   onLiveEditChange?: (edit: FormulaBarLiveEdit | null) => void;
+  onTakeOverFromGrid?: () => void;
   guardPulseCount?: number;
   onBlockedWhileEditing?: () => void;
 }
@@ -65,6 +79,7 @@ const TooltipBtn = ({ onClick, children, title, className, type = 'button', ...p
 
 const FormulaBar: React.FC<FormulaBarProps> = ({
   value,
+  calculatedValue,
   onSubmit,
   selectedCell,
   selectionRange,
@@ -75,6 +90,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   onFormulaSessionChange,
   externalLiveEdit,
   onLiveEditChange,
+  onTakeOverFromGrid,
   guardPulseCount = 0,
   onBlockedWhileEditing,
 }) => {
@@ -83,8 +99,11 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const nameBoxRef = useRef<HTMLInputElement>(null);
   const functionButtonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const lockButtonRef = useRef<HTMLButtonElement>(null);
+  const lockDropdownRef = useRef<HTMLDivElement>(null);
   const lastExternalCursorSyncRef = useRef<string>('');
   const prevCellRef = useRef<string | null>(selectedCell);
+  const lastReportedLiveEditRef = useRef<FormulaBarLiveEdit | null>(null);
 
   const [nameBoxValue, setNameBoxValue] = useState(selectedCell || '');
   const [initialCellValue, setInitialCellValue] = useState(value);
@@ -93,6 +112,8 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showExpandedFunctions, setShowExpandedFunctions] = useState(true);
   const [showFunctionMenu, setShowFunctionMenu] = useState(false);
+  const [showLockMenu, setShowLockMenu] = useState(false);
+  const [pickMode, setPickMode] = useState<FormulaPickMode>('replace');
   const [isMobileFocused, setIsMobileFocused] = useState(false);
   const [showGuardHighlight, setShowGuardHighlight] = useState(false);
 
@@ -103,11 +124,21 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const [acPosition, setAcPosition] = useState<{ top: number; left: number } | null>(null);
   const [cursorPos, setCursorPos] = useState<number>(value.length);
 
-  // Use smart positioning for the collapsed fx function popover
+  // Use smart positioning for the collapsed fx function popover & lock menu
   const menuPosition = useSmartPosition(showFunctionMenu, functionButtonRef, dropdownRef, {
     fixedWidth: 440,
     maxHeightCap: 400,
   });
+  const lockMenuPosition = useSmartPosition(showLockMenu, lockButtonRef, lockDropdownRef, {
+    fixedWidth: 228,
+    maxHeightCap: 290,
+  });
+
+  const isBlockedByOtherOwner = Boolean(
+    externalLiveEdit &&
+    externalLiveEdit.source === 'mobile' &&
+    externalLiveEdit.cellId === selectedCell
+  );
 
   const isExternalOwner = Boolean(
     externalLiveEdit &&
@@ -153,9 +184,14 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       setInitialCellValue(value);
       setLocalDraft(value);
       setIsEditingLocal(false);
+      setShowLockMenu(false);
+      setPickMode('replace');
       setCursorPos(value.length);
       setSuggestions([]);
-      onLiveEditChange?.(null);
+      if (lastReportedLiveEditRef.current !== null) {
+        lastReportedLiveEditRef.current = null;
+        onLiveEditChange?.(null);
+      }
     } else if (!isEditingLocal) {
       setInitialCellValue(value);
       setLocalDraft(value);
@@ -163,23 +199,50 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     }
   }, [selectedCell, selectionRangeLabel, value, isEditingLocal, onLiveEditChange]);
 
-  // Report local FormulaBar live edit state to workspace orchestrator
+  // Accept seamless handoff from Grid -> FormulaBar when parent transfers liveEdit ownership
   useEffect(() => {
-    if (!selectedCell) {
-      onLiveEditChange?.(null);
+    if (
+      externalLiveEdit &&
+      externalLiveEdit.source === 'formulabar' &&
+      externalLiveEdit.cellId === selectedCell &&
+      !isEditingLocal
+    ) {
+      setInitialCellValue(externalLiveEdit.initialValue);
+      setLocalDraft(externalLiveEdit.draft);
+      setIsEditingLocal(true);
+      setCursorPos(externalLiveEdit.draft.length);
+    }
+  }, [externalLiveEdit, selectedCell, isEditingLocal]);
+
+  // Report local FormulaBar live edit state to workspace orchestrator without feedback loops
+  useEffect(() => {
+    const prev = lastReportedLiveEditRef.current;
+    if (!selectedCell || !isEditingLocal || isExternalOwner) {
+      if (prev !== null) {
+        lastReportedLiveEditRef.current = null;
+        onLiveEditChange?.(null);
+      }
       return;
     }
-    if (isEditingLocal && !isExternalOwner) {
-      onLiveEditChange?.({
-        cellId: selectedCell,
-        source: 'formulabar',
-        draft: localDraft,
-        initialValue: initialCellValue,
-        isDirty: localDraft !== initialCellValue,
-      });
-    } else {
-      onLiveEditChange?.(null);
+    const nextEdit: FormulaBarLiveEdit = {
+      cellId: selectedCell,
+      source: 'formulabar',
+      draft: localDraft,
+      initialValue: initialCellValue,
+      isDirty: localDraft !== initialCellValue,
+    };
+    if (
+      prev &&
+      prev.cellId === nextEdit.cellId &&
+      prev.source === nextEdit.source &&
+      prev.draft === nextEdit.draft &&
+      prev.initialValue === nextEdit.initialValue &&
+      prev.isDirty === nextEdit.isDirty
+    ) {
+      return;
     }
+    lastReportedLiveEditRef.current = nextEdit;
+    onLiveEditChange?.(nextEdit);
   }, [selectedCell, isEditingLocal, isExternalOwner, localDraft, initialCellValue, onLiveEditChange]);
 
   // Pulse commit/cancel controls when user tries to leave an unfinished FormulaBar live edit
@@ -226,7 +289,12 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   }, [formulaSession, selectedCell, localDraft, getActiveField]);
 
   const publishSession = useCallback(
-    (nextDraft: string, nextCursor: number) => {
+    (
+      nextDraft: string,
+      nextCursor: number,
+      overridePickMode?: FormulaPickMode,
+      pointSpan?: { pointStart?: number; pointEnd?: number }
+    ) => {
       if (!selectedCell || !onFormulaSessionChange) return;
       if (nextDraft.startsWith('=')) {
         const key = `${selectedCell}:${nextDraft}:${nextCursor}`;
@@ -236,12 +304,15 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
           draft: nextDraft,
           cursor: nextCursor,
           source: 'formulabar',
+          pickMode: overridePickMode ?? pickMode,
+          pointStart: pointSpan?.pointStart,
+          pointEnd: pointSpan?.pointEnd,
         });
       } else if (formulaSession?.source === 'formulabar') {
         onFormulaSessionChange(null);
       }
     },
-    [selectedCell, onFormulaSessionChange, formulaSession?.source]
+    [selectedCell, onFormulaSessionChange, formulaSession?.source, pickMode]
   );
 
   const activeFunctionHelp = useMemo(
@@ -250,8 +321,8 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   );
 
   const pointContext = useMemo(
-    () => isFormulaPointContext(displayedValue, cursorPos),
-    [displayedValue, cursorPos]
+    () => isFormulaPointContext(displayedValue, cursorPos, pickMode),
+    [displayedValue, cursorPos, pickMode]
   );
 
   const formulaReferences = useMemo(
@@ -259,10 +330,29 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     [displayedValue]
   );
 
+  const targetReference = useMemo(
+    () => getReferenceTargetAtCursor(displayedValue, cursorPos, formulaSession ?? undefined),
+    [displayedValue, cursorPos, formulaSession]
+  );
+
   const livePreview = useMemo(() => {
     if (!displayedValue || !displayedValue.startsWith('=')) return null;
     return previewFormulaInHF(displayedValue, activeSheetName);
   }, [displayedValue, activeSheetName]);
+
+  const formulaDiagnostics = useMemo(
+    () => validateFormulaFormat(displayedValue),
+    [displayedValue]
+  );
+  const primaryDiagnostic = formulaDiagnostics[0] ?? null;
+
+  const errorExplanation = useMemo(() => {
+    if (livePreview?.isError) return explainFormulaError(livePreview.value);
+    if (!isEditingLocal && !isExternalOwner && value.startsWith('=') && calculatedValue) {
+      return explainFormulaError(calculatedValue);
+    }
+    return null;
+  }, [livePreview, isEditingLocal, isExternalOwner, value, calculatedValue]);
 
   // Autocomplete Detection
   const refreshAutocomplete = useCallback(
@@ -294,10 +384,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   );
 
   const handleFieldValueChange = (nextVal: string, targetEl: HTMLInputElement | HTMLTextAreaElement) => {
-    if (isExternalOwner) return;
+    if (isBlockedByOtherOwner) return;
     const caret = targetEl.selectionStart ?? nextVal.length;
     if (!isEditingLocal) {
-      setInitialCellValue(value);
+      setInitialCellValue(externalLiveEdit?.initialValue ?? value);
       setIsEditingLocal(true);
     }
     setLocalDraft(nextVal);
@@ -307,7 +397,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const handleCaretSync = (targetEl: HTMLInputElement | HTMLTextAreaElement) => {
-    if (isExternalOwner) return;
+    if (isBlockedByOtherOwner) return;
     const caret = targetEl.selectionStart ?? displayedValue.length;
     setCursorPos(caret);
     if (displayedValue.startsWith('=') && document.activeElement === targetEl) {
@@ -351,26 +441,33 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     restoreFocus: false,
   });
 
-  // Close fx popover when clicking outside
+  useOverlayLayer({
+    isOpen: showLockMenu,
+    onClose: () => setShowLockMenu(false),
+    containerRef: lockDropdownRef,
+    trapFocus: false,
+    restoreFocus: false,
+  });
+
   useEffect(() => {
-    if (!showFunctionMenu) return;
-    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+    if (!showLockMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
       if (
-        functionButtonRef.current &&
-        !functionButtonRef.current.contains(e.target as Node) &&
-        dropdownRef.current &&
-        !dropdownRef.current.contains(e.target as Node)
+        lockButtonRef.current &&
+        !lockButtonRef.current.contains(e.target as Node) &&
+        lockDropdownRef.current &&
+        !lockDropdownRef.current.contains(e.target as Node)
       ) {
-        setShowFunctionMenu(false);
+        setShowLockMenu(false);
       }
     };
-    window.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('touchstart', handleClickOutside, { passive: true });
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('touchstart', handleOutside, { passive: true });
     return () => {
-      window.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('touchstart', handleClickOutside);
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('touchstart', handleOutside);
     };
-  }, [showFunctionMenu]);
+  }, [showLockMenu]);
 
   const commitFormulaEdit = (navigateDown = false) => {
     if (isExternalOwner) {
@@ -383,10 +480,12 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       : current;
 
     setSuggestions([]);
+    setShowLockMenu(false);
     setIsEditingLocal(false);
     setShowGuardHighlight(false);
     setLocalDraft(normalized);
     setInitialCellValue(normalized);
+    lastReportedLiveEditRef.current = null;
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     getActiveField()?.blur();
@@ -398,16 +497,174 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       onBlockedWhileEditing?.();
       return;
     }
-    setLocalDraft(initialCellValue);
+    const revertTarget = initialCellValue;
+    setLocalDraft(revertTarget);
     setIsEditingLocal(false);
+    setShowLockMenu(false);
     setShowGuardHighlight(false);
     setSuggestions([]);
+    lastReportedLiveEditRef.current = null;
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     getActiveField()?.blur();
+    if (value !== revertTarget && selectedCell) {
+      onSubmit(revertTarget, { navigateDown: false });
+    }
+  };
+
+  const applyUpdatedFormula = (nextFormula: string, nextCursor: number, pointSpan?: { pointStart?: number; pointEnd?: number }) => {
+    if (!isEditingLocal) {
+      setInitialCellValue(externalLiveEdit?.initialValue ?? value);
+      setIsEditingLocal(true);
+    }
+    setLocalDraft(nextFormula);
+    setCursorPos(nextCursor);
+    publishSession(nextFormula, nextCursor, pickMode, pointSpan);
+    requestAnimationFrame(() => {
+      const target = getActiveField();
+      if (target) {
+        target.focus();
+        try {
+          target.setSelectionRange(nextCursor, nextCursor);
+        } catch {
+          // ignore
+        }
+      }
+    });
+  };
+
+  const handleApplyRefLockMode = (mode: RefAbsolutismMode | 'cycle' | 'all-absolute' | 'all-relative') => {
+    if (isBlockedByOtherOwner) return;
+    const field = getActiveField();
+    const current = displayedValue || '';
+    if (!current.startsWith('=')) return;
+
+    if (mode === 'all-absolute' || mode === 'all-relative') {
+      const res = setAllRefsAbsolutismMode(current, mode === 'all-absolute' ? 'absolute' : 'relative');
+      if (res.changed) {
+        applyUpdatedFormula(res.nextFormula, res.nextCursor);
+      }
+      setShowLockMenu(false);
+      return;
+    }
+
+    let caret = field?.selectionStart ?? cursorPos;
+    // If caret isn't near a reference (e.g. clicking $ button from idle), target the first ref cleanly
+    if (!getReferenceTargetAtCursor(current, caret) && formulaReferences.length > 0) {
+      caret = formulaReferences[0].end;
+    }
+    const res = setRefAbsolutismModeAtCursor(current, caret, mode);
+    if (!res.changed) {
+      setShowLockMenu(false);
+      return;
+    }
+    applyUpdatedFormula(res.nextFormula, res.nextCursor);
+    setShowLockMenu(false);
+  };
+
+  const handleToggleRefAbsolutism = () => handleApplyRefLockMode('cycle');
+
+  const handleSelectRefChip = (spanIdx: number) => {
+    if (isBlockedByOtherOwner) return;
+    const span = formulaReferences[spanIdx];
+    if (!span) return;
+    if (!isEditingLocal) {
+      setInitialCellValue(externalLiveEdit?.initialValue ?? value);
+      setIsEditingLocal(true);
+    }
+    setCursorPos(span.end);
+    publishSession(displayedValue, span.end, 'replace', { pointStart: span.start, pointEnd: span.end });
+    setPickMode('replace');
+    requestAnimationFrame(() => {
+      const target = getActiveField();
+      if (target) {
+        target.focus();
+        try {
+          target.setSelectionRange(span.start, span.end);
+        } catch {
+          // ignore
+        }
+      }
+    });
+  };
+
+  const handleRemoveRefChip = (spanIdx: number) => {
+    if (isBlockedByOtherOwner) return;
+    const res = removeFormulaReferenceSpan(displayedValue, spanIdx);
+    if (!res.removed) return;
+    applyUpdatedFormula(res.nextFormula, res.nextCursor);
+  };
+
+  const togglePickMode = () => {
+    const nextMode: FormulaPickMode = pickMode === 'multi' ? 'replace' : 'multi';
+    setPickMode(nextMode);
+    if (displayedValue.startsWith('=')) {
+      publishSession(displayedValue, cursorPos, nextMode);
+    }
+  };
+
+  const applyQuickFix = (nextValue: string) => {
+    if (isBlockedByOtherOwner || !selectedCell) return;
+    if (!isEditingLocal && !isExternalOwner) {
+      setInitialCellValue(nextValue);
+      setLocalDraft(nextValue);
+      setSuggestions([]);
+      onSubmit(nextValue, { navigateDown: false });
+      return;
+    }
+    if (!isEditingLocal && externalLiveEdit?.source === 'grid') {
+      onTakeOverFromGrid?.();
+      setInitialCellValue(externalLiveEdit.initialValue);
+    }
+    setIsEditingLocal(true);
+    setLocalDraft(nextValue);
+    setCursorPos(nextValue.length);
+    setSuggestions([]);
+    publishSession(nextValue, nextValue.length);
+    setTimeout(() => {
+      const target = getActiveField();
+      if (target) {
+        target.focus();
+        try {
+          target.setSelectionRange(nextValue.length, nextValue.length);
+        } catch {
+          // ignore
+        }
+      }
+    }, 0);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === 'F4' && displayedValue.startsWith('=')) {
+      e.preventDefault();
+      handleToggleRefAbsolutism();
+      return;
+    }
+
+    if (e.key === 'Enter' && e.altKey && isExpanded) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const start = el.selectionStart ?? displayedValue.length;
+      const end = el.selectionEnd ?? start;
+      const nextVal = `${displayedValue.slice(0, start)}\n${displayedValue.slice(end)}`;
+      const nextCaret = start + 1;
+      if (!isEditingLocal) {
+        setInitialCellValue(externalLiveEdit?.initialValue ?? value);
+        setIsEditingLocal(true);
+      }
+      setLocalDraft(nextVal);
+      setCursorPos(nextCaret);
+      publishSession(nextVal, nextCaret);
+      requestAnimationFrame(() => {
+        try {
+          el.setSelectionRange(nextCaret, nextCaret);
+        } catch {
+          // ignore
+        }
+      });
+      return;
+    }
+
     if (suggestions.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -701,27 +958,164 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 document.body
               )}
           </div>
+
+          {/* Excel Reference Lock ($A$1 / F4) Split Control */}
+          {displayedValue.startsWith('=') && formulaReferences.length > 0 && (
+            <div className="hidden md:inline-flex items-center border border-slate-200 rounded-md overflow-hidden bg-white ml-1 flex-shrink-0">
+              <button
+                type="button"
+                data-ref-lock-cycle="true"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleToggleRefAbsolutism}
+                title="Cycle reference lock (F4): A1 → $A$1 → A$1 → $A1"
+                className={cn(
+                  'h-6 px-1.5 inline-flex items-center gap-1 font-mono text-[11px] font-bold transition-colors cursor-pointer',
+                  targetReference && targetReference.lockMode !== 'relative'
+                    ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-indigo-700'
+                )}
+              >
+                <Lock size={11} />
+                <span>{targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$A$1'}</span>
+              </button>
+              <button
+                ref={lockButtonRef}
+                type="button"
+                data-ref-lock-menu-trigger="true"
+                aria-label="Choose Excel reference lock mode"
+                aria-expanded={showLockMenu}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowLockMenu((p) => !p)}
+                className="h-6 w-4 border-l border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <ChevronDown size={10} />
+              </button>
+            </div>
+          )}
+
+          {/* Multi-Cell Pick Toggle for Desktop & Tablet touchscreens */}
+          {pointContext.canPoint && (isEditingLocal || formulaSession?.source === 'formulabar') && (
+            <button
+              type="button"
+              data-formulabar-multipick="true"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={togglePickMode}
+              aria-pressed={pickMode === 'multi'}
+              title="Toggle Multi-Pick mode (+): click multiple cells to build =SUM(B2,D4,F2) without holding Ctrl"
+              className={cn(
+                'hidden md:inline-flex items-center gap-0.5 h-6 px-1.5 ml-1 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer flex-shrink-0',
+                pickMode === 'multi'
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-blue-50 hover:text-blue-700'
+              )}
+            >
+              <Plus size={11} />
+              <span>Multi</span>
+            </button>
+          )}
         </div>
+
+        {/* Excel Reference Lock 4-Mode Popover */}
+        {showLockMenu &&
+          lockMenuPosition &&
+          createPortal(
+            <div
+              ref={lockDropdownRef}
+              data-dropdown-portal="true"
+              data-ref-lock-menu="true"
+              onMouseDown={(e) => e.preventDefault()}
+              className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2100] py-1.5 text-xs text-slate-700 ring-1 ring-black/5"
+              style={{
+                top: lockMenuPosition.top,
+                bottom: lockMenuPosition.bottom,
+                left: lockMenuPosition.left,
+                width: lockMenuPosition.width,
+                opacity: lockMenuPosition.ready ? 1 : 0,
+              }}
+            >
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Excel Reference Lock (F4)
+              </div>
+              {(
+                [
+                  { mode: 'absolute', badge: '$A$1', label: 'Absolute (Col & Row)' },
+                  { mode: 'rowAbsolute', badge: 'A$1', label: 'Lock Row Only' },
+                  { mode: 'colAbsolute', badge: '$A1', label: 'Lock Column Only' },
+                  { mode: 'relative', badge: 'A1', label: 'Relative (Unlocked)' },
+                ] as const
+              ).map((item) => {
+                const isActive = targetReference?.lockMode === item.mode;
+                return (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    onClick={() => handleApplyRefLockMode(item.mode)}
+                    className={cn(
+                      'w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-blue-50 text-left cursor-pointer',
+                      isActive && 'bg-indigo-50/70 text-indigo-700 font-semibold'
+                    )}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="w-10 font-mono font-bold text-indigo-700">{item.badge}</span>
+                      <span>{item.label}</span>
+                    </span>
+                    {isActive && <Check size={12} className="text-indigo-600" />}
+                  </button>
+                );
+              })}
+              {formulaReferences.length > 1 && (
+                <>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={() => handleApplyRefLockMode('all-absolute')}
+                    className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-700 cursor-pointer"
+                  >
+                    <span>Lock all references ($A$1)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyRefLockMode('all-relative')}
+                    className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-600 cursor-pointer"
+                  >
+                    <span>Unlock all references (A1)</span>
+                  </button>
+                </>
+              )}
+            </div>,
+            document.body
+          )}
 
         {/* Single-line Input (shown when collapsed or on mobile) */}
         <div className={cn('flex-1 relative group h-8', isExpanded && 'md:hidden')}>
           <input
             ref={inputRef}
+            data-formulabar-input="true"
             type="text"
             aria-label="Formula or cell value"
-            readOnly={isExternalOwner}
+            readOnly={isBlockedByOtherOwner}
             className="w-full h-full px-2 md:px-2.5 text-base md:text-[13px] text-slate-800 bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400"
             style={{ fontSize: 'max(16px, 0.8125rem)' }}
             value={displayedValue}
             onMouseDown={(e) => {
-              if (isExternalOwner) {
+              if (isBlockedByOtherOwner) {
                 e.preventDefault();
                 onBlockedWhileEditing?.();
               }
             }}
             onFocus={() => {
-              if (isExternalOwner) return;
+              if (isBlockedByOtherOwner) return;
               setIsMobileFocused(true);
+              if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+                setInitialCellValue(externalLiveEdit.initialValue);
+                setLocalDraft(externalLiveEdit.draft);
+                setIsEditingLocal(true);
+                onTakeOverFromGrid?.();
+                const caret = inputRef.current?.selectionStart ?? externalLiveEdit.draft.length;
+                setCursorPos(caret);
+                publishSession(externalLiveEdit.draft, caret);
+                return;
+              }
               if (!isEditingLocal) {
                 setInitialCellValue(value);
                 setLocalDraft(displayedValue);
@@ -735,12 +1129,24 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             onKeyUp={(e) => handleCaretSync(e.currentTarget)}
             onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
             onKeyDown={handleKeyDown}
-            onBlur={() => {
+            onBlur={(e) => {
+              const nextTarget = e.relatedTarget as HTMLElement | null;
+              if (nextTarget?.closest('[data-formula-quickfix="true"]')) {
+                return;
+              }
               setTimeout(() => {
                 setSuggestions([]);
                 setIsMobileFocused(false);
-                if (isEditingLocal && localDraft === initialCellValue && !localDraft.startsWith('=')) {
+                const caret = inputRef.current?.selectionStart ?? localDraft.length;
+                if (
+                  isEditingLocal &&
+                  localDraft === initialCellValue &&
+                  !isFormulaPointContext(localDraft, caret).canPoint
+                ) {
                   setIsEditingLocal(false);
+                  if (formulaSession?.source === 'formulabar') {
+                    onFormulaSessionChange?.(null);
+                  }
                 }
               }, 180);
             }}
@@ -856,6 +1262,33 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       {(isMobileFocused || formulaSession?.source === 'formulabar') && (
         <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/90">
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {displayedValue.startsWith('=') && (
+              <>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleToggleRefAbsolutism}
+                  title="Cycle $A$1 lock (F4)"
+                  className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
+                >
+                  {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={togglePickMode}
+                  aria-pressed={pickMode === 'multi'}
+                  className={cn(
+                    'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
+                    pickMode === 'multi'
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-white border-slate-200 text-slate-700'
+                  )}
+                >
+                  +Multi
+                </button>
+              </>
+            )}
             {OPERATOR_KEYS.map((op) => (
               <button
                 key={op}
@@ -886,6 +1319,43 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         </div>
       )}
 
+      {/* Formula Format Warning / Quick-Fix Strip (Collapsed Mode or Cell Error Inspector) */}
+      {!isExpanded && (primaryDiagnostic || errorExplanation) && (
+        <div
+          data-formula-diagnostic="true"
+          className={cn(
+            'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
+            primaryDiagnostic?.severity === 'error' || errorExplanation
+              ? 'bg-rose-50/90 border-rose-200 text-rose-800'
+              : 'bg-amber-50/95 border-amber-200 text-amber-900'
+          )}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AlertTriangle
+              size={13}
+              className={cn(
+                'flex-shrink-0',
+                primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+              )}
+            />
+            <span className="truncate font-medium">
+              {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+            </span>
+          </div>
+          {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+            <button
+              type="button"
+              data-formula-quickfix="true"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+              className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer"
+            >
+              {primaryDiagnostic.quickFixLabel}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Expanded Desktop & Tablet Workbench (Multiline Editor + Integrated Function List) */}
       {isExpanded && (
         <div
@@ -894,9 +1364,37 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         >
           {/* Left: Expanded Multiline Editing Box */}
           <div className="flex-1 flex flex-col gap-2 min-w-0">
-            {/* Quick Operators & Reference Summary */}
+            {/* Quick Operators & Editable Picked Reference Chips */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {displayedValue.startsWith('=') && (
+                  <>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleToggleRefAbsolutism}
+                      className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-mono text-xs font-bold transition-colors cursor-pointer"
+                      title="Cycle $A$1 lock at cursor (F4)"
+                    >
+                      {targetReference ? `${formatAbsolutismLabel(targetReference.lockMode)} · F4` : '$↔ F4'}
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={togglePickMode}
+                      aria-pressed={pickMode === 'multi'}
+                      title="Multi-Pick mode: click multiple individual cells without holding Ctrl"
+                      className={cn(
+                        'h-7 px-2 rounded-md border text-xs font-semibold transition-colors cursor-pointer',
+                        pickMode === 'multi'
+                          ? 'bg-blue-600 border-blue-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-blue-50 hover:text-blue-700'
+                      )}
+                    >
+                      + Multi
+                    </button>
+                  </>
+                )}
                 {OPERATOR_KEYS.map((op) => (
                   <button
                     key={op}
@@ -917,34 +1415,105 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               </div>
 
               {formulaReferences.length > 0 && (
-                <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 overflow-x-auto no-scrollbar">
-                  <span className="text-slate-400 font-sans">Refs:</span>
-                  {formulaReferences.slice(0, 4).map((span, idx) => (
-                    <span key={`${span.ref}-${idx}`} className="inline-flex items-center gap-1 font-semibold" style={{ color: span.color }}>
-                      {span.ref}
-                    </span>
-                  ))}
-                  {formulaReferences.length > 4 && (
-                    <span className="text-slate-400">+{formulaReferences.length - 4}</span>
-                  )}
+                <div className="flex items-center gap-1 text-[11px] font-mono overflow-x-auto no-scrollbar">
+                  <span className="text-slate-400 font-sans mr-0.5">Refs:</span>
+                  {formulaReferences.map((span, idx) => {
+                    const isTargeted = targetReference?.index === idx;
+                    return (
+                      <span
+                        key={`${span.rawRef}-${span.start}-${idx}`}
+                        className={cn(
+                          'inline-flex items-center rounded-md border bg-white text-[11px] overflow-hidden shrink-0',
+                          isTargeted ? 'ring-2 ring-blue-500 border-blue-500' : 'border-slate-200'
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleSelectRefChip(idx)}
+                          title={`Select ${span.rawRef} to edit or lock`}
+                          className="px-1.5 py-0.5 font-semibold hover:bg-slate-50 cursor-pointer"
+                          style={{ color: span.color }}
+                        >
+                          {span.rawRef}
+                        </button>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleRemoveRefChip(idx)}
+                          aria-label={`Remove reference ${span.rawRef}`}
+                          className="px-1 py-0.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </div>
+
+            {(primaryDiagnostic || errorExplanation) && (
+              <div
+                data-formula-diagnostic="true"
+                className={cn(
+                  'flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs',
+                  primaryDiagnostic?.severity === 'error' || errorExplanation
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                )}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle
+                    size={13}
+                    className={cn(
+                      'flex-shrink-0',
+                      primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+                    )}
+                  />
+                  <span className="truncate font-medium">
+                    {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+                  </span>
+                </div>
+                {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+                  <button
+                    type="button"
+                    data-formula-quickfix="true"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+                    className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer"
+                  >
+                    {primaryDiagnostic.quickFixLabel}
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Multiline Editing Textarea */}
             <div className="relative flex-1 min-h-[84px]">
               <textarea
                 ref={textareaRef}
+                data-formulabar-input="true"
                 rows={3}
                 aria-label="Expanded formula editor"
-                readOnly={isExternalOwner}
+                readOnly={isBlockedByOtherOwner}
                 value={displayedValue}
                 disabled={!selectedCell}
                 spellCheck={false}
                 autoComplete="off"
                 placeholder={selectedCell ? 'Type value, =SUM(B2:B4), or pick a function on the right...' : ''}
                 onFocus={() => {
-                  if (isExternalOwner) return;
+                  if (isBlockedByOtherOwner) return;
+                  if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+                    setInitialCellValue(externalLiveEdit.initialValue);
+                    setLocalDraft(externalLiveEdit.draft);
+                    setIsEditingLocal(true);
+                    onTakeOverFromGrid?.();
+                    const caret = textareaRef.current?.selectionStart ?? externalLiveEdit.draft.length;
+                    setCursorPos(caret);
+                    publishSession(externalLiveEdit.draft, caret);
+                    return;
+                  }
                   if (!isEditingLocal) {
                     setInitialCellValue(value);
                     setLocalDraft(displayedValue);
@@ -959,7 +1528,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
                 onKeyDown={handleKeyDown}
                 onBlur={() => {
-                  setTimeout(() => setSuggestions([]), 180);
+                  setTimeout(() => {
+                    setSuggestions([]);
+                    const caret = textareaRef.current?.selectionStart ?? localDraft.length;
+                    if (
+                      isEditingLocal &&
+                      localDraft === initialCellValue &&
+                      !isFormulaPointContext(localDraft, caret).canPoint
+                    ) {
+                      setIsEditingLocal(false);
+                      if (formulaSession?.source === 'formulabar') {
+                        onFormulaSessionChange?.(null);
+                      }
+                    }
+                  }, 180);
                 }}
                 className="w-full h-full min-h-[84px] max-h-[150px] p-2.5 bg-white border border-slate-200 rounded-xl font-mono text-[13px] leading-relaxed text-slate-900 tabular-nums focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none shadow-2xs"
               />

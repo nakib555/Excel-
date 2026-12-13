@@ -1,5 +1,5 @@
 
-import { CellId, CellStyle } from '../types';
+import { CellId, CellStyle, NavigationDirection } from '../types';
 
 /**
  * Converts a 0-based column index to Excel letter format (0 -> A, 25 -> Z, 26 -> AA)
@@ -82,6 +82,109 @@ export const getNextCellId = (currentId: string, dRow: number, dCol: number, max
   const newCol = Math.max(0, Math.min(maxCols - 1, coords.col + dCol));
   
   return getCellId(newCol, newRow);
+};
+
+/**
+ * Parses a merge string like "F3:F12" into normalized coordinate bounds.
+ */
+export const parseMergeRangeBounds = (mergeStr: string): { minCol: number; maxCol: number; minRow: number; maxRow: number; masterId: string } | null => {
+  const parts = mergeStr.split(':');
+  const p1 = parseCellId(parts[0]);
+  const p2 = parts[1] ? parseCellId(parts[1]) : p1;
+  if (!p1 || !p2) return null;
+  const minCol = Math.min(p1.col, p2.col);
+  const maxCol = Math.max(p1.col, p2.col);
+  const minRow = Math.min(p1.row, p2.row);
+  const maxRow = Math.max(p1.row, p2.row);
+  return { minCol, maxCol, minRow, maxRow, masterId: getCellId(minCol, minRow) };
+};
+
+/**
+ * Finds the merge master ID if `cellId` falls inside a merged region; otherwise returns `cellId`.
+ */
+export const resolveMergeMasterId = (cellId: string, merges: string[] = []): string => {
+  const p = parseCellId(cellId);
+  if (!p || !merges.length) return cellId;
+  for (const m of merges) {
+    const b = parseMergeRangeBounds(m);
+    if (b && p.col >= b.minCol && p.col <= b.maxCol && p.row >= b.minRow && p.row <= b.maxRow) {
+      return b.masterId;
+    }
+  }
+  return cellId;
+};
+
+/**
+ * Expands a rectangular selection box iteratively so intersecting merged cells are included completely (Excel behavior).
+ */
+export const expandBoundsWithMerges = (
+  minCol: number,
+  maxCol: number,
+  minRow: number,
+  maxRow: number,
+  merges: string[] = []
+): { minCol: number; maxCol: number; minRow: number; maxRow: number } => {
+  let c1 = Math.min(minCol, maxCol);
+  let c2 = Math.max(minCol, maxCol);
+  let r1 = Math.min(minRow, maxRow);
+  let r2 = Math.max(minRow, maxRow);
+  if (!merges.length) return { minCol: c1, maxCol: c2, minRow: r1, maxRow: r2 };
+
+  const parsedMerges = merges.map(parseMergeRangeBounds).filter(Boolean) as NonNullable<ReturnType<typeof parseMergeRangeBounds>>[];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const m of parsedMerges) {
+      const overlaps = !(m.maxCol < c1 || m.minCol > c2 || m.maxRow < r1 || m.minRow > r2);
+      if (overlaps) {
+        if (m.minCol < c1) { c1 = m.minCol; changed = true; }
+        if (m.maxCol > c2) { c2 = m.maxCol; changed = true; }
+        if (m.minRow < r1) { r1 = m.minRow; changed = true; }
+        if (m.maxRow > r2) { r2 = m.maxRow; changed = true; }
+      }
+    }
+  }
+  return { minCol: c1, maxCol: c2, minRow: r1, maxRow: r2 };
+};
+
+/**
+ * Cycles the active cell within a multi-cell selection on Enter/Shift+Enter/Tab/Shift+Tab without clearing selectionRange.
+ * Returns null if selection has <= 1 logical cell (or merged single block).
+ */
+export const getNextCellInSelection = (
+  activeCell: string,
+  selectionRange: string[],
+  direction: NavigationDirection,
+  merges: string[] = []
+): string | null => {
+  if (!selectionRange || selectionRange.length <= 1) return null;
+
+  // Build deduplicated logical focus cells (skipping covered cells inside merges)
+  const seenMasters = new Set<string>();
+  const logicalCells: { id: string; col: number; row: number }[] = [];
+  for (const id of selectionRange) {
+    const masterId = resolveMergeMasterId(id, merges);
+    if (seenMasters.has(masterId)) continue;
+    seenMasters.add(masterId);
+    const p = parseCellId(masterId);
+    if (p) logicalCells.push({ id: masterId, col: p.col, row: p.row });
+  }
+  if (logicalCells.length <= 1) return null;
+
+  const isHorizontal = direction === 'left' || direction === 'right';
+  const ordered = [...logicalCells].sort((a, b) => {
+    if (isHorizontal) {
+      return a.row !== b.row ? a.row - b.row : a.col - b.col;
+    }
+    return a.col !== b.col ? a.col - b.col : a.row - b.row;
+  });
+
+  const currentMaster = resolveMergeMasterId(activeCell, merges);
+  const currentIdx = ordered.findIndex((c) => c.id === currentMaster);
+  const step = direction === 'up' || direction === 'left' ? -1 : 1;
+  if (currentIdx === -1) return ordered[0].id;
+  const nextIdx = (currentIdx + step + ordered.length) % ordered.length;
+  return ordered[nextIdx].id;
 };
 
 /**

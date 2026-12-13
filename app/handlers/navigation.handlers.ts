@@ -1,17 +1,18 @@
 import React, { useCallback } from 'react';
-import { NavigationDirection } from '../../components/Cell';
-import { getNextCellId, parseCellId, getCellId, getRange } from '../../utils';
+import { getNextCellId, parseCellId, getCellId, getRange, parseMergeRangeBounds, resolveMergeMasterId, getNextCellInSelection } from '../../utils';
 import { MAX_ROWS, MAX_COLS } from '../constants/grid.constants';
-import { CellData, GridSize } from '../../types';
+import { CellData, GridSize, NavigationDirection } from '../../types';
 
 interface UseNavigationHandlersProps {
   activeCell: string | null;
   selectionAnchor: string | null;
   selectionRange: string[] | null;
   cells: Record<string, CellData>;
+  merges?: string[];
   gridSize: GridSize;
   handleCellClick: (id: string, isShift: boolean) => void;
   handleSelectionDrag?: (startId: string, endId: string) => void;
+  handleCycleActiveCell?: (id: string) => void;
   setGridSize: React.Dispatch<React.SetStateAction<GridSize>>;
   onNotify?: (message: string, variant?: 'info' | 'success' | 'warning' | 'error') => void;
 }
@@ -21,9 +22,11 @@ export const useNavigationHandlers = ({
   selectionAnchor,
   selectionRange,
   cells,
+  merges = [],
   gridSize,
   handleCellClick,
   handleSelectionDrag,
+  handleCycleActiveCell,
   setGridSize,
   onNotify,
 }: UseNavigationHandlersProps) => {
@@ -50,6 +53,23 @@ export const useNavigationHandlers = ({
       const cursorCell = getLeadCell(isShift);
       if (!cursorCell) return;
 
+      let stepFrom = cursorCell;
+      if (!isShift && merges.length > 0) {
+        const coords = parseCellId(cursorCell);
+        if (coords) {
+          for (const m of merges) {
+            const b = parseMergeRangeBounds(m);
+            if (b && coords.col >= b.minCol && coords.col <= b.maxCol && coords.row >= b.minRow && coords.row <= b.maxRow) {
+              if (direction === 'down') stepFrom = getCellId(coords.col, b.maxRow);
+              else if (direction === 'up') stepFrom = getCellId(coords.col, b.minRow);
+              else if (direction === 'right') stepFrom = getCellId(b.maxCol, coords.row);
+              else if (direction === 'left') stepFrom = getCellId(b.minCol, coords.row);
+              break;
+            }
+          }
+        }
+      }
+
       let dRow = 0;
       let dCol = 0;
       switch (direction) {
@@ -67,12 +87,27 @@ export const useNavigationHandlers = ({
           break;
       }
 
-      const nextId = getNextCellId(cursorCell, dRow, dCol, gridSize.rows, gridSize.cols);
-      if (nextId && nextId !== cursorCell) {
-        handleCellClick(nextId, isShift);
+      const nextId = getNextCellId(stepFrom, dRow, dCol, gridSize.rows, gridSize.cols);
+      const resolvedNext = isShift ? nextId : resolveMergeMasterId(nextId, merges);
+      if (resolvedNext && resolvedNext !== cursorCell) {
+        handleCellClick(resolvedNext, isShift);
       }
     },
-    [getLeadCell, gridSize, handleCellClick]
+    [getLeadCell, merges, gridSize, handleCellClick]
+  );
+
+  const handleEnterOrTabNavigate = useCallback(
+    (direction: NavigationDirection) => {
+      if (activeCell && selectionRange && selectionRange.length > 1 && handleCycleActiveCell) {
+        const nextInSelection = getNextCellInSelection(activeCell, selectionRange, direction, merges);
+        if (nextInSelection) {
+          handleCycleActiveCell(nextInSelection);
+          return;
+        }
+      }
+      handleNavigate(direction, false);
+    },
+    [activeCell, selectionRange, merges, handleCycleActiveCell, handleNavigate]
   );
 
   /**
@@ -302,6 +337,7 @@ export const useNavigationHandlers = ({
 
   return {
     handleNavigate,
+    handleEnterOrTabNavigate,
     handleJumpToEdge,
     handleSelectColumns,
     handleSelectRows,

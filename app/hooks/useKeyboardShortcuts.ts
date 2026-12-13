@@ -10,6 +10,7 @@ interface UseKeyboardShortcutsProps {
   onBlockedWhileEditing?: () => void;
   onCellChange: (id: string, val: string) => void;
   onNavigate: (dir: any, isShift: boolean) => void;
+  onEnterOrTabNavigate?: (dir: 'up' | 'down' | 'left' | 'right') => void;
   onJumpToEdge?: (dir: any, isShift: boolean) => void;
   onSmartSelectAll?: () => void;
   onSelectColumns?: () => void;
@@ -62,6 +63,7 @@ export const useKeyboardShortcuts = ({
   onBlockedWhileEditing,
   onCellChange,
   onNavigate,
+  onEnterOrTabNavigate,
   onJumpToEdge,
   onSmartSelectAll,
   onSelectColumns,
@@ -115,18 +117,31 @@ export const useKeyboardShortcuts = ({
   useHotkeys(['ctrl+space', 'meta+space'], (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onSelectColumns?.(); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onSelectColumns]);
   useHotkeys('shift+space', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onSelectRows?.(); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onSelectRows]);
 
-  // Tab / Enter
+  // Tab / Enter (cycles active cell inside multi-cell selection without clearing selection)
   useHotkeys(
     'tab',
     (e) => {
       if (shouldIgnoreGridShortcut(e.target)) return;
       e.preventDefault();
-      onNavigate(e.shiftKey ? 'left' : 'right', false);
+      const dir = e.shiftKey ? 'left' : 'right';
+      if (onEnterOrTabNavigate) onEnterOrTabNavigate(dir);
+      else onNavigate(dir, false);
     },
     { enableOnFormTags: false },
-    [isLiveEditing, isModalOpen, onNavigate]
+    [isLiveEditing, isModalOpen, onEnterOrTabNavigate, onNavigate]
   );
-  useHotkeys('enter', (e) => { if (shouldIgnoreGridShortcut(e.target)) return; e.preventDefault(); onNavigate(e.shiftKey ? 'up' : 'down', false); }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onNavigate]);
+  useHotkeys(
+    'enter',
+    (e) => {
+      if (shouldIgnoreGridShortcut(e.target)) return;
+      e.preventDefault();
+      const dir = e.shiftKey ? 'up' : 'down';
+      if (onEnterOrTabNavigate) onEnterOrTabNavigate(dir);
+      else onNavigate(dir, false);
+    },
+    { enableOnFormTags: false },
+    [isLiveEditing, isModalOpen, onEnterOrTabNavigate, onNavigate]
+  );
 
   // Undo / Redo — NEVER hijack native text undo while typing in an input/textarea or live cell edit
   useHotkeys('ctrl+z, meta+z', (e) => {
