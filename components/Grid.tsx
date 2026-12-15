@@ -1,5 +1,6 @@
 import React, { useMemo, useCallback, useState, useEffect, useLayoutEffect, useRef, memo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { DataGrid, Column, RenderCellProps, RenderSummaryCellProps, DataGridHandle } from 'react-data-grid';
 import { useDrag } from '@use-gesture/react';
 import {
@@ -12,7 +13,9 @@ import {
   ColumnFilterCriteria,
   SparklineConfig,
   SheetChart,
-  NavigationDirection
+  NavigationDirection,
+  MergeType,
+  MergeExecutionOptions
 } from '../types';
 import {
   numToChar,
@@ -44,7 +47,9 @@ import {
   FormulaReferenceSpan,
   useOverlayLayer,
   isGridKeydownBlocked,
-  computeInlineEditorBox
+  computeInlineEditorBox,
+  parseMergeRangeBounds,
+  checkIntersect
 } from '../utils';
 import { ExternalLink, ChevronDown, Filter as FilterIcon, AlertTriangle, Sparkles, Lock } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -53,6 +58,7 @@ import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 import AutocompleteList from './AutocompleteList';
 import SparklineCell from './charts/SparklineCell';
 import SheetChartOverlay from './charts/SheetChartOverlay';
+import SelectionQuickActions from './SelectionQuickActions';
 
 import 'react-data-grid/lib/styles.css';
 
@@ -116,32 +122,47 @@ interface GridProps {
   onHandoffToFormulaBar?: () => void;
   onIncompleteFormulaBlur?: (cellId: string) => void;
   guardPulseCount?: number;
+  onMerge?: (type: MergeType, options?: MergeExecutionOptions) => void;
+  onToggleStyle?: (key: keyof CellStyle, value?: any) => void;
+  onApplyBorder?: (type: 'outside' | 'none') => void;
 }
 
-const CommentTooltip = ({ text, rect }: { text: string; rect: DOMRect }) => {
+const CommentTooltip = ({ isOpen, text, rect }: { isOpen: boolean; text: string; rect: DOMRect | null }) => {
   const vw = typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1024;
   const vh = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 768;
-  const pos = calculatePosition(
-    rect,
-    { width: 230, height: 120 },
-    vw,
-    vh,
-    6,
-    'horizontal',
-    { fixedWidth: 230 }
-  );
+  const pos = rect
+    ? calculatePosition(
+        rect,
+        { width: 230, height: 120 },
+        vw,
+        vh,
+        6,
+        'horizontal',
+        { fixedWidth: 230 }
+      )
+    : null;
+
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl p-3 text-xs text-slate-800 pointer-events-none break-words ring-1 ring-black/5 animate-in fade-in zoom-in-95 duration-100 max-w-[calc(100vw-16px)] overflow-y-auto"
-      style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
-    >
-      <div className="flex items-center gap-1.5 mb-1.5 pb-1 border-b border-slate-100">
-        <span className="w-2 h-2 rounded-full bg-rose-500 shadow-xs ring-2 ring-rose-100" />
-        <span className="font-semibold text-[10px] uppercase tracking-wider text-slate-500">Cell Note</span>
-      </div>
-      <div className="text-slate-700 leading-relaxed text-[12px] font-normal">{text}</div>
-    </div>,
+    <AnimatePresence>
+      {isOpen && pos && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: -4 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl p-3 text-xs text-slate-800 pointer-events-none break-words ring-1 ring-black/5 max-w-[calc(100vw-16px)] overflow-y-auto"
+          style={{ top: pos.top, left: pos.left, width: pos.width, maxHeight: pos.maxHeight }}
+        >
+          <div className="flex items-center gap-1.5 mb-1.5 pb-1 border-b border-slate-100">
+            <span className="w-2 h-2 rounded-full bg-rose-500 shadow-xs ring-2 ring-rose-100" />
+            <span className="font-semibold text-[10px] uppercase tracking-wider text-slate-500">Cell Note</span>
+          </div>
+          <div className="text-slate-700 leading-relaxed text-[12px] font-normal">{text}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };
@@ -289,6 +310,7 @@ interface SelectionOverlayProps {
   scale: number;
   headerHeightPx?: number;
   isScrolling: boolean;
+  isInteracting?: boolean;
   isTouch: boolean;
   showHandles?: boolean;
   canMove?: boolean;
@@ -309,6 +331,7 @@ const SelectionOverlay = memo(
     scroll,
     scale,
     headerHeightPx,
+    isInteracting = false,
     isTouch,
     showHandles = false,
     canMove = false,
@@ -379,7 +402,9 @@ const SelectionOverlay = memo(
           left: `${left}px`,
           width: `${width}px`,
           height: `${height}px`,
-          transition: 'none',
+          transition: isInteracting
+            ? 'none'
+            : 'top 100ms cubic-bezier(0.22, 1, 0.36, 1), left 100ms cubic-bezier(0.22, 1, 0.36, 1), width 100ms cubic-bezier(0.22, 1, 0.36, 1), height 100ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         {/* Interactive Excel Border Strips for Drag-to-Move & Double-Click Jump-to-Edge */}
@@ -441,17 +466,23 @@ const SelectionOverlay = memo(
         })()}
 
         {/* Excel Live Selection / Fill Dimension Badge */}
-        {dimensionBadge && (
-          <div
-            data-selection-badge="true"
-            className={cn(
-              'absolute right-0 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-bold shadow-sm whitespace-nowrap pointer-events-none z-[95]',
-              placeBadgeBelow ? 'top-full mt-1' : '-top-6'
-            )}
-          >
-            {dimensionBadge}
-          </div>
-        )}
+        <AnimatePresence>
+          {dimensionBadge && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.92, y: placeBadgeBelow ? -4 : 4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: placeBadgeBelow ? -4 : 4 }}
+              transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+              data-selection-badge="true"
+              className={cn(
+                'absolute right-0 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-bold shadow-sm whitespace-nowrap pointer-events-none z-[95]',
+                placeBadgeBelow ? 'top-full mt-1' : '-top-6'
+              )}
+            >
+              {dimensionBadge}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Excel Fill Handle (enabled on Desktop, Tablet, AND Mobile when not in Formula Pick resize mode) */}
         {!showHandles && (
@@ -1308,48 +1339,52 @@ const CustomCellRenderer = memo(
               <ChevronDown size={12} />
             </button>
 
-            {showValidationMenu &&
-              valMenuPos &&
+            {typeof document !== 'undefined' &&
               createPortal(
-                <div
-                  ref={validationMenuRef}
-                  role="listbox"
-                  data-dropdown-portal="true"
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  className={cn(
-                    'fixed z-[2010] bg-white border border-slate-200 shadow-xl rounded-xl py-1 flex flex-col overflow-y-auto ring-1 ring-slate-900/5 max-w-[calc(100vw-16px)]',
-                    valMenuPos.ready && 'animate-in fade-in zoom-in-95 duration-100'
-                  )}
-                  style={{
-                    top: valMenuPos.top,
-                    bottom: valMenuPos.bottom,
-                    left: valMenuPos.left,
-                    width: valMenuPos.width ?? 180,
-                    maxHeight: valMenuPos.maxHeight,
-                    transformOrigin: valMenuPos.transformOrigin,
-                    opacity: valMenuPos.ready ? 1 : 0
-                  }}
-                >
-                  {listOptions.map((opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => {
-                        onCellChange(cellId, opt);
-                        setShowValidationMenu(false);
+                <AnimatePresence>
+                  {showValidationMenu && valMenuPos && (
+                    <motion.div
+                      ref={validationMenuRef}
+                      role="listbox"
+                      data-dropdown-portal="true"
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      initial={{ opacity: 0, y: valMenuPos.placement === 'top' ? 5 : -5, scale: 0.96 }}
+                      animate={valMenuPos.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+                      exit={{ opacity: 0, y: valMenuPos.placement === 'top' ? 5 : -5, scale: 0.96 }}
+                      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                      className="fixed z-[2010] bg-white border border-slate-200 shadow-xl rounded-xl py-1 flex flex-col overflow-y-auto ring-1 ring-slate-900/5 max-w-[calc(100vw-16px)]"
+                      style={{
+                        top: valMenuPos.top,
+                        bottom: valMenuPos.bottom,
+                        left: valMenuPos.left,
+                        width: valMenuPos.width ?? 180,
+                        maxHeight: valMenuPos.maxHeight,
+                        transformOrigin: valMenuPos.transformOrigin,
+                        pointerEvents: valMenuPos.ready ? 'auto' : 'none',
                       }}
-                      className={cn(
-                        'w-full text-left px-3 py-1.5 text-xs transition-colors',
-                        String(cellData?.value ?? '') === opt
-                          ? 'bg-blue-50 text-blue-700 font-semibold'
-                          : 'text-slate-700 hover:bg-blue-50'
-                      )}
                     >
-                      {opt}
-                    </button>
-                  ))}
-                </div>,
+                      {listOptions.map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => {
+                            onCellChange(cellId, opt);
+                            setShowValidationMenu(false);
+                          }}
+                          className={cn(
+                            'w-full text-left px-3 py-1.5 text-xs transition-colors',
+                            String(cellData?.value ?? '') === opt
+                              ? 'bg-blue-50 text-blue-700 font-semibold'
+                              : 'text-slate-700 hover:bg-blue-50'
+                          )}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>,
                 document.body
               )}
           </>
@@ -1369,9 +1404,11 @@ const CustomCellRenderer = memo(
                 setIsCommentClicked(!isCommentClicked);
               }}
             />
-            {(isHovered || isCommentClicked) && commentRect && (
-              <CommentTooltip text={cellData.comment} rect={commentRect} />
-            )}
+            <CommentTooltip
+              isOpen={Boolean((isHovered || isCommentClicked) && commentRect)}
+              text={cellData.comment}
+              rect={commentRect}
+            />
           </>
         )}
       </div>
@@ -1495,9 +1532,13 @@ const Grid: React.FC<GridProps> = ({
   onLiveEditChange,
   onHandoffToFormulaBar,
   onIncompleteFormulaBlur,
-  guardPulseCount = 0
+  guardPulseCount = 0,
+  onMerge,
+  onToggleStyle,
+  onApplyBorder
 }) => {
   const [isTouch, setIsTouch] = useState(false);
+  const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -1577,13 +1618,16 @@ const Grid: React.FC<GridProps> = ({
     cellId: string;
     colIdx: number;
     rowIdx: number;
+    open: boolean;
   } | null>(null);
   const activeFilterAnchorRef = useRef<HTMLElement | null>(null);
 
   const handleOpenFilterMenu = useCallback(
     (cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => {
       activeFilterAnchorRef.current = anchorEl;
-      setActiveFilterMenu((prev) => (prev?.cellId === cellId ? null : { cellId, colIdx, rowIdx }));
+      setActiveFilterMenu((prev) =>
+        prev?.cellId === cellId && prev.open ? { ...prev, open: false } : { cellId, colIdx, rowIdx, open: true }
+      );
     },
     []
   );
@@ -2633,7 +2677,7 @@ const Grid: React.FC<GridProps> = ({
           guardHighlight: showGridGuardHighlight,
           onIncompleteFormulaBlur: onIncompleteFormulaBlur ? stableIncompleteFormulaBlur : undefined,
           onContextMenu: onContextMenu ? stableContextMenu : undefined,
-          activeFilterCellId: activeFilterMenu?.cellId ?? null,
+          activeFilterCellId: activeFilterMenu?.open ? activeFilterMenu.cellId : null,
           onOpenFilterMenu: stableOpenFilterMenu,
           viewportWidth,
           containerWidth: containerRef.current?.clientWidth || viewportWidth,
@@ -3329,7 +3373,7 @@ const Grid: React.FC<GridProps> = ({
   }, [resizingHandle, onSelectionDrag, formulaSession?.isPickingOnGrid, onFormulaPointRange, scrollNearEdge]);
 
   const activeFilterValues = useMemo(() => {
-    if (!activeFilterMenu) return [];
+    if (!activeFilterMenu?.open) return [];
     return extractUniqueColumnValues(cells, activeFilterMenu.rowIdx, activeFilterMenu.colIdx);
   }, [activeFilterMenu, cells]);
 
@@ -3367,16 +3411,61 @@ const Grid: React.FC<GridProps> = ({
     return null;
   }, [movingState, isFilling, fillStartRange, fillTargetRange, fillSeriesKeyActive, cells, isMouseDragging, resizingHandle, headerDrag, effectiveSelectionBounds]);
 
-  const showTouchSelectionBar = Boolean(
-    (isTouch || viewportWidth < 768) &&
+  const selectionMeta = useMemo(() => {
+    if (!selectionRange || selectionRange.length <= 1 || !selectionBounds) return null;
+    const startId = getCellId(selectionBounds.minCol, selectionBounds.minRow);
+    const endId = getCellId(selectionBounds.maxCol, selectionBounds.maxRow);
+    const rangeRef = `${startId}:${endId}`;
+    const rows = selectionBounds.maxRow - selectionBounds.minRow + 1;
+    const cols = selectionBounds.maxCol - selectionBounds.minCol + 1;
+
+    const hasMergedInSelection = merges.some((m) => checkIntersect(m, rangeRef));
+    const isExactSingleMerge = merges.some((m) => {
+      const b = parseMergeRangeBounds(m);
+      return Boolean(
+        b &&
+          b.minCol === selectionBounds.minCol &&
+          b.maxCol === selectionBounds.maxCol &&
+          b.minRow === selectionBounds.minRow &&
+          b.maxRow === selectionBounds.maxRow
+      );
+    });
+
+    let nonEmptyCount = 0;
+    for (const id of selectionRange) {
+      const raw = cells[id]?.raw;
+      if (raw !== undefined && String(raw).trim() !== '') {
+        nonEmptyCount++;
+      }
+    }
+
+    const masterCell = cells[startId];
+    const masterStyle = masterCell?.styleId ? styles[masterCell.styleId] : undefined;
+
+    return {
+      key: `${rangeRef}:${isExactSingleMerge ? 'm' : 'u'}`,
+      rangeRef,
+      rows,
+      cols,
+      cellCount: selectionRange.length,
+      nonEmptyCount,
+      hasMergedInSelection,
+      isExactSingleMerge,
+      masterStyle
+    };
+  }, [selectionRange, selectionBounds, merges, cells, styles]);
+
+  const showSelectionQuickBar = Boolean(
+    selectionMeta &&
       !suppressTouchSelectionBar &&
-      selectionRange &&
-      selectionRange.length > 1 &&
       !editingCellId &&
       !isFormulaPointingEnabled &&
       !isFilling &&
       !movingState &&
-      !resizingHandle
+      !resizingHandle &&
+      !headerDrag &&
+      !isMouseDragging &&
+      dismissedSelectionKey !== selectionMeta.key
   );
 
   return (
@@ -3446,74 +3535,94 @@ const Grid: React.FC<GridProps> = ({
       {...bindGridGestures()}
     >
       {/* Excel-Style Color-Coded Formula Reference Highlights */}
-      {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => {
-        const headerHeight =
-          freezeHeaderRow && span.minRow >= 1
-            ? (32 + (rowHeights[0] || DEFAULT_ROW_HEIGHT)) * scale
-            : 32 * scale;
-        const rowHeaderWidth = 46 * scale;
-        const right = left + width;
-        const bottom = top + height;
-        if (bottom <= headerHeight || right <= rowHeaderWidth) return null;
-        const clippedTop = Math.max(headerHeight, top);
-        const clippedLeft = Math.max(rowHeaderWidth, left);
-        const clippedWidth = Math.max(2, right - clippedLeft);
-        const clippedHeight = Math.max(2, bottom - clippedTop);
-        const labelBelow = clippedTop < headerHeight + 18;
-        return (
-          <div
-            key={`${span.ref}-${idx}`}
-            data-formula-ref-box={span.ref}
-            className="absolute pointer-events-none z-[58] box-border rounded-[2px]"
-            style={{
-              top: clippedTop,
-              left: clippedLeft,
-              width: clippedWidth,
-              height: clippedHeight,
-              border: `2px dashed ${span.color}`,
-              backgroundColor: span.fillColor,
-            }}
-          >
-            <span
-              className={cn(
-                'absolute left-0 px-1 py-0 text-[9px] font-mono font-bold text-white shadow-2xs leading-tight',
-                labelBelow ? 'top-full rounded-b-sm' : '-top-4 rounded-t-sm'
-              )}
-              style={{ backgroundColor: span.color }}
+      <AnimatePresence>
+        {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => {
+          const headerHeight =
+            freezeHeaderRow && span.minRow >= 1
+              ? (32 + (rowHeights[0] || DEFAULT_ROW_HEIGHT)) * scale
+              : 32 * scale;
+          const rowHeaderWidth = 46 * scale;
+          const right = left + width;
+          const bottom = top + height;
+          if (bottom <= headerHeight || right <= rowHeaderWidth) return null;
+          const clippedTop = Math.max(headerHeight, top);
+          const clippedLeft = Math.max(rowHeaderWidth, left);
+          const clippedWidth = Math.max(2, right - clippedLeft);
+          const clippedHeight = Math.max(2, bottom - clippedTop);
+          const labelBelow = clippedTop < headerHeight + 18;
+          return (
+            <motion.div
+              key={`${span.ref}-${idx}`}
+              initial={{ opacity: 0, scale: 0.985 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.985 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              data-formula-ref-box={span.ref}
+              className="absolute pointer-events-none z-[58] box-border rounded-[2px]"
+              style={{
+                top: clippedTop,
+                left: clippedLeft,
+                width: clippedWidth,
+                height: clippedHeight,
+                border: `2px dashed ${span.color}`,
+                backgroundColor: span.fillColor,
+              }}
             >
-              {span.ref}
-            </span>
-          </div>
-        );
-      })}
+              <span
+                className={cn(
+                  'absolute left-0 px-1 py-0 text-[9px] font-mono font-bold text-white shadow-2xs leading-tight',
+                  labelBelow ? 'top-full rounded-b-sm' : '-top-4 rounded-t-sm'
+                )}
+                style={{ backgroundColor: span.color }}
+              >
+                {span.ref}
+              </span>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
 
       {/* Move Destination Preview Rectangle */}
-      {movingState && movePreviewRect && (
-        <div
-          data-move-preview="true"
-          className="absolute border-2 border-dashed border-blue-600 bg-blue-500/10 pointer-events-none z-[62] box-border"
-          style={{
-            top: movePreviewRect.top,
-            left: movePreviewRect.left,
-            width: movePreviewRect.width,
-            height: movePreviewRect.height,
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {movingState && movePreviewRect && (
+          <motion.div
+            key="move-preview-rect"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.1 }}
+            data-move-preview="true"
+            className="absolute border-2 border-dashed border-blue-600 bg-blue-500/10 pointer-events-none z-[62] box-border"
+            style={{
+              top: movePreviewRect.top,
+              left: movePreviewRect.left,
+              width: movePreviewRect.width,
+              height: movePreviewRect.height,
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {/* AutoFill Destination Preview Rectangle */}
-      {isFilling && fillPreviewRect && (
-        <div
-          data-autofill-preview="true"
-          className="absolute border-2 border-dashed border-blue-600 bg-blue-500/[0.06] pointer-events-none z-[63] box-border"
-          style={{
-            top: fillPreviewRect.top,
-            left: fillPreviewRect.left,
-            width: fillPreviewRect.width,
-            height: fillPreviewRect.height,
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {isFilling && fillPreviewRect && (
+          <motion.div
+            key="autofill-preview-rect"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.1 }}
+            data-autofill-preview="true"
+            className="absolute border-2 border-dashed border-blue-600 bg-blue-500/[0.06] pointer-events-none z-[63] box-border"
+            style={{
+              top: fillPreviewRect.top,
+              left: fillPreviewRect.left,
+              width: fillPreviewRect.width,
+              height: fillPreviewRect.height,
+            }}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Selection Overlay (suppressed while inline-editing so the inline focus ring never doubles with SelectionOverlay) */}
       <SelectionOverlay
@@ -3527,6 +3636,15 @@ const Grid: React.FC<GridProps> = ({
             : 32 * scale
         }
         isScrolling={isScrolling}
+        isInteracting={
+          isScrolling ||
+          isMouseDragging ||
+          Boolean(resizingHandle) ||
+          Boolean(headerDrag) ||
+          Boolean(headerResize) ||
+          isFilling ||
+          Boolean(movingState)
+        }
         isTouch={isTouch}
         showHandles={!!formulaSession?.isPickingOnGrid}
         canMove={Boolean(onMoveCells)}
@@ -3541,152 +3659,124 @@ const Grid: React.FC<GridProps> = ({
       />
 
       {/* Excel Auto Fill Options Floating Button & Popover */}
-      {lastFillAction && domSelectionRect && !isFilling && !editingCellId && onFill && (() => {
-        const containerH = containerRef.current?.clientHeight ?? 600;
-        const containerW = containerRef.current?.clientWidth ?? 800;
-        const anchorTop = Math.max(36, Math.min(containerH - 36, domSelectionRect.top + domSelectionRect.height + 4));
-        const anchorLeft = Math.max(52, Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2));
-        const openUpward = anchorTop > containerH - 180;
-        return (
-          <div
-            data-autofill-options="true"
-            onPointerDown={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            className="absolute z-[115] pointer-events-auto"
-            style={{
-              top: anchorTop,
-              left: anchorLeft,
-            }}
-          >
-            <button
-              type="button"
-              title="Auto Fill Options"
-              aria-label="Auto Fill Options"
-              onClick={() => setShowFillOptionsMenu((prev) => !prev)}
-              className="h-6 px-1.5 rounded-md bg-white border border-slate-300 shadow-md text-slate-700 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-700 inline-flex items-center gap-0.5 text-[11px] font-semibold cursor-pointer"
-            >
-              <Sparkles size={11} className="text-blue-600" />
-              <ChevronDown size={11} />
-            </button>
-
-            {showFillOptionsMenu && (
-              <div
-                className={cn(
-                  'absolute right-0 w-48 bg-white border border-slate-200 rounded-xl shadow-2xl py-1 text-xs text-slate-700 z-[130]',
-                  openUpward ? 'bottom-full mb-1' : 'mt-1'
-                )}
-              >
-              {(
-                [
-                  { id: 'copy', label: 'Copy Cells' },
-                  { id: 'series', label: 'Fill Series' },
-                  { id: 'formatsOnly', label: 'Fill Formatting Only' },
-                  { id: 'valuesOnly', label: 'Fill Without Formatting' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    onFill(lastFillAction.source, lastFillAction.target, opt.id);
-                    setLastFillAction((prev) => (prev ? { ...prev, mode: opt.id } : null));
-                    setShowFillOptionsMenu(false);
-                  }}
-                  className={cn(
-                    'w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 transition-colors cursor-pointer',
-                    lastFillAction.mode === opt.id && 'bg-blue-50/70 text-blue-700 font-semibold'
-                  )}
-                >
-                  <span>{opt.label}</span>
-                  {lastFillAction.mode === opt.id && <span className="text-blue-600">✓</span>}
-                </button>
-              ))}
-            </div>
-            )}
-          </div>
-        );
-      })()}
-
-      {/* Mobile & Tablet Quick Selection Action Bar */}
-      {showTouchSelectionBar && (
-        <div
-          data-touch-selection-bar="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 z-[120] max-w-[calc(100vw-24px)] bg-slate-900/95 text-white rounded-xl shadow-xl border border-slate-700/80 px-1.5 py-1 flex items-center gap-1 overflow-x-auto no-scrollbar pointer-events-auto"
-        >
-          {onCopy && (
-            <button
-              type="button"
-              onClick={onCopy}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Copy
-            </button>
-          )}
-          {onCut && (
-            <button
-              type="button"
-              onClick={onCut}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Cut
-            </button>
-          )}
-          {hasClipboard && onPaste && (
-            <button
-              type="button"
-              onClick={onPaste}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-blue-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Paste
-            </button>
-          )}
-          {onFill && (
-            <button
-              type="button"
-              onClick={handleFillDoubleClick}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Fill ↓
-            </button>
-          )}
-          {onAutoFit && activeCoords && (
-            <button
-              type="button"
-              onClick={() => {
-                const bounds = selectionBounds;
-                if (bounds) {
-                  for (let c = bounds.minCol; c <= bounds.maxCol; c++) onAutoFit(c);
-                } else {
-                  onAutoFit(activeCoords.col);
-                }
+      <AnimatePresence>
+        {lastFillAction && domSelectionRect && !isFilling && !editingCellId && onFill && (() => {
+          const containerH = containerRef.current?.clientHeight ?? 600;
+          const containerW = containerRef.current?.clientWidth ?? 800;
+          const anchorTop = Math.max(36, Math.min(containerH - 36, domSelectionRect.top + domSelectionRect.height + 4));
+          const anchorLeft = Math.max(52, Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2));
+          const openUpward = anchorTop > containerH - 180;
+          return (
+            <motion.div
+              key="autofill-options-trigger"
+              initial={{ opacity: 0, scale: 0.9, y: -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: -4 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              data-autofill-options="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute z-[115] pointer-events-auto"
+              style={{
+                top: anchorTop,
+                left: anchorLeft,
               }}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-sky-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
             >
-              AutoFit
-            </button>
-          )}
-          {onAutoSum && (
-            <button
-              type="button"
-              onClick={() => onAutoSum('SUM')}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-emerald-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Sum
-            </button>
-          )}
-          {onClearSelection && (
-            <button
-              type="button"
-              onClick={() => onClearSelection('contents')}
-              className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-300 hover:bg-white/10 active:bg-white/20 whitespace-nowrap cursor-pointer"
-            >
-              Clear
-            </button>
-          )}
-        </div>
+              <button
+                type="button"
+                title="Auto Fill Options"
+                aria-label="Auto Fill Options"
+                onClick={() => setShowFillOptionsMenu((prev) => !prev)}
+                className="h-6 px-1.5 rounded-md bg-white border border-slate-300 shadow-md text-slate-700 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-700 inline-flex items-center gap-0.5 text-[11px] font-semibold cursor-pointer transition-colors"
+              >
+                <Sparkles size={11} className="text-blue-600" />
+                <ChevronDown size={11} className={cn('transition-transform duration-150', showFillOptionsMenu && 'rotate-180')} />
+              </button>
+
+              <AnimatePresence>
+                {showFillOptionsMenu && (
+                  <motion.div
+                    initial={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: openUpward ? 6 : -6, scale: 0.96 }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                    className={cn(
+                      'absolute right-0 w-48 bg-white border border-slate-200 rounded-xl shadow-2xl py-1 text-xs text-slate-700 z-[130]',
+                      openUpward ? 'bottom-full mb-1 origin-bottom-right' : 'mt-1 origin-top-right'
+                    )}
+                  >
+                    {(
+                      [
+                        { id: 'copy', label: 'Copy Cells' },
+                        { id: 'series', label: 'Fill Series' },
+                        { id: 'formatsOnly', label: 'Fill Formatting Only' },
+                        { id: 'valuesOnly', label: 'Fill Without Formatting' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onFill(lastFillAction.source, lastFillAction.target, opt.id);
+                          setLastFillAction((prev) => (prev ? { ...prev, mode: opt.id } : null));
+                          setShowFillOptionsMenu(false);
+                        }}
+                        className={cn(
+                          'w-full text-left px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 transition-colors cursor-pointer',
+                          lastFillAction.mode === opt.id && 'bg-blue-50/70 text-blue-700 font-semibold'
+                        )}
+                      >
+                        <span>{opt.label}</span>
+                        {lastFillAction.mode === opt.id && <span className="text-blue-600">✓</span>}
+                      </button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
+
+      {/* Multi-Cell Quick Actions & Merge Options Bar (Desktop & Touch) */}
+      {selectionMeta && (
+        <SelectionQuickActions
+          visible={showSelectionQuickBar}
+          selectionKey={selectionMeta.key}
+          rangeRef={selectionMeta.rangeRef}
+          rows={selectionMeta.rows}
+          cols={selectionMeta.cols}
+          cellCount={selectionMeta.cellCount}
+          nonEmptyCount={selectionMeta.nonEmptyCount}
+          hasMergedInSelection={selectionMeta.hasMergedInSelection}
+          isExactSingleMerge={selectionMeta.isExactSingleMerge}
+          masterStyle={selectionMeta.masterStyle}
+          hasClipboard={hasClipboard}
+          canAutoFit={Boolean(onAutoFit && activeCoords)}
+          onDismiss={() => setDismissedSelectionKey(selectionMeta.key)}
+          onMerge={onMerge}
+          onToggleStyle={onToggleStyle}
+          onApplyBorder={onApplyBorder}
+          onCopy={onCopy}
+          onCut={onCut}
+          onPaste={onPaste}
+          onFillDown={onFill ? handleFillDoubleClick : undefined}
+          onAutoFit={
+            onAutoFit && activeCoords
+              ? () => {
+                  const bounds = selectionBounds;
+                  if (bounds) {
+                    for (let c = bounds.minCol; c <= bounds.maxCol; c++) onAutoFit(c);
+                  } else {
+                    onAutoFit(activeCoords.col);
+                  }
+                }
+              : undefined
+          }
+          onAutoSum={onAutoSum ? () => onAutoSum('SUM') : undefined}
+          onClearContents={onClearSelection ? () => onClearSelection('contents') : undefined}
+        />
       )}
 
       <DataGrid
@@ -3707,8 +3797,8 @@ const Grid: React.FC<GridProps> = ({
       {activeFilterMenu && (
         <Suspense fallback={null}>
           <FilterMenu
-            isOpen={true}
-            onClose={() => setActiveFilterMenu(null)}
+            isOpen={activeFilterMenu.open}
+            onClose={() => setActiveFilterMenu((prev) => (prev ? { ...prev, open: false } : null))}
             triggerRef={activeFilterAnchorRef}
             columnIndex={activeFilterMenu.colIdx}
             columnName={
@@ -3723,7 +3813,7 @@ const Grid: React.FC<GridProps> = ({
       )}
 
       {/* Interactive SVG Charts Overlay */}
-      {charts.length > 0 && onUpdateChart && onDeleteChart && (
+      {onUpdateChart && onDeleteChart && (
         <SheetChartOverlay
           charts={charts}
           cells={cells}
@@ -3733,45 +3823,49 @@ const Grid: React.FC<GridProps> = ({
       )}
 
       {/* Inline Cell Formula Autocomplete */}
-      {editingCellId && (
-        <AutocompleteList
-          suggestions={inlineSuggestions}
-          selectedIndex={inlineSelectedIndex}
-          onSelect={applyInlineSuggestion}
-          position={inlineAcPosition}
-        />
-      )}
+      <AutocompleteList
+        suggestions={editingCellId ? inlineSuggestions : []}
+        selectedIndex={inlineSelectedIndex}
+        onSelect={applyInlineSuggestion}
+        position={inlineAcPosition}
+      />
 
       {/* Inline Cell Active Function Signature, Live Result & Format Diagnostics */}
-      {editingCellId &&
-        inlineSuggestions.length === 0 &&
-        inlineEditorRect &&
-        ((editingValue.startsWith('=') &&
-          (inlineActiveFunctionHelp ||
-            inlineLivePreview ||
-            isFormulaPointingEnabled ||
-            Boolean(getReferenceTargetAtCursor(editingValue, inlineCursorPos)))) ||
-          inlineDiagnostics.length > 0) &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            data-formula-quickfix="true"
-            onMouseDown={(e) => e.preventDefault()}
-            className="fixed z-[9997] bg-white/95 backdrop-blur-md text-slate-800 border border-slate-200 shadow-xl rounded-xl px-2.5 py-1.5 text-xs flex flex-col gap-1 max-w-[calc(100vw-16px)] ring-1 ring-slate-900/5"
-            style={{
-              top:
-                inlineEditorRect.bottom + 64 >
-                (typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 768)
-                  ? Math.max(8, inlineEditorRect.top - (inlineDiagnostics.length > 0 ? 58 : 36))
-                  : inlineEditorRect.bottom + 4,
-              left: Math.max(
-                8,
-                Math.min(
-                  (typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1024) - 360,
-                  inlineEditorRect.left
-                )
-              )
-            }}
-          >
+          <AnimatePresence>
+            {editingCellId &&
+              inlineSuggestions.length === 0 &&
+              inlineEditorRect &&
+              ((editingValue.startsWith('=') &&
+                (inlineActiveFunctionHelp ||
+                  inlineLivePreview ||
+                  isFormulaPointingEnabled ||
+                  Boolean(getReferenceTargetAtCursor(editingValue, inlineCursorPos)))) ||
+                inlineDiagnostics.length > 0) && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  data-formula-quickfix="true"
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="fixed z-[9997] bg-white/95 backdrop-blur-md text-slate-800 border border-slate-200 shadow-xl rounded-xl px-2.5 py-1.5 text-xs flex flex-col gap-1 max-w-[calc(100vw-16px)] ring-1 ring-slate-900/5"
+                  style={{
+                    top:
+                      inlineEditorRect.bottom + 64 >
+                      (window.visualViewport?.height ?? window.innerHeight)
+                        ? Math.max(8, inlineEditorRect.top - (inlineDiagnostics.length > 0 ? 58 : 36))
+                        : inlineEditorRect.bottom + 4,
+                    left: Math.max(
+                      8,
+                      Math.min(
+                        (window.visualViewport?.width ?? window.innerWidth) - 360,
+                        inlineEditorRect.left
+                      )
+                    )
+                  }}
+                >
             {editingValue.startsWith('=') && (
               <div className="font-mono flex items-center flex-wrap gap-2">
                 {inlineActiveFunctionHelp && (
@@ -3893,7 +3987,9 @@ const Grid: React.FC<GridProps> = ({
                 )}
               </div>
             )}
-          </div>,
+                </motion.div>
+              )}
+          </AnimatePresence>,
           document.body
         )}
     </div>

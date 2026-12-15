@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, ChevronLeft, ChevronRight, List, Check } from 'lucide-react';
 import { Sheet } from '../types';
 import SheetTabItem from './SheetTabItem';
@@ -253,7 +254,12 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
             {sheets.map((sheet, idx) => {
               const isActive = sheet.id === activeSheetId;
               return (
-                <div key={sheet.id} id={`sheet-tab-${sheet.id}`}>
+                <motion.div
+                  key={sheet.id}
+                  id={`sheet-tab-${sheet.id}`}
+                  layout="position"
+                  transition={{ type: 'spring', stiffness: 460, damping: 35 }}
+                >
                     <SheetTabItem 
                         id={sheet.id}
                         name={sheet.name}
@@ -274,7 +280,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                         onMoveRight={onMoveSheet ? (sid) => onMoveSheet(sid, 'right') : undefined}
                         onSetColor={onSetSheetColor}
                     />
-                </div>
+                </motion.div>
               );
             })}
             {/* Spacer */}
@@ -305,52 +311,59 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
       </div>
 
       {/* All Sheets Switcher Portal */}
-      {showAllSheets && allSheetsPos && createPortal(
-        <div
-          ref={allSheetsMenuRef}
-          data-all-sheets-menu="true"
-          className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 text-xs text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin transition-[opacity,transform] duration-150 ease-out"
-          style={{
-            top: allSheetsPos.top,
-            left: allSheetsPos.left,
-            width: allSheetsPos.width,
-            maxHeight: allSheetsPos.maxHeight,
-            transformOrigin: allSheetsPos.transformOrigin,
-            opacity: allSheetsPos.ready ? 1 : 0,
-            transform: allSheetsPos.ready ? 'scale(1)' : 'scale(0.96)',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
-            <span>Worksheets ({sheets.length})</span>
-          </div>
-          {sheets.map((s) => {
-            const active = s.id === activeSheetId;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  onSwitch(s.id);
-                  setShowAllSheets(false);
-                }}
-                className={cn(
-                  'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer',
-                  active ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100 text-slate-700'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0 border border-black/10"
-                    style={{ backgroundColor: s.tabColor || (active ? '#2563eb' : '#cbd5e1') }}
-                  />
-                  <span className="truncate">{s.name}</span>
-                </span>
-                {active && <Check size={13} className="text-blue-600 shrink-0" />}
-              </button>
-            );
-          })}
-        </div>,
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {showAllSheets && allSheetsPos && (
+            <motion.div
+              ref={allSheetsMenuRef}
+              data-all-sheets-menu="true"
+              initial={{ opacity: 0, y: 6, scale: 0.96 }}
+              animate={allSheetsPos.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+              exit={{ opacity: 0, y: 6, scale: 0.96 }}
+              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 text-xs text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+              style={{
+                top: allSheetsPos.top,
+                left: allSheetsPos.left,
+                width: allSheetsPos.width,
+                maxHeight: allSheetsPos.maxHeight,
+                transformOrigin: allSheetsPos.transformOrigin,
+                pointerEvents: allSheetsPos.ready ? 'auto' : 'none',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
+                <span>Worksheets ({sheets.length})</span>
+              </div>
+              {sheets.map((s) => {
+                const active = s.id === activeSheetId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      onSwitch(s.id);
+                      setShowAllSheets(false);
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer',
+                      active ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100 text-slate-700'
+                    )}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0 border border-black/10"
+                        style={{ backgroundColor: s.tabColor || (active ? '#2563eb' : '#cbd5e1') }}
+                      />
+                      <span className="truncate">{s.name}</span>
+                    </span>
+                    {active && <Check size={13} className="text-blue-600 shrink-0" />}
+                  </button>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>,
         document.body
       )}
     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   LayoutList,
   ChevronRight,
@@ -331,37 +332,63 @@ const CFMenuItem: React.FC<CFMenuItemProps> = ({
       </button>
 
       {/* Mobile/Touch Inline Accordion */}
-      {isActive && hasSubMenu && isMobile && (
-        <div className="pl-3 pr-1 py-1 bg-slate-50/70 rounded-lg border border-slate-100 my-1">
-          {children}
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {isActive && hasSubMenu && isMobile && (
+          <motion.div
+            key="cf-mobile-accordion"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="pl-3 pr-1 py-1 bg-slate-50/70 rounded-lg border border-slate-100 my-1">
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Desktop Portal Submenu */}
-      {isActive && hasSubMenu && !isMobile && position && createPortal(
-        <div
-          ref={contentRef}
-          data-submenu-portal="true"
-          className={cn(
-            'fixed z-[2020] bg-white shadow-xl border border-slate-200 py-1.5 rounded-lg ring-1 ring-black/5 flex flex-col overflow-y-auto scrollbar-thin w-max',
-            position.ready && 'animate-in fade-in zoom-in-95 duration-100'
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {isActive && hasSubMenu && !isMobile && position && (
+            <motion.div
+              key="cf-desktop-submenu"
+              ref={contentRef}
+              data-submenu-portal="true"
+              initial={{ opacity: 0, scale: 0.96, x: position.placement === 'left' ? 6 : -6 }}
+              animate={
+                position.ready
+                  ? { opacity: 1, scale: 1, x: 0 }
+                  : { opacity: 0, scale: 0.96, x: position.placement === 'left' ? 6 : -6 }
+              }
+              exit={{
+                opacity: 0,
+                scale: 0.96,
+                x: position.placement === 'left' ? 6 : -6,
+                transition: { duration: 0.11, ease: [0.22, 1, 0.36, 1] },
+              }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed z-[2020] bg-white shadow-xl border border-slate-200 py-1.5 rounded-lg ring-1 ring-black/5 flex flex-col overflow-y-auto scrollbar-thin w-max"
+              style={{
+                top: position.top,
+                bottom: position.bottom,
+                left: position.left,
+                maxHeight: position.maxHeight,
+                transformOrigin: position.transformOrigin,
+                maxWidth: 'calc(100vw - 16px)',
+                width: position.width,
+                pointerEvents: position.ready ? 'auto' : 'none',
+              }}
+              onMouseEnter={onSubmenuMouseEnter}
+              onMouseLeave={onMouseLeave}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              {children}
+            </motion.div>
           )}
-          style={{
-            top: position.top,
-            bottom: position.bottom,
-            left: position.left,
-            maxHeight: position.maxHeight,
-            transformOrigin: position.transformOrigin,
-            maxWidth: 'calc(100vw - 16px)',
-            width: position.width,
-            opacity: position.ready ? 1 : 0,
-          }}
-          onMouseEnter={onSubmenuMouseEnter}
-          onMouseLeave={onMouseLeave}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          {children}
-        </div>,
+        </AnimatePresence>,
         document.body
       )}
     </div>

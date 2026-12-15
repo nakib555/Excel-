@@ -998,36 +998,37 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               <ChevronDown size={10} className="opacity-60 hidden md:block" />
             </TooltipBtn>
 
-            {showFunctionMenu &&
-              menuPosition &&
+            {typeof document !== 'undefined' &&
               createPortal(
                 <AnimatePresence>
-                  <motion.div
-                    ref={dropdownRef}
-                    data-dropdown-portal="true"
-                    initial={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
-                    transition={{ duration: 0.12 }}
-                    className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2000] flex flex-col overflow-hidden ring-1 ring-black/5 max-w-[calc(100vw-16px)]"
-                    style={{
-                      top: menuPosition.top,
-                      bottom: menuPosition.bottom,
-                      left: menuPosition.left,
-                      maxHeight: Math.min(400, menuPosition.maxHeight),
-                      transformOrigin: menuPosition.transformOrigin,
-                      width: menuPosition.width,
-                      opacity: menuPosition.ready ? 1 : 0,
-                    }}
-                  >
-                    <FunctionBrowserPanel
-                      layout="split"
-                      maxHeightClass="h-[320px]"
-                      autoFocusSearch
-                      className="border-none rounded-none"
-                      onSelectFunction={insertFunctionTemplate}
-                    />
-                  </motion.div>
+                  {showFunctionMenu && menuPosition && (
+                    <motion.div
+                      ref={dropdownRef}
+                      data-dropdown-portal="true"
+                      initial={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
+                      animate={menuPosition.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+                      exit={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2000] flex flex-col overflow-hidden ring-1 ring-black/5 max-w-[calc(100vw-16px)]"
+                      style={{
+                        top: menuPosition.top,
+                        bottom: menuPosition.bottom,
+                        left: menuPosition.left,
+                        maxHeight: Math.min(400, menuPosition.maxHeight),
+                        transformOrigin: menuPosition.transformOrigin,
+                        width: menuPosition.width,
+                        pointerEvents: menuPosition.ready ? 'auto' : 'none',
+                      }}
+                    >
+                      <FunctionBrowserPanel
+                        layout="split"
+                        maxHeightClass="h-[320px]"
+                        autoFocusSearch
+                        className="border-none rounded-none"
+                        onSelectFunction={insertFunctionTemplate}
+                      />
+                    </motion.div>
+                  )}
                 </AnimatePresence>,
                 document.body
               )}
@@ -1090,73 +1091,81 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         </div>
 
         {/* Excel Reference Lock 4-Mode Popover */}
-        {showLockMenu &&
-          lockMenuPosition &&
+        {typeof document !== 'undefined' &&
           createPortal(
-            <div
-              ref={lockDropdownRef}
-              data-dropdown-portal="true"
-              data-ref-lock-menu="true"
-              onMouseDown={(e) => e.preventDefault()}
-              className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2100] py-1.5 text-xs text-slate-700 ring-1 ring-black/5"
-              style={{
-                top: lockMenuPosition.top,
-                bottom: lockMenuPosition.bottom,
-                left: lockMenuPosition.left,
-                width: lockMenuPosition.width,
-                opacity: lockMenuPosition.ready ? 1 : 0,
-              }}
-            >
-              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Excel Reference Lock (F4)
-              </div>
-              {(
-                [
-                  { mode: 'absolute', badge: '$A$1', label: 'Absolute (Col & Row)' },
-                  { mode: 'rowAbsolute', badge: 'A$1', label: 'Lock Row Only' },
-                  { mode: 'colAbsolute', badge: '$A1', label: 'Lock Column Only' },
-                  { mode: 'relative', badge: 'A1', label: 'Relative (Unlocked)' },
-                ] as const
-              ).map((item) => {
-                const isActive = targetReference?.lockMode === item.mode;
-                return (
-                  <button
-                    key={item.mode}
-                    type="button"
-                    onClick={() => handleApplyRefLockMode(item.mode)}
-                    className={cn(
-                      'w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-blue-50 text-left cursor-pointer',
-                      isActive && 'bg-indigo-50/70 text-indigo-700 font-semibold'
-                    )}
-                  >
-                    <span className="flex items-center gap-2">
-                      <span className="w-10 font-mono font-bold text-indigo-700">{item.badge}</span>
-                      <span>{item.label}</span>
-                    </span>
-                    {isActive && <Check size={12} className="text-indigo-600" />}
-                  </button>
-                );
-              })}
-              {formulaReferences.length > 1 && (
-                <>
-                  <div className="my-1 border-t border-slate-100" />
-                  <button
-                    type="button"
-                    onClick={() => handleApplyRefLockMode('all-absolute')}
-                    className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-700 cursor-pointer"
-                  >
-                    <span>Lock all references ($A$1)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyRefLockMode('all-relative')}
-                    className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-600 cursor-pointer"
-                  >
-                    <span>Unlock all references (A1)</span>
-                  </button>
-                </>
+            <AnimatePresence>
+              {showLockMenu && lockMenuPosition && (
+                <motion.div
+                  ref={lockDropdownRef}
+                  data-dropdown-portal="true"
+                  data-ref-lock-menu="true"
+                  onMouseDown={(e) => e.preventDefault()}
+                  initial={{ opacity: 0, y: lockMenuPosition.placement === 'top' ? 5 : -5, scale: 0.96 }}
+                  animate={lockMenuPosition.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+                  exit={{ opacity: 0, y: lockMenuPosition.placement === 'top' ? 5 : -5, scale: 0.96 }}
+                  transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                  className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2100] py-1.5 text-xs text-slate-700 ring-1 ring-black/5"
+                  style={{
+                    top: lockMenuPosition.top,
+                    bottom: lockMenuPosition.bottom,
+                    left: lockMenuPosition.left,
+                    width: lockMenuPosition.width,
+                    transformOrigin: lockMenuPosition.transformOrigin,
+                    pointerEvents: lockMenuPosition.ready ? 'auto' : 'none',
+                  }}
+                >
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Excel Reference Lock (F4)
+                  </div>
+                  {(
+                    [
+                      { mode: 'absolute', badge: '$A$1', label: 'Absolute (Col & Row)' },
+                      { mode: 'rowAbsolute', badge: 'A$1', label: 'Lock Row Only' },
+                      { mode: 'colAbsolute', badge: '$A1', label: 'Lock Column Only' },
+                      { mode: 'relative', badge: 'A1', label: 'Relative (Unlocked)' },
+                    ] as const
+                  ).map((item) => {
+                    const isActive = targetReference?.lockMode === item.mode;
+                    return (
+                      <button
+                        key={item.mode}
+                        type="button"
+                        onClick={() => handleApplyRefLockMode(item.mode)}
+                        className={cn(
+                          'w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-blue-50 text-left cursor-pointer',
+                          isActive && 'bg-indigo-50/70 text-indigo-700 font-semibold'
+                        )}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="w-10 font-mono font-bold text-indigo-700">{item.badge}</span>
+                          <span>{item.label}</span>
+                        </span>
+                        {isActive && <Check size={12} className="text-indigo-600" />}
+                      </button>
+                    );
+                  })}
+                  {formulaReferences.length > 1 && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={() => handleApplyRefLockMode('all-absolute')}
+                        className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-700 cursor-pointer"
+                      >
+                        <span>Lock all references ($A$1)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyRefLockMode('all-relative')}
+                        className="w-full px-3 py-1.5 flex items-center justify-between hover:bg-blue-50 text-left text-slate-600 cursor-pointer"
+                      >
+                        <span>Unlock all references (A1)</span>
+                      </button>
+                    </>
+                  )}
+                </motion.div>
               )}
-            </div>,
+            </AnimatePresence>,
             document.body
           )}
 
@@ -1408,121 +1417,134 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       </div>
 
       {/* Non-Shifting Overlay Shelf for Mobile Operator Strip & Collapsed Formula Diagnostics */}
-      {(showMobileOperatorShelf || hasCollapsedDiagnostic) && (
-        <div className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md animate-banner-down">
-          {showMobileOperatorShelf && (
-            <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/95">
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                {displayedValue.startsWith('=') && (
-                  <>
+      <AnimatePresence initial={false}>
+        {(showMobileOperatorShelf || hasCollapsedDiagnostic) && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md"
+          >
+            {showMobileOperatorShelf && (
+              <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/95">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {displayedValue.startsWith('=') && (
+                    <>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={handleToggleRefAbsolutism}
+                        title="Cycle $A$1 lock (F4)"
+                        className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
+                      >
+                        {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={togglePickMode}
+                        aria-pressed={pickMode === 'multi'}
+                        className={cn(
+                          'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
+                          pickMode === 'multi'
+                            ? 'bg-blue-600 border-blue-600 text-white'
+                            : 'bg-white border-slate-200 text-slate-700'
+                        )}
+                      >
+                        +Multi
+                      </button>
+                    </>
+                  )}
+                  {OPERATOR_KEYS.map((op) => (
                     <button
+                      key={op}
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onPointerDown={(e) => e.preventDefault()}
-                      onClick={handleToggleRefAbsolutism}
-                      title="Cycle $A$1 lock (F4)"
-                      className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
-                    >
-                      {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
-                    </button>
-                    <button
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={togglePickMode}
-                      aria-pressed={pickMode === 'multi'}
+                      onClick={() => insertOperatorToken(op)}
                       className={cn(
-                        'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
-                        pickMode === 'multi'
-                          ? 'bg-blue-600 border-blue-600 text-white'
-                          : 'bg-white border-slate-200 text-slate-700'
+                        'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
+                        op === '='
+                          ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
+                          : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
                       )}
                     >
-                      +Multi
+                      {op}
                     </button>
-                  </>
-                )}
-                {OPERATOR_KEYS.map((op) => (
-                  <button
-                    key={op}
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => insertOperatorToken(op)}
+                  ))}
+                </div>
+                {livePreview && (
+                  <span
                     className={cn(
-                      'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
-                      op === '='
-                        ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
-                        : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
+                      'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
+                      livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
                     )}
                   >
-                    {op}
-                  </button>
-                ))}
+                    = {livePreview.value || '0'}
+                  </span>
+                )}
               </div>
-              {livePreview && (
-                <span
-                  className={cn(
-                    'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
-                    livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
-                  )}
-                >
-                  = {livePreview.value || '0'}
-                </span>
-              )}
-            </div>
-          )}
+            )}
 
-          {hasCollapsedDiagnostic && (
-            <div
-              data-formula-diagnostic="true"
-              className={cn(
-                'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
-                primaryDiagnostic?.severity === 'error' || errorExplanation
-                  ? 'bg-rose-50/95 border-rose-200 text-rose-800'
-                  : 'bg-amber-50/95 border-amber-200 text-amber-900'
-              )}
-            >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <AlertTriangle
-                  size={13}
-                  className={cn(
-                    'flex-shrink-0',
-                    primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
-                  )}
-                />
-                <span className="truncate font-medium">
-                  {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
-                </span>
+            {hasCollapsedDiagnostic && (
+              <div
+                data-formula-diagnostic="true"
+                className={cn(
+                  'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
+                  primaryDiagnostic?.severity === 'error' || errorExplanation
+                    ? 'bg-rose-50/95 border-rose-200 text-rose-800'
+                    : 'bg-amber-50/95 border-amber-200 text-amber-900'
+                )}
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <AlertTriangle
+                    size={13}
+                    className={cn(
+                      'flex-shrink-0',
+                      primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+                    )}
+                  />
+                  <span className="truncate font-medium">
+                    {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+                  </span>
+                </div>
+                {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+                  <button
+                    type="button"
+                    data-formula-quickfix="true"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+                    className={cn(
+                      'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
+                      primaryDiagnostic.severity === 'error'
+                        ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
+                        : 'border-amber-300 text-amber-900 hover:bg-amber-100'
+                    )}
+                  >
+                    {primaryDiagnostic.quickFixLabel}
+                  </button>
+                )}
               </div>
-              {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
-                <button
-                  type="button"
-                  data-formula-quickfix="true"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
-                  className={cn(
-                    'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
-                    primaryDiagnostic.severity === 'error'
-                      ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
-                      : 'border-amber-300 text-amber-900 hover:bg-amber-100'
-                  )}
-                >
-                  {primaryDiagnostic.quickFixLabel}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Expanded Desktop & Tablet Workbench (Multiline Editor + Integrated Function List) */}
-      {isExpanded && (
-        <div
-          data-expanded-formula-panel="true"
-          className="hidden md:flex flex-col lg:flex-row gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/70 max-h-[42vh] overflow-hidden animate-panel-enter"
-        >
+      <AnimatePresence initial={false}>
+        {isExpanded && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            data-expanded-formula-panel="true"
+            className="hidden md:flex flex-col lg:flex-row gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/70 max-h-[42vh] overflow-hidden"
+          >
           {/* Left: Expanded Multiline Editing Box */}
           <div className="flex-1 flex flex-col gap-2 min-w-0">
             {/* Quick Operators & Editable Picked Reference Chips */}
@@ -1789,8 +1811,9 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               />
             </div>
           )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Autocomplete Dropdown (shared across single-line & expanded textarea) */}
       <AutocompleteList
@@ -1801,46 +1824,54 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       />
 
       {/* Inline Signature Tooltip when collapsed and actively focused */}
-      {!isExpanded &&
-        isEditingLocal &&
-        !isBlockedByOtherOwner &&
-        !isExternalOwner &&
-        (isMobileFocused || (typeof document !== 'undefined' && document.activeElement === inputRef.current)) &&
-        activeFunctionHelp &&
-        suggestions.length === 0 &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed z-[9998] bg-white/95 backdrop-blur-md text-slate-800 border border-slate-200 shadow-xl rounded-xl px-3 py-1.5 text-xs font-mono flex items-center flex-wrap gap-1 pointer-events-none animate-in fade-in zoom-in-95 duration-100 max-w-[calc(100vw-16px)] ring-1 ring-slate-900/5"
-            style={{
-              top: helpTop,
-              left: helpLeft,
-            }}
-          >
-            <span className="w-4 h-4 rounded bg-blue-50 text-blue-700 font-serif italic text-[10px] flex items-center justify-center font-bold">
-              fx
-            </span>
-            <span className="font-bold text-slate-900">{activeFunctionHelp.name}(</span>
-            {activeFunctionHelp.definition.params.length > 0 ? (
-              activeFunctionHelp.definition.params.map((param, idx) => {
-                const isActive =
-                  idx === Math.min(activeFunctionHelp.activeParamIndex, activeFunctionHelp.definition.params.length - 1);
-                return (
-                  <span
-                    key={idx}
-                    className={
-                      isActive ? 'text-blue-700 font-bold underline px-0.5' : 'text-slate-400 font-normal px-0.5'
-                    }
-                  >
-                    {param}
-                    {idx < activeFunctionHelp.definition.params.length - 1 ? ', ' : ''}
+          <AnimatePresence>
+            {!isExpanded &&
+              isEditingLocal &&
+              !isBlockedByOtherOwner &&
+              !isExternalOwner &&
+              (isMobileFocused || document.activeElement === inputRef.current) &&
+              activeFunctionHelp &&
+              suggestions.length === 0 && (
+                <motion.div
+                  initial={{ opacity: 0, y: -4, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                  transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="fixed z-[9998] bg-white/95 backdrop-blur-md text-slate-800 border border-slate-200 shadow-xl rounded-xl px-3 py-1.5 text-xs font-mono flex items-center flex-wrap gap-1 pointer-events-none max-w-[calc(100vw-16px)] ring-1 ring-slate-900/5"
+                  style={{
+                    top: helpTop,
+                    left: helpLeft,
+                  }}
+                >
+                  <span className="w-4 h-4 rounded bg-blue-50 text-blue-700 font-serif italic text-[10px] flex items-center justify-center font-bold">
+                    fx
                   </span>
-                );
-              })
-            ) : (
-              <span className="text-slate-400 font-normal">no arguments</span>
-            )}
-            <span className="font-bold text-slate-900">)</span>
-          </div>,
+                  <span className="font-bold text-slate-900">{activeFunctionHelp.name}(</span>
+                  {activeFunctionHelp.definition.params.length > 0 ? (
+                    activeFunctionHelp.definition.params.map((param, idx) => {
+                      const isActive =
+                        idx === Math.min(activeFunctionHelp.activeParamIndex, activeFunctionHelp.definition.params.length - 1);
+                      return (
+                        <span
+                          key={idx}
+                          className={
+                            isActive ? 'text-blue-700 font-bold underline px-0.5' : 'text-slate-400 font-normal px-0.5'
+                          }
+                        >
+                          {param}
+                          {idx < activeFunctionHelp.definition.params.length - 1 ? ', ' : ''}
+                        </span>
+                      );
+                    })
+                  ) : (
+                    <span className="text-slate-400 font-normal">no arguments</span>
+                  )}
+                  <span className="font-bold text-slate-900">)</span>
+                </motion.div>
+              )}
+          </AnimatePresence>,
           document.body
         )}
     </div>

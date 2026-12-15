@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { cn, calculatePointPosition } from '../utils';
 import { FUNCTION_DEFINITIONS } from '../app/constants/functionDefinitions';
 import { CornerDownLeft, Sparkles } from 'lucide-react';
@@ -26,37 +27,47 @@ const AutocompleteList: React.FC<AutocompleteListProps> = ({
         }
     }, [selectedIndex]);
 
-    if (!suggestions.length || !position) return null;
+    if (typeof document === 'undefined') return null;
 
+    const isVisible = suggestions.length > 0 && Boolean(position);
     const currentFnName = suggestions[selectedIndex] || suggestions[0];
-    const activeDef = FUNCTION_DEFINITIONS[currentFnName];
+    const activeDef = currentFnName ? FUNCTION_DEFINITIONS[currentFnName] : undefined;
 
     const vw = typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1024;
     const vh = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 768;
     const panelWidth = Math.min(460, Math.max(220, vw - 16));
     const panelHeight = Math.min(280, Math.max(120, vh - 16));
-    const computed = calculatePointPosition(
-        { x: position.left, y: position.top },
-        { width: panelWidth, height: panelHeight },
-        vw,
-        vh,
-        8
-    );
+    const computed = position
+        ? calculatePointPosition(
+            { x: position.left, y: position.top },
+            { width: panelWidth, height: panelHeight },
+            vw,
+            vh,
+            8
+        )
+        : null;
 
     return createPortal(
-        <div 
-            data-autocomplete-list="true"
-            className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200 shadow-2xl rounded-xl flex flex-col md:flex-row overflow-hidden ring-1 ring-black/5 text-xs text-slate-700 animate-in fade-in zoom-in-95 duration-100"
-            style={{
-                top: computed.top,
-                left: computed.left,
-                width: computed.width,
-                maxHeight: computed.maxHeight,
-                transformOrigin: computed.transformOrigin,
-            }}
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={(e) => e.preventDefault()}
-        >
+        <AnimatePresence>
+            {isVisible && computed && (
+                <motion.div
+                    key="autocomplete-list-portal"
+                    data-autocomplete-list="true"
+                    initial={{ opacity: 0, scale: 0.97, y: computed.placement === 'top' ? 5 : -5 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.97, y: computed.placement === 'top' ? 5 : -5, transition: { duration: 0.11, ease: [0.22, 1, 0.36, 1] } }}
+                    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200 shadow-2xl rounded-xl flex flex-col md:flex-row overflow-hidden ring-1 ring-black/5 text-xs text-slate-700"
+                    style={{
+                        top: computed.top,
+                        left: computed.left,
+                        width: computed.width,
+                        maxHeight: computed.maxHeight,
+                        transformOrigin: computed.transformOrigin,
+                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                >
             {/* Left: Functions List */}
             <div 
                 ref={listRef}
@@ -134,7 +145,9 @@ const AutocompleteList: React.FC<AutocompleteListProps> = ({
                     </span>
                 </div>
             </div>
-        </div>,
+                </motion.div>
+            )}
+        </AnimatePresence>,
         document.body
     );
 };

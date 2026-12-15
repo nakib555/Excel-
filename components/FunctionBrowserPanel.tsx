@@ -1,4 +1,5 @@
 import React, { useMemo, useState, memo } from 'react';
+import { motion } from 'framer-motion';
 import {
   Search,
   Calculator,
@@ -168,62 +169,77 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
                     setCategory(cat.id);
                   }}
                   className={cn(
-                    'min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+                    'relative min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap flex-shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
                     isActive
-                      ? 'bg-blue-600 text-white shadow-xs'
+                      ? 'text-white'
                       : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
                   )}
                 >
-                  <Icon size={12} />
-                  <span>{cat.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="fnBrowserCategoryMobile"
+                      transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                      className="absolute inset-0 bg-blue-600 rounded-lg shadow-xs"
+                    />
+                  )}
+                  <Icon size={12} className="relative z-10" />
+                  <span className="relative z-10">{cat.label}</span>
                 </button>
               );
             })}
           </div>
 
           <div className={cn('overflow-y-auto scrollbar-thin divide-y divide-slate-100', maxHeightClass)}>
-            {filtered.length > 0 ? (
-              filtered.map((fn) => (
-                <button
-                  key={fn.name}
-                  type="button"
-                  aria-label={`${fn.name} — ${fn.description}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectFunction(fn.name);
-                  }}
-                  className="w-full text-left px-3 py-2 hover:bg-blue-50/80 active:bg-blue-100/70 transition-colors flex items-start justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded bg-blue-50 text-blue-700 font-serif italic font-bold text-[10px] flex items-center justify-center flex-shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-colors"
-                      >
-                        fx
-                      </span>
-                      <span className="font-mono font-bold text-xs text-slate-900 group-hover:text-blue-700">
-                        {fn.name}
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-400 truncate">
-                        ({fn.params.join(', ')})
-                      </span>
+            <motion.div
+              key={`${category}-${search ? 'q' : 'cat'}`}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="divide-y divide-slate-100"
+            >
+              {filtered.length > 0 ? (
+                filtered.map((fn) => (
+                  <button
+                    key={fn.name}
+                    type="button"
+                    aria-label={`${fn.name} — ${fn.description}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectFunction(fn.name);
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-blue-50/80 active:bg-blue-100/70 transition-colors flex items-start justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:bg-blue-50"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded bg-blue-50 text-blue-700 font-serif italic font-bold text-[10px] flex items-center justify-center flex-shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-colors"
+                        >
+                          fx
+                        </span>
+                        <span className="font-mono font-bold text-xs text-slate-900 group-hover:text-blue-700">
+                          {fn.name}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-400 truncate">
+                          ({fn.params.join(', ')})
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-1 pl-7">
+                        {fn.description}
+                      </p>
                     </div>
-                    <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-1 pl-7">
-                      {fn.description}
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-medium text-slate-400 flex-shrink-0 pt-0.5">
-                    {fn.category}
-                  </span>
-                </button>
-              ))
-            ) : (
-              <div className="p-6 text-center text-xs text-slate-400">
-                No matching functions for "{search}".
-              </div>
-            )}
+                    <span className="text-[10px] font-medium text-slate-400 flex-shrink-0 pt-0.5">
+                      {fn.category}
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  No matching functions for "{search}".
+                </div>
+              )}
+            </motion.div>
           </div>
         </>
       ) : (
@@ -245,14 +261,21 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
                     setCategory(cat.id);
                   }}
                   className={cn(
-                    'px-2.5 py-2 text-[11px] font-medium text-left flex items-center gap-2 transition-colors cursor-pointer',
+                    'relative px-2.5 py-2 text-[11px] font-medium text-left flex items-center gap-2 transition-colors cursor-pointer',
                     isActive
-                      ? 'bg-white text-blue-700 font-semibold border-r-2 border-r-blue-600'
+                      ? 'text-blue-700 font-semibold'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   )}
                 >
-                  <Icon size={12} className={isActive ? 'text-blue-600' : 'text-slate-400'} />
-                  <span className="truncate">{cat.label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="fnBrowserCategoryDesktop"
+                      transition={{ type: 'spring', stiffness: 440, damping: 34 }}
+                      className="absolute inset-0 bg-white border-r-2 border-r-blue-600"
+                    />
+                  )}
+                  <Icon size={12} className={cn('relative z-10', isActive ? 'text-blue-600' : 'text-slate-400')} />
+                  <span className="relative z-10 truncate">{cat.label}</span>
                 </button>
               );
             })}
@@ -302,14 +325,20 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
 
             {/* Active Function Syntax & Description Footer */}
             {activePreview && (
-              <div className="px-3 py-2 border-t border-slate-100 bg-slate-50/70 flex-shrink-0">
+              <motion.div
+                key={activePreview.name}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.12 }}
+                className="px-3 py-2 border-t border-slate-100 bg-slate-50/70 flex-shrink-0"
+              >
                 <div className="font-mono text-[11px] font-semibold text-blue-700 truncate">
                   {activePreview.syntax}
                 </div>
                 <div className="text-[11px] text-slate-600 line-clamp-1 mt-0.5">
                   {activePreview.description}
                 </div>
-              </div>
+              </motion.div>
             )}
           </div>
         </div>

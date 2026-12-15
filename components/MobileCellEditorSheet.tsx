@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
   X,
   Check,
@@ -721,10 +721,35 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     ? 'h-auto max-h-[245px]'
     : 'h-auto min-h-[176px] max-h-[300px]';
 
+  const dragControls = useDragControls();
+
   return (
-    <section
+    <motion.section
       aria-label={`Edit cell ${cellId}`}
       data-mobile-editor-sheet="true"
+      drag="y"
+      dragControls={dragControls}
+      dragListener={false}
+      dragConstraints={{ top: -48, bottom: 180 }}
+      dragElastic={0.18}
+      dragSnapToOrigin
+      onDragEnd={(_, info) => {
+        if (info.offset.y < -36 || info.velocity.y < -420) {
+          if (isPeeking) {
+            setIsPeeking(false);
+          } else {
+            setIsTall(true);
+          }
+        } else if (info.offset.y > 40 || info.velocity.y > 420) {
+          if (isTall) {
+            setIsTall(false);
+          } else if (!isPeeking) {
+            setIsPeeking(true);
+          } else {
+            closeSheet();
+          }
+        }
+      }}
       className={cn(
         'w-full rounded-t-2xl md:border-x bg-white border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden pb-safe transition-[height,max-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         heightClass
@@ -732,8 +757,12 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     >
       {/* Grab Handle & Excel Name Box Header (stays visible in Peek mode) */}
       <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
-        <div className="pt-1.5 pb-0.5 flex justify-center md:hidden">
-          <div className="w-9 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        <div
+          onPointerDown={(e) => dragControls.start(e)}
+          className="pt-2 pb-1 flex justify-center md:hidden touch-none cursor-grab active:cursor-grabbing"
+          title="Drag up to expand or down to peek"
+        >
+          <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
         </div>
         <div className="h-10 px-2.5 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1593,7 +1622,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-    </section>
+    </motion.section>
   );
 };
 

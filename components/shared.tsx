@@ -1,8 +1,9 @@
 
 import React, { useRef, useState, useEffect, useLayoutEffect, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, SquareArrowOutDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { CellStyle, Table } from '../types';
+import { CellStyle, Table, MergeType, MergeExecutionOptions } from '../types';
 import { cn, useSmartPosition, useOverlayLayer } from '../utils';
 import { Tooltip } from './Tooltip';
 
@@ -32,7 +33,7 @@ export interface TabProps {
   onDeleteSheet?: () => void;
 
   onSort?: (direction: 'asc' | 'desc') => void;
-  onMerge?: (type: 'center' | 'across' | 'cells' | 'unmerge') => void;
+  onMerge?: (type: MergeType, options?: MergeExecutionOptions) => void;
   onDataValidation?: () => void;
   onOpenFormatDialog?: (tab?: string) => void;
   onToggleAI?: () => void;
@@ -442,37 +443,51 @@ export const SmartDropdown = ({
         };
     }, [open, onToggle]);
 
+    const enterX = position?.placement === 'left' ? 5 : position?.placement === 'right' ? -5 : 0;
+    const enterY = position?.placement === 'top' ? 5 : position?.placement === 'bottom' || !position?.placement ? -5 : 0;
+
     return (
         <>
             <div ref={triggerRef} onClick={onToggle} className={`inline-block select-none ${triggerClassName}`}>
                 {trigger}
             </div>
-            {open && position && createPortal(
-                <div 
-                    ref={contentRef}
-                    data-dropdown-portal="true"
-                    className={cn(
-                        "fixed z-[2000] bg-white shadow-xl border border-slate-200 rounded-xl p-1 flex flex-col max-w-[calc(100vw-16px)]",
-                        contentWidth, 
-                        className
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {open && position && (
+                        <motion.div
+                            key="smart-dropdown-portal"
+                            ref={contentRef}
+                            data-dropdown-portal="true"
+                            initial={{ opacity: 0, scale: 0.96, x: enterX, y: enterY }}
+                            animate={
+                                position.ready
+                                    ? { opacity: 1, scale: 1, x: 0, y: 0 }
+                                    : { opacity: 0, scale: 0.96, x: enterX, y: enterY }
+                            }
+                            exit={{ opacity: 0, scale: 0.96, x: enterX, y: enterY, transition: { duration: 0.12, ease: [0.22, 1, 0.36, 1] } }}
+                            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                            className={cn(
+                                "fixed z-[2000] bg-white shadow-xl border border-slate-200 rounded-xl p-1 flex flex-col max-w-[calc(100vw-16px)]",
+                                contentWidth,
+                                className
+                            )}
+                            style={{
+                                top: position.top,
+                                bottom: position.bottom,
+                                left: position.left,
+                                width: position.width,
+                                maxHeight: position.maxHeight,
+                                maxWidth: 'calc(100vw - 16px)',
+                                transformOrigin: position.transformOrigin,
+                                pointerEvents: position.ready ? 'auto' : 'none'
+                            }}
+                        >
+                            <div className="overflow-y-auto min-h-0 flex-1 scrollbar-thin">
+                                {children}
+                            </div>
+                        </motion.div>
                     )}
-                    style={{ 
-                        top: position.top, 
-                        bottom: position.bottom,
-                        left: position.left, 
-                        width: position.width,
-                        maxHeight: position.maxHeight,
-                        maxWidth: 'calc(100vw - 16px)',
-                        transformOrigin: position.transformOrigin,
-                        opacity: position.ready ? 1 : 0,
-                        animation: position.ready ? 'fadeInScale 0.15s ease-out forwards' : 'none',
-                        pointerEvents: position.ready ? 'auto' : 'none'
-                    }}
-                >
-                    <div className="overflow-y-auto min-h-0 flex-1 scrollbar-thin">
-                        {children}
-                    </div>
-                </div>,
+                </AnimatePresence>,
                 document.body
             )}
         </>

@@ -56,16 +56,25 @@ const MobileResizeToolContent: React.FC<{
   });
 
   return (
-    <motion.div
-      role="region"
-      aria-label={`Resize ${activeCell}`}
-      initial={{ opacity: 0, y: 18, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 14, scale: 0.96 }}
-      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-      className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] pointer-events-auto"
-    >
-      <div className="min-h-[58px] py-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-2xl flex items-center px-2 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto">
+    <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] pointer-events-auto">
+      <motion.div
+        role="region"
+        aria-label={`Resize ${activeCell}`}
+        initial={{ opacity: 0, y: 18, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 14, scale: 0.96 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+        drag="y"
+        dragConstraints={{ top: -12, bottom: 96 }}
+        dragElastic={0.2}
+        dragSnapToOrigin
+        onDragEnd={(_, info) => {
+          if (info.offset.y > 48 || info.velocity.y > 420) {
+            onClose();
+          }
+        }}
+        className="min-h-[58px] py-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-2xl flex items-center px-2 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto touch-pan-x"
+      >
         {/* Close Button & Excel Cell Name Box */}
         <Tooltip content="Close">
           <button
@@ -223,8 +232,8 @@ const MobileResizeToolContent: React.FC<{
             </button>
           </Tooltip>
         </div>
-      </div>
-    </motion.div>
+      </motion.div>
+    </div>
   );
 };
 

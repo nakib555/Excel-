@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, memo } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, Palette, Minus } from 'lucide-react';
 import { cn, useSmartPosition, useOverlayLayer } from '../../../../utils';
 import { Tooltip } from '../../../shared';
@@ -160,23 +161,38 @@ const Borders: React.FC<BordersProps> = ({ onApplyBorder }) => {
         </div>
       </Tooltip>
 
-      {isOpen && position && createPortal(
-        <div
-          ref={dropdownRef}
-          data-dropdown-portal="true"
-          className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl p-2 text-xs text-slate-800 ring-1 ring-black/5 overflow-y-auto scrollbar-thin"
-          style={{
-            top: position.top,
-            left: position.left,
-            width: position.width ?? 260,
-            maxWidth: 'calc(100vw - 16px)',
-            maxHeight: position.maxHeight,
-            transformOrigin: position.transformOrigin,
-            opacity: position.ready ? 1 : 0,
-            pointerEvents: position.ready ? 'auto' : 'none',
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {isOpen && position && (
+            <motion.div
+              key="borders-dropdown-portal"
+              ref={dropdownRef}
+              data-dropdown-portal="true"
+              initial={{ opacity: 0, scale: 0.96, y: position.placement === 'top' ? 5 : -5 }}
+              animate={
+                position.ready
+                  ? { opacity: 1, scale: 1, y: 0 }
+                  : { opacity: 0, scale: 0.96, y: position.placement === 'top' ? 5 : -5 }
+              }
+              exit={{
+                opacity: 0,
+                scale: 0.96,
+                y: position.placement === 'top' ? 5 : -5,
+                transition: { duration: 0.12, ease: [0.22, 1, 0.36, 1] }
+              }}
+              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+              className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl p-2 text-xs text-slate-800 ring-1 ring-black/5 overflow-y-auto scrollbar-thin"
+              style={{
+                top: position.top,
+                left: position.left,
+                width: position.width ?? 260,
+                maxWidth: 'calc(100vw - 16px)',
+                maxHeight: position.maxHeight,
+                transformOrigin: position.transformOrigin,
+                pointerEvents: position.ready ? 'auto' : 'none',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
           <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Border Placements
           </div>
@@ -253,7 +269,9 @@ const Borders: React.FC<BordersProps> = ({ onApplyBorder }) => {
               </button>
             ))}
           </div>
-        </div>,
+            </motion.div>
+          )}
+        </AnimatePresence>,
         document.body
       )}
     </div>

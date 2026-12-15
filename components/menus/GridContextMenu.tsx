@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Scissors,
   Copy,
@@ -17,17 +18,30 @@ import {
   AlignRight,
   AlignJustify,
   WrapText,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Merge,
+  ArrowRight,
+  Grid as GridIcon,
+  LayoutGrid,
+  Square,
+  Check
 } from 'lucide-react';
+import { MergeExecutionOptions, MergeType } from '../../types';
 import { cn, usePointPosition, useSmartPosition, useOverlayLayer } from '../../utils';
 
 interface GridContextMenuProps {
+  isOpen?: boolean;
   x: number;
   y: number;
   cellId: string;
+  selectionCount?: number;
+  selectionRef?: string;
+  hasMergedInSelection?: boolean;
+  isExactSingleMerge?: boolean;
   onClose: () => void;
   onFormatNumber: (format: string) => void;
   onFormatAlignment: (key: 'align' | 'verticalAlign' | 'wrapText', value: any) => void;
+  onMerge?: (type: MergeType, options?: MergeExecutionOptions) => void;
   onCut?: () => void;
   onCopy?: () => void;
   onPaste?: () => void;
@@ -50,42 +64,54 @@ const ContextSubmenuPortal: React.FC<{
     fixedWidth: 192,
   });
 
-  if (!isOpen || !pos) return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      ref={submenuRef}
-      role="menu"
-      data-submenu-portal="true"
-      className="fixed z-[10001] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 text-xs space-y-0.5 overflow-y-auto scrollbar-thin transition-[opacity,transform] duration-150 ease-out"
-      style={{
-        top: pos.top,
-        left: pos.left,
-        width: pos.width ?? 192,
-        maxHeight: pos.maxHeight,
-        maxWidth: 'calc(100vw - 16px)',
-        transformOrigin: pos.transformOrigin,
-        opacity: pos.ready ? 1 : 0,
-        transform: pos.ready ? 'scale(1)' : 'scale(0.96)',
-        pointerEvents: pos.ready ? 'auto' : 'none',
-      }}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {children}
-    </div>,
+    <AnimatePresence>
+      {isOpen && pos && (
+        <motion.div
+          ref={submenuRef}
+          role="menu"
+          data-submenu-portal="true"
+          initial={{ opacity: 0, x: pos.placement === 'left' ? 6 : -6, scale: 0.96 }}
+          animate={pos.ready ? { opacity: 1, x: 0, scale: 1 } : { opacity: 0 }}
+          exit={{ opacity: 0, x: pos.placement === 'left' ? 6 : -6, scale: 0.96 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed z-[10001] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 text-xs space-y-0.5 overflow-y-auto scrollbar-thin"
+          style={{
+            top: pos.top,
+            left: pos.left,
+            width: pos.width ?? 192,
+            maxHeight: pos.maxHeight,
+            maxWidth: 'calc(100vw - 16px)',
+            transformOrigin: pos.transformOrigin,
+            pointerEvents: pos.ready ? 'auto' : 'none',
+          }}
+          onMouseEnter={onMouseEnter}
+          onMouseLeave={onMouseLeave}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };
 
 const GridContextMenu: React.FC<GridContextMenuProps> = ({
+  isOpen = true,
   x,
   y,
   cellId,
+  selectionCount = 1,
+  selectionRef,
+  hasMergedInSelection = false,
+  isExactSingleMerge = false,
   onClose,
   onFormatNumber,
   onFormatAlignment,
+  onMerge,
   onCut,
   onCopy,
   onPaste,
@@ -96,10 +122,13 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   const menuRef = useRef<HTMLDivElement>(null);
   const numberBtnRef = useRef<HTMLButtonElement>(null);
   const alignBtnRef = useRef<HTMLButtonElement>(null);
+  const mergeBtnRef = useRef<HTMLButtonElement>(null);
 
-  const [activeSubMenu, setActiveSubMenu] = useState<'number' | 'align' | null>(null);
+  const [activeSubMenu, setActiveSubMenu] = useState<'number' | 'align' | 'merge' | null>(null);
   const [isTouchOrCompact, setIsTouchOrCompact] = useState(false);
   const subMenuTimerRef = useRef<number | null>(null);
+
+  const showMergeControls = Boolean(onMerge && (selectionCount > 1 || hasMergedInSelection));
 
   const clearSubMenuTimer = () => {
     if (subMenuTimerRef.current !== null) {
@@ -108,7 +137,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
     }
   };
 
-  const openDesktopSubMenu = (sub: 'number' | 'align') => {
+  const openDesktopSubMenu = (sub: 'number' | 'align' | 'merge') => {
     clearSubMenuTimer();
     setActiveSubMenu(sub);
   };
@@ -120,7 +149,17 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
     }, 150);
   };
 
-  const menuPosition = usePointPosition(true, { x, y }, menuRef, { width: 224, height: 340 });
+  const menuPosition = usePointPosition(isOpen, { x, y }, menuRef, {
+    width: 232,
+    height: showMergeControls ? 410 : 340
+  });
+
+  useEffect(() => {
+    if (!isOpen) {
+      clearSubMenuTimer();
+      setActiveSubMenu(null);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     const updateMode = () => {
@@ -136,7 +175,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   }, []);
 
   useOverlayLayer({
-    isOpen: true,
+    isOpen,
     onClose,
     containerRef: menuRef,
     trapFocus: false,
@@ -144,7 +183,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   });
 
   useOverlayLayer({
-    isOpen: Boolean(activeSubMenu && !isTouchOrCompact),
+    isOpen: Boolean(isOpen && activeSubMenu && !isTouchOrCompact),
     onClose: () => {
       clearSubMenuTimer();
       setActiveSubMenu(null);
@@ -154,6 +193,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   });
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as HTMLElement;
       if (
@@ -184,7 +224,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
       window.removeEventListener('touchstart', handleOutside);
       window.removeEventListener('wheel', handleWheel);
     };
-  }, [onClose]);
+  }, [isOpen, onClose]);
 
   const numberItems = (
     <>
@@ -286,26 +326,134 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
     </>
   );
 
+  const mergeItems = (
+    <>
+      <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+        Merge Mode
+      </div>
+      <button
+        type="button"
+        onClick={() => { onMerge?.('center'); onClose(); }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-blue-50 text-slate-700 cursor-pointer text-left"
+      >
+        <Merge size={13} className="text-blue-600 shrink-0" />
+        <span>Merge & Center</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => { onMerge?.('across'); onClose(); }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 cursor-pointer text-left"
+      >
+        <ArrowRight size={13} className="text-slate-500 shrink-0" />
+        <span>Merge Across</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => { onMerge?.('cells'); onClose(); }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 cursor-pointer text-left"
+      >
+        <GridIcon size={13} className="text-slate-500 shrink-0" />
+        <span>Merge Cells</span>
+      </button>
+      <button
+        type="button"
+        disabled={!hasMergedInSelection}
+        onClick={() => { onMerge?.('unmerge'); onClose(); }}
+        className={cn(
+          'w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left',
+          hasMergedInSelection
+            ? 'hover:bg-amber-50 text-amber-800 cursor-pointer'
+            : 'text-slate-400 opacity-50 cursor-not-allowed'
+        )}
+      >
+        <LayoutGrid size={13} className={hasMergedInSelection ? 'text-amber-600 shrink-0' : 'text-slate-400 shrink-0'} />
+        <span>Unmerge Cells</span>
+      </button>
+
+      <div className="border-t border-slate-100 my-1" />
+      <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+        With Adjustments
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          onMerge?.('center', { align: 'center', verticalAlign: 'middle', wrapText: true });
+          onClose();
+        }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-blue-50 text-slate-700 cursor-pointer text-left"
+      >
+        <WrapText size={13} className="text-blue-600 shrink-0" />
+        <span>Center, Middle & Wrap</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onMerge?.('center', { keepAllValues: true, wrapText: true });
+          onClose();
+        }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-blue-50 text-slate-700 cursor-pointer text-left"
+      >
+        <Check size={13} className="text-emerald-600 shrink-0" />
+        <span>Merge & Join All Values</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onMerge?.('center', { addBorder: true });
+          onClose();
+        }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 cursor-pointer text-left"
+      >
+        <Square size={13} className="text-slate-600 shrink-0" />
+        <span>Merge with Outline Border</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onMerge?.('cells', { align: 'left', verticalAlign: 'middle', wrapText: true });
+          onClose();
+        }}
+        className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 cursor-pointer text-left"
+      >
+        <AlignLeft size={13} className="text-slate-600 shrink-0" />
+        <span>Merge Left, Middle & Wrap</span>
+      </button>
+    </>
+  );
+
+  if (typeof document === 'undefined') return null;
+
   return createPortal(
-    <div
-      ref={menuRef}
-      role="menu"
-      aria-label={`Cell ${cellId} context menu`}
-      className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 w-[224px] max-w-[calc(100vw-16px)] overflow-y-auto scrollbar-thin text-xs text-slate-700 select-none transition-[opacity,transform] duration-150 ease-out"
-      style={{
-        top: menuPosition?.top ?? 8,
-        left: menuPosition?.left ?? 8,
-        maxHeight: menuPosition?.maxHeight ?? 400,
-        transformOrigin: menuPosition?.transformOrigin ?? 'top left',
-        opacity: menuPosition?.ready ? 1 : 0,
-        transform: menuPosition?.ready ? 'scale(1)' : 'scale(0.96)',
-      }}
-      onClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between">
-        <span>Cell {cellId}</span>
-        <span className="text-[9px] text-blue-600 font-medium">Quick Actions</span>
+    <AnimatePresence>
+      {isOpen && menuPosition && (
+        <motion.div
+          ref={menuRef}
+          role="menu"
+          aria-label={`Cell ${cellId} context menu`}
+          initial={{ opacity: 0, scale: 0.96, y: -4 }}
+          animate={menuPosition.ready ? { opacity: 1, scale: 1, y: 0 } : { opacity: 0 }}
+          exit={{ opacity: 0, scale: 0.96, y: -4 }}
+          transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 w-[232px] max-w-[calc(100vw-16px)] overflow-y-auto scrollbar-thin text-xs text-slate-700 select-none"
+          style={{
+            top: menuPosition.top ?? 8,
+            left: menuPosition.left ?? 8,
+            maxHeight: menuPosition.maxHeight ?? 440,
+            transformOrigin: menuPosition.transformOrigin ?? 'top left',
+            pointerEvents: menuPosition.ready ? 'auto' : 'none',
+          }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+      <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-100 flex items-center justify-between gap-2">
+        {selectionCount > 1 ? (
+          <span className="font-mono tabular-nums text-slate-600 truncate">
+            {selectionRef || cellId} · {selectionCount}
+          </span>
+        ) : (
+          <span>Cell {cellId}</span>
+        )}
+        <span className="text-[9px] text-blue-600 font-medium shrink-0">Quick Actions</span>
       </div>
 
       <div className="py-1">
@@ -344,6 +492,86 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
         </button>
       </div>
 
+      {showMergeControls && (
+        <>
+          <div className="border-t border-slate-100 my-1" />
+          <div className="py-0.5 space-y-0.5">
+            {isExactSingleMerge ? (
+              <button
+                type="button"
+                onClick={() => { onMerge?.('unmerge'); onClose(); }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-amber-50/70 hover:bg-amber-100/80 text-amber-900 font-medium transition-colors text-left cursor-pointer"
+              >
+                <LayoutGrid size={13} className="text-amber-600 shrink-0" />
+                <span>Unmerge Cells</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => { onMerge?.('center'); onClose(); }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-blue-50/60 hover:bg-blue-100/70 text-blue-900 font-medium transition-colors text-left cursor-pointer"
+              >
+                <Merge size={13} className="text-blue-600 shrink-0" />
+                <span>Merge & Center</span>
+              </button>
+            )}
+
+            <div
+              className="relative"
+              onMouseEnter={() => { if (!isTouchOrCompact) openDesktopSubMenu('merge'); }}
+              onMouseLeave={() => { if (!isTouchOrCompact) scheduleCloseSubMenu(); }}
+            >
+              <button
+                ref={mergeBtnRef}
+                type="button"
+                onClick={() => {
+                  clearSubMenuTimer();
+                  setActiveSubMenu((prev) => (prev === 'merge' ? null : 'merge'));
+                }}
+                className={cn(
+                  'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer',
+                  activeSubMenu === 'merge' ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-slate-100 text-slate-700'
+                )}
+              >
+                <div className="flex items-center gap-2.5">
+                  <Merge size={13} className="text-blue-600 shrink-0" />
+                  <span>Merge Options</span>
+                </div>
+                {isTouchOrCompact ? (
+                  <ChevronDown size={12} className={cn('text-slate-400 transition-transform', activeSubMenu === 'merge' && 'rotate-180')} />
+                ) : (
+                  <ChevronRight size={12} className="text-slate-400" />
+                )}
+              </button>
+
+              <AnimatePresence initial={false}>
+                {isTouchOrCompact && activeSubMenu === 'merge' && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5 overflow-hidden"
+                  >
+                    {mergeItems}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {!isTouchOrCompact && (
+                <ContextSubmenuPortal
+                  isOpen={isOpen && activeSubMenu === 'merge'}
+                  anchorRef={mergeBtnRef}
+                  onMouseEnter={clearSubMenuTimer}
+                  onMouseLeave={scheduleCloseSubMenu}
+                >
+                  {mergeItems}
+                </ContextSubmenuPortal>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
       <div className="border-t border-slate-100 my-1" />
 
       {/* Number Format Submenu */}
@@ -375,14 +603,22 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
           )}
         </button>
 
-        {isTouchOrCompact && activeSubMenu === 'number' && (
-          <div className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5">
-            {numberItems}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {isTouchOrCompact && activeSubMenu === 'number' && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5 overflow-hidden"
+            >
+              {numberItems}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {!isTouchOrCompact && (
           <ContextSubmenuPortal
-            isOpen={activeSubMenu === 'number'}
+            isOpen={isOpen && activeSubMenu === 'number'}
             anchorRef={numberBtnRef}
             onMouseEnter={clearSubMenuTimer}
             onMouseLeave={scheduleCloseSubMenu}
@@ -421,14 +657,22 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
           )}
         </button>
 
-        {isTouchOrCompact && activeSubMenu === 'align' && (
-          <div className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5">
-            {alignItems}
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {isTouchOrCompact && activeSubMenu === 'align' && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5 overflow-hidden"
+            >
+              {alignItems}
+            </motion.div>
+          )}
+        </AnimatePresence>
         {!isTouchOrCompact && (
           <ContextSubmenuPortal
-            isOpen={activeSubMenu === 'align'}
+            isOpen={isOpen && activeSubMenu === 'align'}
             anchorRef={alignBtnRef}
             onMouseEnter={clearSubMenuTimer}
             onMouseLeave={scheduleCloseSubMenu}
@@ -474,7 +718,9 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
         </div>
         <span className="text-[10px] text-blue-700 font-mono">Ctrl+1</span>
       </button>
-    </div>,
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };

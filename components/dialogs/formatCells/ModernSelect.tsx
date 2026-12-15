@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, Search, X } from 'lucide-react';
 import { cn, useSmartPosition, useOverlayLayer, useBackdropDismiss } from '../../../utils';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 
 interface ModernSelectProps {
     value: string | number;
@@ -31,6 +31,7 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
     const mobileDrawerRef = useRef<HTMLDivElement>(null);
     const selectedItemRef = useRef<HTMLButtonElement>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const mobileDragControls = useDragControls();
 
     const closeMenu = useCallback(() => {
         setIsOpen(false);
@@ -188,11 +189,27 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                 animate={{ y: 0 }}
                                 exit={{ y: '100%' }}
                                 transition={{ type: "spring", damping: 28, stiffness: 300 }}
+                                drag="y"
+                                dragControls={mobileDragControls}
+                                dragListener={false}
+                                dragConstraints={{ top: 0, bottom: 260 }}
+                                dragElastic={{ top: 0.04, bottom: 0.35 }}
+                                dragSnapToOrigin
+                                onDragEnd={(_, info) => {
+                                    if (info.offset.y > 70 || info.velocity.y > 480) {
+                                        closeMenu();
+                                    }
+                                }}
                                 className="relative z-10 bg-white rounded-t-2xl shadow-2xl max-h-[82vh] flex flex-col overflow-hidden border-t border-slate-200"
                                 onClick={(e) => e.stopPropagation()}
                             >
                                 {/* Drag Handle */}
-                                <div className="w-12 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 flex-shrink-0" />
+                                <div
+                                    onPointerDown={(e) => mobileDragControls.start(e)}
+                                    className="py-2.5 flex justify-center touch-none cursor-grab active:cursor-grabbing flex-shrink-0"
+                                >
+                                    <div className="w-12 h-1.5 bg-slate-300 rounded-full" />
+                                </div>
 
                                 {/* Header */}
                                 <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between flex-shrink-0">

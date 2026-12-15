@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
   X,
   Home,
@@ -714,12 +714,31 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
     { type: 'blanks', label: 'Blanks', icon: <Square size={13} /> },
   ];
 
+  const dragControls = useDragControls();
+
   return (
     <motion.section
       initial={{ opacity: 0, y: 28 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 24 }}
       transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      drag="y"
+      dragControls={dragControls}
+      dragListener={false}
+      dragConstraints={{ top: -48, bottom: 180 }}
+      dragElastic={0.18}
+      dragSnapToOrigin
+      onDragEnd={(_, info) => {
+        if (info.offset.y < -36 || info.velocity.y < -420) {
+          setIsTall(true);
+        } else if (info.offset.y > 40 || info.velocity.y > 420) {
+          if (isTall) {
+            setIsTall(false);
+          } else {
+            onClose();
+          }
+        }
+      }}
       aria-label="Workspace tools"
       className={cn(
         'md:hidden w-full flex-shrink-0 bg-white rounded-t-2xl border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden z-40 pb-safe transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
@@ -730,8 +749,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
     >
       {/* Sheet Grab Handle & Excel Title Header */}
       <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
-        <div className="pt-1.5 pb-0.5 flex justify-center">
-          <div className="w-9 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        <div
+          onPointerDown={(e) => dragControls.start(e)}
+          className="pt-2 pb-1 flex justify-center touch-none cursor-grab active:cursor-grabbing"
+          title="Drag up to expand or down to collapse"
+        >
+          <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
         </div>
 
         <div className="h-10 px-3 flex items-center justify-between gap-2">

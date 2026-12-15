@@ -5,6 +5,7 @@ import { Eye, RotateCcw, X } from 'lucide-react';
 import { MAX_ROWS, MAX_COLS } from './constants/grid.constants';
 import {
   parseCellId,
+  getCellId,
   generateCsv,
   downloadCsv,
   updateCellInHF,
@@ -18,6 +19,8 @@ import {
   formatSelectionReference,
   getPostCommitFormulaNotice,
   autoCloseFormulaParens,
+  checkIntersect,
+  parseMergeRangeBounds,
   cn,
   FormulaPointSession
 } from '../utils';
@@ -155,7 +158,7 @@ export const AppRoot: React.FC = () => {
     resetWorkbook
   } = useSheetStore();
 
-  const [gridContextMenu, setGridContextMenu] = useState<{ x: number; y: number; cellId: string } | null>(null);
+  const [gridContextMenu, setGridContextMenu] = useState<{ x: number; y: number; cellId: string; open: boolean } | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showImportCSV, setShowImportCSV] = useState(false);
   const [showGridlines, setShowGridlines] = useState(true);
@@ -327,7 +330,7 @@ export const AppRoot: React.FC = () => {
       dialogs.dataValidationState.isOpen ||
       dialogs.commentDialogState.isOpen ||
       dialogs.showMobileResize ||
-      Boolean(gridContextMenu) ||
+      Boolean(gridContextMenu?.open) ||
       mobileDrawerState.open
   );
 
@@ -410,6 +413,35 @@ export const AppRoot: React.FC = () => {
     () => formatSelectionReference(selectionRange, activeCell),
     [selectionRange, activeCell]
   );
+
+  const selectionMergeMeta = useMemo(() => {
+    if (!selectionRange || selectionRange.length === 0) {
+      return { count: 0, hasMerged: false, isExactSingleMerge: false };
+    }
+    let minCol = Infinity;
+    let maxCol = -Infinity;
+    let minRow = Infinity;
+    let maxRow = -Infinity;
+    for (const id of selectionRange) {
+      const p = parseCellId(id);
+      if (p) {
+        if (p.col < minCol) minCol = p.col;
+        if (p.col > maxCol) maxCol = p.col;
+        if (p.row < minRow) minRow = p.row;
+        if (p.row > maxRow) maxRow = p.row;
+      }
+    }
+    if (!Number.isFinite(minCol)) {
+      return { count: selectionRange.length, hasMerged: false, isExactSingleMerge: false };
+    }
+    const rangeRef = `${getCellId(minCol, minRow)}:${getCellId(maxCol, maxRow)}`;
+    const hasMerged = merges.some((m) => checkIntersect(m, rangeRef));
+    const isExactSingleMerge = merges.some((m) => {
+      const b = parseMergeRangeBounds(m);
+      return Boolean(b && b.minCol === minCol && b.maxCol === maxCol && b.minRow === minRow && b.maxRow === maxRow);
+    });
+    return { count: selectionRange.length, hasMerged, isExactSingleMerge };
+  }, [selectionRange, merges]);
 
   // 6. Keyboard Shortcuts
   useKeyboardShortcuts({
@@ -1412,7 +1444,7 @@ export const AppRoot: React.FC = () => {
                 triggerLiveEditWarning(activeLiveEdit);
                 return;
               }
-              setGridContextMenu({ x: e.clientX, y: e.clientY, cellId });
+              setGridContextMenu({ x: e.clientX, y: e.clientY, cellId, open: true });
             }}
             onApplyColumnFilter={guardMutation(cellHandlers.handleApplyColumnFilter, 'filter columns')}
             onSortColumn={guardMutation(cellHandlers.handleSortColumn, 'sort columns')}
@@ -1431,6 +1463,12 @@ export const AppRoot: React.FC = () => {
               notify(`Complete your formula in ${cid} or press Esc to cancel.`, 'warning');
             }}
             guardPulseCount={guardPulseCount}
+            onMerge={guardMutation(cellHandlers.handleMerge, 'merge cells')}
+            onToggleStyle={guardMutation(styleHandlers.handleStyleChange, 'format cells')}
+            onApplyBorder={guardMutation(
+              (placement: 'outside' | 'none') => styleHandlers.handleApplyBorder(placement, 'thin', '#94a3b8'),
+              'apply borders'
+            )}
           />
         </Suspense>
       </main>
@@ -1698,12 +1736,18 @@ export const AppRoot: React.FC = () => {
       {gridContextMenu && (
         <Suspense fallback={null}>
           <GridContextMenu
+            isOpen={gridContextMenu.open}
             x={gridContextMenu.x}
             y={gridContextMenu.y}
             cellId={gridContextMenu.cellId}
-            onClose={() => setGridContextMenu(null)}
+            selectionCount={selectionMergeMeta.count}
+            selectionRef={activeSelectionRef}
+            hasMergedInSelection={selectionMergeMeta.hasMerged}
+            isExactSingleMerge={selectionMergeMeta.isExactSingleMerge}
+            onClose={() => setGridContextMenu((prev) => (prev ? { ...prev, open: false } : null))}
             onFormatNumber={guardMutation((format) => styleHandlers.handleStyleChange('format', format), 'format cells')}
             onFormatAlignment={guardMutation((key, val) => styleHandlers.handleStyleChange(key, val), 'format cells')}
+            onMerge={guardMutation(cellHandlers.handleMerge, 'merge cells')}
             onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
             onCopy={clipboardHandlers.handleCopy}
             onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}

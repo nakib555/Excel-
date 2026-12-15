@@ -4,6 +4,16 @@ export type CellId = string; // e.g., "A1", "B2"
 
 export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
 
+export type MergeType = 'center' | 'across' | 'cells' | 'unmerge';
+
+export interface MergeExecutionOptions {
+  align?: 'left' | 'center' | 'right';
+  verticalAlign?: 'top' | 'middle' | 'bottom';
+  wrapText?: boolean;
+  keepAllValues?: boolean;
+  addBorder?: boolean;
+}
+
 export interface CellBorder {
   style: 'thin' | 'medium' | 'thick' | 'dashed' | 'dotted' | 'double' | 'none';
   color: string;

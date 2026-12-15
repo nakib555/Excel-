@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { CellData, CellId, SheetChart, SheetChartType } from '../../types';
 import { extractChartDataset, cn } from '../../utils';
 import { BarChart3, LineChart, PieChart, ScatterChart, AreaChart, Columns3, X, GripHorizontal, ChevronDown } from 'lucide-react';
@@ -33,6 +34,7 @@ const InteractiveChartCard: React.FC<{
   onDelete: () => void;
 }> = ({ chart, cells, isCompactViewport, onUpdate, onDelete }) => {
   const [hoveredInfo, setHoveredInfo] = useState<{ label: string; series: string; value: number; color: string } | null>(null);
+  const [activeDragMode, setActiveDragMode] = useState<'move' | 'resize' | null>(null);
   const dragState = useRef<{ startX: number; startY: number; origX: number; origY: number; mode: 'move' | 'resize'; origW: number; origH: number } | null>(null);
 
   const dataset = useMemo(() => extractChartDataset(cells, chart.range), [cells, chart.range]);
@@ -42,6 +44,7 @@ const InteractiveChartCard: React.FC<{
     e.stopPropagation();
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    setActiveDragMode(mode);
     dragState.current = {
       startX: e.clientX,
       startY: e.clientY,
@@ -74,6 +77,7 @@ const InteractiveChartCard: React.FC<{
 
   const endDrag = () => {
     dragState.current = null;
+    setActiveDragMode(null);
   };
 
   const svgW = 360;
@@ -94,12 +98,23 @@ const InteractiveChartCard: React.FC<{
   const baselineY = yForValue(0);
 
   return (
-    <div
+    <motion.div
       data-chart-id={chart.id}
+      initial={{ opacity: 0, scale: 0.94, y: 8 }}
+      animate={{
+        opacity: 1,
+        scale: activeDragMode === 'move' ? 1.012 : 1,
+        y: 0,
+      }}
+      exit={{ opacity: 0, scale: 0.94, y: 8 }}
+      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
       onMouseDown={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       className={cn(
-        "bg-white/95 backdrop-blur-md border border-slate-200 shadow-xl rounded-xl flex flex-col overflow-hidden pointer-events-auto ring-1 ring-slate-900/5",
+        "bg-white/95 backdrop-blur-md border rounded-xl flex flex-col overflow-hidden pointer-events-auto transition-shadow duration-150",
+        activeDragMode
+          ? "border-blue-400 shadow-2xl ring-2 ring-blue-500/25"
+          : "border-slate-200 shadow-xl ring-1 ring-slate-900/5",
         isCompactViewport ? "w-full relative" : "absolute z-[55]"
       )}
       style={
@@ -154,13 +169,21 @@ const InteractiveChartCard: React.FC<{
 
       {/* SVG Plot Area */}
       <div className="relative flex-1 p-2 flex flex-col min-h-0">
-        {hoveredInfo && (
-          <div className="absolute top-2 right-3 z-10 bg-slate-900/90 text-white text-[10px] font-medium px-2 py-1 rounded-md shadow-md pointer-events-none flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: hoveredInfo.color }} />
-            <span>{hoveredInfo.label} • {hoveredInfo.series}:</span>
-            <strong className="tabular-nums">{hoveredInfo.value.toLocaleString()}</strong>
-          </div>
-        )}
+        <AnimatePresence>
+          {hoveredInfo && (
+            <motion.div
+              initial={{ opacity: 0, y: -4, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.96 }}
+              transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute top-2 right-3 z-10 bg-slate-900/90 text-white text-[10px] font-medium px-2 py-1 rounded-md shadow-md pointer-events-none flex items-center gap-1.5"
+            >
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: hoveredInfo.color }} />
+              <span>{hoveredInfo.label} • {hoveredInfo.series}:</span>
+              <strong className="tabular-nums">{hoveredInfo.value.toLocaleString()}</strong>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-full flex-1 select-none" onMouseLeave={() => setHoveredInfo(null)}>
           {chart.type === 'pie' ? (
@@ -420,7 +443,7 @@ const InteractiveChartCard: React.FC<{
           </svg>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 };
 
@@ -436,50 +459,73 @@ const SheetChartOverlay: React.FC<SheetChartOverlayProps> = ({ charts, cells, on
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  if (!charts || charts.length === 0) return null;
+  const hasCharts = Boolean(charts && charts.length > 0);
 
   if (isCompactViewport) {
     return (
-      <div className="fixed bottom-[64px] left-2 right-2 z-[55] flex flex-col gap-2 pointer-events-none md:hidden">
-        <div className="flex justify-end pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => setMobileMinimized((prev) => !prev)}
-            className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold shadow-md"
+      <AnimatePresence>
+        {hasCharts && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed bottom-[64px] left-2 right-2 z-[55] flex flex-col gap-2 pointer-events-none md:hidden"
           >
-            {mobileMinimized ? `Show Charts (${charts.length})` : `Minimize Charts (${charts.length})`}
-          </button>
-        </div>
-        {!mobileMinimized && (
-          <div className="max-h-[42vh] overflow-y-auto flex flex-col gap-2 pointer-events-auto">
-            {charts.map((chart) => (
-              <InteractiveChartCard
-                key={chart.id}
-                chart={chart}
-                cells={cells}
-                isCompactViewport={true}
-                onUpdate={(patch) => onUpdateChart(chart.id, patch)}
-                onDelete={() => onDeleteChart(chart.id)}
-              />
-            ))}
-          </div>
+            <div className="flex justify-end pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setMobileMinimized((prev) => !prev)}
+                className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold shadow-md transition-transform active:scale-95 cursor-pointer"
+              >
+                {mobileMinimized ? `Show Charts (${charts.length})` : `Minimize Charts (${charts.length})`}
+              </button>
+            </div>
+            <AnimatePresence initial={false}>
+              {!mobileMinimized && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="max-h-[42vh] overflow-y-auto flex flex-col gap-2 pointer-events-auto"
+                >
+                  <AnimatePresence>
+                    {charts.map((chart) => (
+                      <InteractiveChartCard
+                        key={chart.id}
+                        chart={chart}
+                        cells={cells}
+                        isCompactViewport={true}
+                        onUpdate={(patch) => onUpdateChart(chart.id, patch)}
+                        onDelete={() => onDeleteChart(chart.id)}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
         )}
-      </div>
+      </AnimatePresence>
     );
   }
 
   return (
     <div className="absolute inset-0 pointer-events-none overflow-hidden z-[55]">
-      {charts.map((chart) => (
-        <InteractiveChartCard
-          key={chart.id}
-          chart={chart}
-          cells={cells}
-          isCompactViewport={false}
-          onUpdate={(patch) => onUpdateChart(chart.id, patch)}
-          onDelete={() => onDeleteChart(chart.id)}
-        />
-      ))}
+      <AnimatePresence>
+        {hasCharts &&
+          charts.map((chart) => (
+            <InteractiveChartCard
+              key={chart.id}
+              chart={chart}
+              cells={cells}
+              isCompactViewport={false}
+              onUpdate={(patch) => onUpdateChart(chart.id, patch)}
+              onDelete={() => onDeleteChart(chart.id)}
+            />
+          ))}
+      </AnimatePresence>
     </div>
   );
 };

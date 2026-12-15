@@ -1,6 +1,6 @@
 
 import React, { useCallback, useRef } from 'react';
-import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType } from '../../types';
+import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType, MergeType, MergeExecutionOptions } from '../../types';
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
@@ -291,7 +291,7 @@ export const useCellHandlers = ({
         handleCellChange(activeCell, formula);
     }, [activeCell, selectionRange, gridSize.rows, gridSize.cols, cells, activeSheetId, activeSheetName, setSheets, handleCellChange, handleCellClick]);
 
-    const handleMerge = useCallback((type: 'center' | 'across' | 'cells' | 'unmerge') => {
+    const handleMerge = useCallback((type: MergeType, options?: MergeExecutionOptions) => {
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId || !sheet.selectionRange) return sheet;
             const selection = sheet.selectionRange;
@@ -308,6 +308,73 @@ export const useCellHandlers = ({
             let newMerges = [...sheet.merges];
             let nextCells = sheet.cells;
             let nextStyles = sheet.styles;
+            let hfMutated = false;
+
+            const applyMasterAdjustments = (
+                masterId: string,
+                coveredIds: string[],
+                defaultAlign?: CellStyle['align'],
+                defaultVerticalAlign?: CellStyle['verticalAlign']
+            ) => {
+                const needsCellCopy =
+                    Boolean(options?.keepAllValues) ||
+                    Boolean(options?.align ?? defaultAlign) ||
+                    Boolean(options?.verticalAlign ?? defaultVerticalAlign) ||
+                    options?.wrapText !== undefined ||
+                    Boolean(options?.addBorder);
+
+                if (!needsCellCopy) return;
+                if (nextCells === sheet.cells) nextCells = { ...sheet.cells };
+
+                const existing = nextCells[masterId] || { id: masterId, raw: '', value: '' };
+                let nextMaster: CellData = { ...existing };
+
+                if (options?.keepAllValues) {
+                    const parts: string[] = [];
+                    const masterText = String(existing.value || existing.raw || '').trim();
+                    if (masterText) parts.push(masterText);
+                    coveredIds.forEach(cid => {
+                        const coveredCell = nextCells[cid];
+                        const txt = String(coveredCell?.value || coveredCell?.raw || '').trim();
+                        if (txt) parts.push(txt);
+                        if (coveredCell) {
+                            delete nextCells[cid];
+                            updateCellInHF(cid, '', sheet.name);
+                            hfMutated = true;
+                        }
+                    });
+                    if (parts.length > 0) {
+                        const joined = parts.join(' ');
+                        nextMaster = { ...nextMaster, raw: joined, value: joined };
+                        updateCellInHF(masterId, joined, sheet.name);
+                        hfMutated = true;
+                    }
+                }
+
+                const curStyle = nextMaster.styleId && nextStyles[nextMaster.styleId] ? nextStyles[nextMaster.styleId] : {};
+                const nextAlign = options?.align ?? defaultAlign ?? curStyle.align;
+                const nextVAlign = options?.verticalAlign ?? defaultVerticalAlign ?? curStyle.verticalAlign;
+                const nextWrap = options?.wrapText !== undefined ? options.wrapText : curStyle.wrapText;
+                const outlineBorder = options?.addBorder
+                    ? {
+                          top: curStyle.borders?.top || { style: 'thin' as const, color: '#94a3b8' },
+                          bottom: curStyle.borders?.bottom || { style: 'thin' as const, color: '#94a3b8' },
+                          left: curStyle.borders?.left || { style: 'thin' as const, color: '#94a3b8' },
+                          right: curStyle.borders?.right || { style: 'thin' as const, color: '#94a3b8' },
+                      }
+                    : curStyle.borders;
+
+                const styleRes = getStyleId(nextStyles, {
+                    ...curStyle,
+                    ...(nextAlign !== undefined ? { align: nextAlign } : {}),
+                    ...(nextVAlign !== undefined ? { verticalAlign: nextVAlign } : {}),
+                    ...(nextWrap !== undefined ? { wrapText: nextWrap } : {}),
+                    ...(outlineBorder ? { borders: outlineBorder } : {}),
+                });
+                nextStyles = styleRes.registry;
+                nextMaster.styleId = styleRes.id;
+                nextCells[masterId] = nextMaster;
+            };
 
             if (type === 'unmerge') {
                 newMerges = newMerges.filter(m => !checkIntersect(m, fullRangeStr));
@@ -316,28 +383,53 @@ export const useCellHandlers = ({
                 for (let r = minRow; r <= maxRow; r++) {
                     if (maxCol > minCol) {
                         newMerges.push(`${getCellId(minCol, r)}:${getCellId(maxCol, r)}`);
+                        const rowMasterId = getCellId(minCol, r);
+                        const rowCovered: string[] = [];
+                        for (let c = minCol + 1; c <= maxCol; c++) {
+                            rowCovered.push(getCellId(c, r));
+                        }
+                        applyMasterAdjustments(rowMasterId, rowCovered, undefined, undefined);
                     }
                 }
             } else {
                 newMerges = newMerges.filter(m => !checkIntersect(m, fullRangeStr));
                 newMerges.push(fullRangeStr);
 
+                const masterId = getCellId(minCol, minRow);
+                const coveredIds: string[] = [];
+                for (let r = minRow; r <= maxRow; r++) {
+                    for (let c = minCol; c <= maxCol; c++) {
+                        const cid = getCellId(c, r);
+                        if (cid !== masterId) coveredIds.push(cid);
+                    }
+                }
+
                 if (type === 'center') {
-                    const masterId = getCellId(minCol, minRow);
-                    nextCells = { ...sheet.cells };
-                    const existing = nextCells[masterId] || { id: masterId, raw: '', value: '' };
-                    const curStyle = existing.styleId && nextStyles[existing.styleId] ? nextStyles[existing.styleId] : {};
-                    const res = getStyleId(nextStyles, {
-                        ...curStyle,
-                        align: 'center',
-                        verticalAlign: curStyle.verticalAlign || 'middle'
-                    });
-                    nextStyles = res.registry;
-                    nextCells[masterId] = { ...existing, styleId: res.id };
+                    const existing = nextCells[masterId];
+                    const curStyle = existing?.styleId && nextStyles[existing.styleId] ? nextStyles[existing.styleId] : {};
+                    applyMasterAdjustments(
+                        masterId,
+                        coveredIds,
+                        'center',
+                        curStyle.verticalAlign || 'middle'
+                    );
+                } else {
+                    applyMasterAdjustments(masterId, coveredIds, undefined, undefined);
                 }
             }
 
-            return { ...sheet, merges: newMerges, cells: nextCells, styles: nextStyles };
+            if (hfMutated) {
+                recalculateSheetFormulas(nextCells, sheet.name);
+            }
+
+            const masterFocus = getCellId(minCol, minRow);
+            return {
+                ...sheet,
+                merges: newMerges,
+                cells: nextCells,
+                styles: nextStyles,
+                ...(type !== 'unmerge' ? { activeCell: masterFocus, selectionAnchor: masterFocus } : {})
+            };
         }));
     }, [activeSheetId, setSheets]);
 

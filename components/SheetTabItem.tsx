@@ -1,5 +1,5 @@
 import React, { memo, useState, useRef, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { Tooltip } from './shared';
 import { Edit2, Trash2, Copy, MoreHorizontal, ArrowLeft, ArrowRight, Palette, Ban } from 'lucide-react';
@@ -228,21 +228,26 @@ const SheetTabItem = ({
                 </motion.div>
             </Tooltip>
 
-            {isMenuOpen && menuPos && computedMenuPos && createPortal(
-                <div 
-                    ref={menuRef}
-                    data-sheet-tab-menu="true"
-                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin transition-[opacity,transform] duration-150 ease-out"
-                    style={{
-                        top: computedMenuPos.top,
-                        left: computedMenuPos.left,
-                        maxHeight: computedMenuPos.maxHeight,
-                        transformOrigin: computedMenuPos.transformOrigin,
-                        opacity: computedMenuPos.ready ? 1 : 0,
-                        transform: computedMenuPos.ready ? 'scale(1)' : 'scale(0.96)',
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                >
+            {typeof document !== 'undefined' && createPortal(
+                <AnimatePresence>
+                    {isMenuOpen && menuPos && computedMenuPos && (
+                        <motion.div 
+                            ref={menuRef}
+                            data-sheet-tab-menu="true"
+                            initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                            animate={computedMenuPos.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+                            exit={{ opacity: 0, y: 6, scale: 0.96 }}
+                            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                            className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+                            style={{
+                                top: computedMenuPos.top,
+                                left: computedMenuPos.left,
+                                maxHeight: computedMenuPos.maxHeight,
+                                transformOrigin: computedMenuPos.transformOrigin,
+                                pointerEvents: computedMenuPos.ready ? 'auto' : 'none',
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                        >
                     <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center gap-1.5">
                         {tabColor && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tabColor }} />}
                         <span className="truncate">{name}</span>
@@ -363,7 +368,9 @@ const SheetTabItem = ({
                         <Trash2 size={13} />
                         <span>Delete Sheet</span>
                     </button>
-                </div>,
+                        </motion.div>
+                    )}
+                </AnimatePresence>,
                 document.body
             )}
         </>

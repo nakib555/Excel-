@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDownAZ,
   ArrowUpAZ,
@@ -31,44 +32,51 @@ interface FilterMenuProps {
 }
 
 const SmartSubMenuContent = ({
+  isOpen,
   children,
   parentRef,
   onMouseEnter,
   onMouseLeave
 }: {
+  isOpen: boolean;
   children?: React.ReactNode;
   parentRef: React.RefObject<HTMLElement | null>;
   onMouseEnter?: () => void;
   onMouseLeave?: () => void;
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
-  const position = useSmartPosition(true, parentRef, menuRef, { axis: 'horizontal', gap: -4 });
+  const position = useSmartPosition(isOpen, parentRef, menuRef, { axis: 'horizontal', gap: -4 });
 
-  if (!position) return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      ref={menuRef}
-      data-submenu-portal="true"
-      className={cn(
-        'z-[2020] bg-white border border-slate-200 shadow-xl rounded-lg py-1.5 flex flex-col fixed scrollbar-thin ring-1 ring-black/5 overflow-y-auto',
-        position.ready && 'animate-in fade-in zoom-in-95 duration-100'
+    <AnimatePresence>
+      {isOpen && position && (
+        <motion.div
+          ref={menuRef}
+          data-submenu-portal="true"
+          initial={{ opacity: 0, x: position.placement === 'left' ? 6 : -6, scale: 0.96 }}
+          animate={position.ready ? { opacity: 1, x: 0, scale: 1 } : { opacity: 0 }}
+          exit={{ opacity: 0, x: position.placement === 'left' ? 6 : -6, scale: 0.96 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className="z-[2020] bg-white border border-slate-200 shadow-xl rounded-lg py-1.5 flex flex-col fixed scrollbar-thin ring-1 ring-black/5 overflow-y-auto"
+          style={{
+            top: position.top ?? 0,
+            left: position.left ?? 0,
+            maxHeight: position.maxHeight,
+            transformOrigin: position.transformOrigin,
+            maxWidth: 'calc(100vw - 16px)',
+            width: position.width,
+            pointerEvents: position.ready ? 'auto' : 'none',
+          }}
+          onMouseEnter={onMouseEnter}
+          onMouseLeave={onMouseLeave}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <Suspense fallback={<DropdownListSkeleton count={4} />}>{children}</Suspense>
+        </motion.div>
       )}
-      style={{
-        top: position.top ?? 0,
-        left: position.left ?? 0,
-        opacity: position.ready ? 1 : 0,
-        maxHeight: position.maxHeight,
-        transformOrigin: position.transformOrigin,
-        maxWidth: 'calc(100vw - 16px)',
-        width: position.width
-      }}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      <Suspense fallback={<DropdownListSkeleton count={4} />}>{children}</Suspense>
-    </div>,
+    </AnimatePresence>,
     document.body
   );
 };
@@ -227,29 +235,32 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
     onClose();
   };
 
-  if (!isOpen || !position) return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      ref={menuRef}
-      role="dialog"
-      aria-label={`Filter and sort ${columnName}`}
-      onMouseDown={(e) => e.stopPropagation()}
-      onPointerDown={(e) => e.stopPropagation()}
-      className={cn(
-        'fixed z-[2005] bg-white border border-slate-200 shadow-2xl rounded-xl flex flex-col font-sans text-slate-800 overflow-hidden ring-1 ring-slate-900/5',
-        position.ready && 'animate-in fade-in zoom-in-95 duration-150 ease-out'
-      )}
-      style={{
-        top: position.top ?? 0,
-        left: position.left ?? 0,
-        width: position.width ?? 300,
-        maxWidth: 'calc(100vw - 16px)',
-        opacity: position.ready ? 1 : 0,
-        maxHeight: position.maxHeight,
-        transformOrigin: position.transformOrigin
-      }}
-    >
+    <AnimatePresence>
+      {isOpen && position && (
+        <motion.div
+          ref={menuRef}
+          role="dialog"
+          aria-label={`Filter and sort ${columnName}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          initial={{ opacity: 0, y: position.placement === 'top' ? 6 : -6, scale: 0.96 }}
+          animate={position.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+          exit={{ opacity: 0, y: position.placement === 'top' ? 6 : -6, scale: 0.96 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed z-[2005] bg-white border border-slate-200 shadow-2xl rounded-xl flex flex-col font-sans text-slate-800 overflow-hidden ring-1 ring-slate-900/5"
+          style={{
+            top: position.top ?? 0,
+            left: position.left ?? 0,
+            width: position.width ?? 300,
+            maxWidth: 'calc(100vw - 16px)',
+            maxHeight: position.maxHeight,
+            transformOrigin: position.transformOrigin,
+            pointerEvents: position.ready ? 'auto' : 'none',
+          }}
+        >
       {/* Sort & Filter Actions */}
       <div className="py-1.5 flex-shrink-0 border-b border-slate-100">
         <button
@@ -330,22 +341,31 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
             )}
           </button>
 
-          {showConditionSub && isCompactViewport && (
-            <div className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50/70">
-              <Suspense fallback={<DropdownListSkeleton count={4} />}>
-                <NumberFilterMenu
-                  activeCondition={condition}
-                  onApplyCondition={(nextCond) => {
-                    setCondition(nextCond);
-                    setShowConditionSub(false);
-                  }}
-                />
-              </Suspense>
-            </div>
-          )}
+          <AnimatePresence initial={false}>
+            {showConditionSub && isCompactViewport && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                className="mx-3 mb-2 rounded-lg border border-slate-200 bg-slate-50/70 overflow-hidden"
+              >
+                <Suspense fallback={<DropdownListSkeleton count={4} />}>
+                  <NumberFilterMenu
+                    activeCondition={condition}
+                    onApplyCondition={(nextCond) => {
+                      setCondition(nextCond);
+                      setShowConditionSub(false);
+                    }}
+                  />
+                </Suspense>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
-          {showConditionSub && !isCompactViewport && (
+          {!isCompactViewport && (
             <SmartSubMenuContent
+              isOpen={Boolean(isOpen && showConditionSub)}
               parentRef={conditionTriggerRef}
               onMouseEnter={clearSubTimer}
               onMouseLeave={scheduleCloseConditionSub}
@@ -437,7 +457,9 @@ const FilterMenu: React.FC<FilterMenuProps> = ({
           OK
         </button>
       </div>
-    </div>,
+        </motion.div>
+      )}
+    </AnimatePresence>,
     document.body
   );
 };
