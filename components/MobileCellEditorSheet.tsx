@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Check,
@@ -27,6 +28,10 @@ import {
   AlertTriangle,
   Lock,
   Plus,
+  FileSpreadsheet,
+  Type,
+  Eye,
+  PaintBucket,
 } from 'lucide-react';
 import {
   cn,
@@ -87,11 +92,33 @@ interface MobileCellEditorSheetProps {
 }
 
 const OPERATOR_CHIPS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
-const TEXT_COLOR_SWATCHES = ['#0f172a', '#2563eb', '#dc2626', '#059669'];
-const FILL_COLOR_SWATCHES = ['#ffffff', '#fef9c3', '#dbeafe', '#dcfce7'];
+const TEXT_COLOR_SWATCHES = ['#0f172a', '#107c41', '#dc2626', '#2563eb'];
+const FILL_COLOR_SWATCHES = ['#ffffff', '#fef9c3', '#edf7f1', '#dbeafe'];
 
-export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
-  isOpen,
+export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = (props) => {
+  return (
+    <AnimatePresence>
+      {props.isOpen && props.cellId && (
+        <motion.div
+          key="mobile-editor-sheet-shell"
+          initial={{ opacity: 0, y: 28 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 24 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="w-full md:max-w-3xl md:mx-auto flex-shrink-0 z-40"
+        >
+          <MobileCellEditorSheetInner key={props.cellId} {...props} cellId={props.cellId} />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+};
+
+interface MobileCellEditorSheetInnerProps extends MobileCellEditorSheetProps {
+  cellId: string;
+}
+
+const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
   initialView = 'edit',
   onViewChange,
   onClose,
@@ -111,36 +138,97 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   handedOffLiveEdit = null,
   guardPulseCount = 0,
 }) => {
-  const [draft, setDraft] = useState(rawValue);
-  const [baselineValue, setBaselineValue] = useState(rawValue);
-  const [cursorPos, setCursorPos] = useState(rawValue.length);
+  const initialHandoff =
+    handedOffLiveEdit && handedOffLiveEdit.cellId === cellId ? handedOffLiveEdit : null;
+  const initialDraftValue = initialHandoff
+    ? initialHandoff.draft
+    : formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
+    ? formulaSession.draft
+    : rawValue;
+  const initialBaselineValue = initialHandoff ? initialHandoff.initialValue : rawValue;
+
+  const [draft, setDraft] = useState(initialDraftValue);
+  const [baselineValue, setBaselineValue] = useState(initialBaselineValue);
+  const [cursorPos, setCursorPos] = useState(initialDraftValue.length);
   const [activeView, setActiveView] = useState<'edit' | 'functions'>(initialView);
+  const [prevInitialView, setPrevInitialView] = useState<'edit' | 'functions'>(initialView);
   const [isTall, setIsTall] = useState(false);
   const [isPeeking, setIsPeeking] = useState(false);
   const [isPickingOnGrid, setIsPickingOnGrid] = useState(false);
-  const [pickMode, setPickMode] = useState<FormulaPickMode>('replace');
+  const [pickMode, setPickMode] = useState<FormulaPickMode>(formulaSession?.pickMode ?? 'replace');
   const [showLockModes, setShowLockModes] = useState(false);
   const [showGuardHighlight, setShowGuardHighlight] = useState(false);
+  const [prevGuardPulse, setPrevGuardPulse] = useState(guardPulseCount);
+  const [trackedSession, setTrackedSession] = useState(formulaSession);
   const [isCompactKeyboardViewport, setIsCompactKeyboardViewport] = useState(false);
   const [showFormatStripOverride, setShowFormatStripOverride] = useState<boolean | null>(null);
+
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const prevOpenCellRef = useRef<{ open: boolean; cellId: string | null }>({ open: false, cellId: null });
   const draftRef = useRef(draft);
   const cursorPosRef = useRef(cursorPos);
   const pickModeRef = useRef(pickMode);
   const lastReportedLiveEditRef = useRef<MobileLiveEdit | null>(null);
+  const onLiveEditChangeRef = useRef(onLiveEditChange);
 
-  draftRef.current = draft;
-  cursorPosRef.current = cursorPos;
-  pickModeRef.current = pickMode;
+  if (initialView !== prevInitialView) {
+    setPrevInitialView(initialView);
+    setActiveView(initialView);
+  }
+
+  if (guardPulseCount !== prevGuardPulse) {
+    setPrevGuardPulse(guardPulseCount);
+    if (guardPulseCount > 0) {
+      setShowGuardHighlight(true);
+      if (isPeeking) setIsPeeking(false);
+    }
+  }
+
+  if (formulaSession !== trackedSession) {
+    setTrackedSession(formulaSession);
+    if (formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId) {
+      if (formulaSession.draft !== draft || formulaSession.cursor !== cursorPos) {
+        setDraft(formulaSession.draft);
+        setCursorPos(formulaSession.cursor);
+      }
+      if (formulaSession.pickMode && formulaSession.pickMode !== pickMode) {
+        setPickMode(formulaSession.pickMode);
+      }
+    }
+  }
+
+  useEffect(() => {
+    draftRef.current = draft;
+    cursorPosRef.current = cursorPos;
+    pickModeRef.current = pickMode;
+  }, [draft, cursorPos, pickMode]);
+
+  useEffect(() => {
+    onLiveEditChangeRef.current = onLiveEditChange;
+  }, [onLiveEditChange]);
+
+  // Clear live edit registration on unmount / close
+  useEffect(() => {
+    return () => {
+      onLiveEditChangeRef.current?.(null);
+    };
+  }, []);
+
+  // Focus text input when opening in edit view
+  useEffect(() => {
+    if (initialView !== 'edit') return;
+    const timer = setTimeout(() => {
+      if (inputRef.current) {
+        inputRef.current.focus();
+        const len = inputRef.current.value.length;
+        inputRef.current.setSelectionRange(len, len);
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [initialView]);
 
   // Track mobile virtual keyboard height via visualViewport and prevent window scroll from hiding A/B/C headers
   useEffect(() => {
-    if (!isOpen || typeof window === 'undefined') {
-      setIsCompactKeyboardViewport(false);
-      setShowFormatStripOverride(null);
-      return;
-    }
+    if (typeof window === 'undefined') return;
 
     const syncViewport = () => {
       const vv = window.visualViewport;
@@ -151,7 +239,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       }
     };
 
-    syncViewport();
+    const rafId = window.requestAnimationFrame(syncViewport);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', syncViewport);
     vv?.addEventListener('scroll', syncViewport);
@@ -159,74 +247,20 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     window.addEventListener('scroll', syncViewport);
 
     return () => {
+      window.cancelAnimationFrame(rafId);
       vv?.removeEventListener('resize', syncViewport);
       vv?.removeEventListener('scroll', syncViewport);
       window.removeEventListener('resize', syncViewport);
       window.removeEventListener('scroll', syncViewport);
     };
-  }, [isOpen]);
+  }, []);
 
   const showFormattingToolbar =
     showFormatStripOverride !== null ? showFormatStripOverride : !isCompactKeyboardViewport;
 
-  // Sync active view when caller requests editor vs fx mode
-  useEffect(() => {
-    if (isOpen) {
-      setActiveView(initialView);
-    }
-  }, [isOpen, initialView]);
-
-  // Sync draft only when opening the sheet or switching to a new cell (never clobber unsaved edits on style re-renders)
-  useEffect(() => {
-    const prev = prevOpenCellRef.current;
-    const newlyOpened = isOpen && !prev.open;
-    const switchedCell = isOpen && cellId !== prev.cellId;
-    prevOpenCellRef.current = { open: isOpen, cellId };
-
-    if (isOpen && cellId && (newlyOpened || switchedCell)) {
-      const handoff =
-        handedOffLiveEdit && handedOffLiveEdit.cellId === cellId ? handedOffLiveEdit : null;
-      const initial = handoff
-        ? handoff.draft
-        : formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
-        ? formulaSession.draft
-        : rawValue;
-      const baseline = handoff ? handoff.initialValue : rawValue;
-      setBaselineValue(baseline);
-      setDraft(initial);
-      setCursorPos(initial.length);
-      setPickMode(formulaSession?.pickMode ?? 'replace');
-      setShowLockModes(false);
-      setIsPeeking(false);
-      if (!isPickingOnGrid && initialView === 'edit') {
-        setTimeout(() => {
-          if (inputRef.current) {
-            inputRef.current.focus();
-            const len = initial.length;
-            inputRef.current.setSelectionRange(len, len);
-          }
-        }, 50);
-      }
-    } else if (!isOpen && prev.open) {
-      setIsPickingOnGrid(false);
-      setPickMode('replace');
-      setShowLockModes(false);
-      setShowGuardHighlight(false);
-      setIsPeeking(false);
-      onLiveEditChange?.(null);
-    }
-  }, [isOpen, cellId, rawValue, formulaSession, handedOffLiveEdit, initialView, isPickingOnGrid, onLiveEditChange]);
-
   // Report live edit status to parent orchestrator without redundant emissions
   useEffect(() => {
     const prev = lastReportedLiveEditRef.current;
-    if (!isOpen || !cellId) {
-      if (prev !== null) {
-        lastReportedLiveEditRef.current = null;
-        onLiveEditChange?.(null);
-      }
-      return;
-    }
     const nextEdit: MobileLiveEdit = {
       cellId,
       source: 'mobile',
@@ -246,40 +280,17 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     }
     lastReportedLiveEditRef.current = nextEdit;
     onLiveEditChange?.(nextEdit);
-  }, [isOpen, cellId, draft, baselineValue, onLiveEditChange]);
+  }, [cellId, draft, baselineValue, onLiveEditChange]);
 
-  // Visual highlight when user tries to navigate away during an unfinished live edit
+  // Visual highlight timer + focus recovery when user tries to navigate away during an unfinished live edit
   useEffect(() => {
-    if (guardPulseCount > 0 && isOpen && cellId) {
-      setShowGuardHighlight(true);
-      if (isPeeking) setIsPeeking(false);
-      if (!isPickingOnGrid && activeView === 'edit' && inputRef.current) {
-        inputRef.current.focus();
-      }
-      const timer = setTimeout(() => setShowGuardHighlight(false), 1600);
-      return () => clearTimeout(timer);
+    if (!showGuardHighlight) return;
+    if (!isPickingOnGrid && activeView === 'edit' && inputRef.current) {
+      inputRef.current.focus();
     }
-  }, [guardPulseCount, isOpen, cellId, isPickingOnGrid, activeView, isPeeking]);
-
-  // Receive live pointed range insertions from Grid when isPickingOnGrid is active
-  useEffect(() => {
-    if (
-      !isOpen ||
-      !cellId ||
-      !formulaSession ||
-      formulaSession.source !== 'mobile' ||
-      formulaSession.cellId !== cellId
-    ) {
-      return;
-    }
-    if (formulaSession.draft !== draftRef.current || formulaSession.cursor !== cursorPosRef.current) {
-      setDraft(formulaSession.draft);
-      setCursorPos(formulaSession.cursor);
-    }
-    if (formulaSession.pickMode && formulaSession.pickMode !== pickModeRef.current) {
-      setPickMode(formulaSession.pickMode);
-    }
-  }, [isOpen, cellId, formulaSession]);
+    const timer = setTimeout(() => setShowGuardHighlight(false), 1600);
+    return () => clearTimeout(timer);
+  }, [showGuardHighlight, isPickingOnGrid, activeView]);
 
   // Escape dismissal via LIFO overlay stack: Lock popover -> Pick mode -> Functions browser -> Close editor
   const handleEscape = useCallback(() => {
@@ -312,7 +323,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   }, [showLockModes, isPickingOnGrid, activeView, cellId, onFormulaSessionChange, onViewChange, onLiveEditChange, onClose]);
 
   useOverlayLayer({
-    isOpen,
+    isOpen: true,
     onClose: handleEscape,
     trapFocus: false,
     restoreFocus: false,
@@ -411,8 +422,6 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
     return null;
   }, [cellId, cells]);
-
-  if (!isOpen || !cellId) return null;
 
   const isDirty = draft !== baselineValue;
 
@@ -717,153 +726,178 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       aria-label={`Edit cell ${cellId}`}
       data-mobile-editor-sheet="true"
       className={cn(
-        'w-full md:max-w-3xl md:mx-auto md:rounded-t-2xl md:border-x flex-shrink-0 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] flex flex-col overflow-hidden z-40 pb-safe',
+        'w-full rounded-t-2xl md:border-x bg-white border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden pb-safe transition-[height,max-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         heightClass
       )}
     >
-      {/* Calm Header Row (stays visible in Peek mode so user can inspect sheet + A/B/C/D/E headers) */}
-      <div className="h-10 px-2.5 border-b border-slate-100 flex items-center justify-between gap-1.5 flex-shrink-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-mono font-bold text-xs text-blue-700 bg-blue-50/90 px-2 py-0.5 rounded flex-shrink-0">
-            {cellId}
-          </span>
-          {isPeeking ? (
-            <span className="text-xs font-mono text-slate-600 truncate">
-              {draft || <span className="text-slate-400 italic">empty</span>}
-            </span>
-          ) : (
-            (livePreview || (rawValue.startsWith('=') && calculatedValue !== undefined)) && (
-              <span
-                className={cn(
-                  'text-xs font-mono tabular-nums truncate',
-                  livePreview?.isError ? 'text-rose-600 font-semibold' : 'text-emerald-700 font-medium'
-                )}
-              >
-                = {livePreview ? livePreview.value || '0' : calculatedValue}
-              </span>
-            )
-          )}
+      {/* Grab Handle & Excel Name Box Header (stays visible in Peek mode) */}
+      <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
+        <div className="pt-1.5 pb-0.5 flex justify-center md:hidden">
+          <div className="w-9 h-1 rounded-full bg-slate-300" aria-hidden="true" />
         </div>
-
-        <div className="flex items-center gap-1 flex-shrink-0">
-          {isPeeking ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsPeeking(false)}
-                aria-label="Show full editor"
-                className="h-7 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <ChevronUp size={13} />
-                <span>Editor</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => commit()}
-                aria-label="Done editing"
-                className="h-7 px-2.5 rounded-lg bg-blue-600 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Check size={13} />
-                <span>Done</span>
-              </button>
-            </>
-          ) : (
-            <>
-              {isDirty && (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={revertDraft}
-                  aria-label="Revert draft"
-                  title="Revert unsaved text"
-                  className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw size={12} />
-                  <span>Revert</span>
-                </button>
-              )}
-
-              {/* Live Sheet Range Pick Toggle */}
-              <button
-                type="button"
-                onClick={toggleGridPickMode}
-                aria-pressed={isPickingOnGrid}
-                className={cn(
-                  'h-7 px-2 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
-                  isPickingOnGrid
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                )}
-              >
-                <Crosshair size={13} />
-                <span>{isPickingOnGrid ? 'Picking' : 'Pick'}</span>
-              </button>
-
-              {onToggleStyle && activeView === 'edit' && (
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setShowFormatStripOverride(!showFormattingToolbar)}
-                  aria-label="Toggle formatting controls"
-                  aria-pressed={showFormattingToolbar}
-                  title="Formatting controls"
+        <div className="h-10 px-2.5 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="w-6 h-6 rounded-md bg-[#107c41] text-white flex items-center justify-center shadow-2xs flex-shrink-0">
+              <FileSpreadsheet size={13} />
+            </div>
+            <span className="font-mono font-bold text-xs text-[#0f5e32] bg-[#edf7f1] border border-[#107c41]/30 px-2 py-0.5 rounded tabular-nums flex-shrink-0">
+              {cellId}
+            </span>
+            {isPeeking ? (
+              <span className="text-xs font-mono text-slate-600 truncate">
+                {draft || <span className="text-slate-400 italic">empty</span>}
+              </span>
+            ) : (
+              (livePreview || (rawValue.startsWith('=') && calculatedValue !== undefined)) && (
+                <span
                   className={cn(
-                    'h-7 px-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer',
-                    showFormattingToolbar
-                      ? 'bg-slate-100 border-slate-300 text-slate-900'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    'text-xs font-mono tabular-nums truncate',
+                    livePreview?.isError ? 'text-rose-600 font-semibold' : 'text-[#107c41] font-semibold'
                   )}
                 >
-                  Aa
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsPeeking(true)}
-                aria-label="Peek sheet and headers"
-                title="Minimize editor to peek sheet & column headers"
-                className="h-7 px-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-[11px] font-medium inline-flex items-center gap-0.5 transition-colors cursor-pointer"
-              >
-                <ChevronDown size={13} />
-                <span>Peek</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsTall((prev) => !prev)}
-                aria-label={isTall ? 'Compact editor height' : 'Expand editor height'}
-                className="h-7 w-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-              >
-                {isTall ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            onClick={closeSheet}
-            aria-label="Cancel and close editor"
-            className={cn(
-              'h-7 w-7 flex items-center justify-center rounded-lg transition-colors cursor-pointer',
-              showGuardHighlight
-                ? 'bg-amber-100 text-rose-600 ring-2 ring-amber-400'
-                : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                  = {livePreview ? livePreview.value || '0' : calculatedValue}
+                </span>
+              )
             )}
-          >
-            <X size={16} />
-          </button>
+          </div>
+
+          <div className="flex items-center gap-1 flex-shrink-0">
+            {isPeeking ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIsPeeking(false)}
+                  aria-label="Show full editor"
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronUp size={13} />
+                  <span>Editor</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => commit()}
+                  aria-label="Done editing"
+                  className="h-8 px-2.5 rounded-lg bg-[#107c41] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Check size={13} />
+                  <span>Done</span>
+                </button>
+              </>
+            ) : (
+              <>
+                {isDirty && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={revertDraft}
+                    aria-label="Revert draft"
+                    title="Revert unsaved text"
+                    className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Revert</span>
+                  </button>
+                )}
+
+                {/* Live Sheet Range Pick Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleGridPickMode}
+                  aria-pressed={isPickingOnGrid}
+                  className={cn(
+                    'h-8 px-2 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41]',
+                    isPickingOnGrid
+                      ? 'bg-[#107c41] text-white shadow-xs'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  )}
+                >
+                  <Crosshair size={13} />
+                  <span>{isPickingOnGrid ? 'Picking' : 'Pick'}</span>
+                </button>
+
+                {onToggleStyle && activeView === 'edit' && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setShowFormatStripOverride(!showFormattingToolbar)}
+                    aria-label="Toggle formatting controls"
+                    aria-pressed={showFormattingToolbar}
+                    title="Formatting controls"
+                    className={cn(
+                      'h-8 px-2 rounded-lg text-xs font-semibold border inline-flex items-center gap-1 transition-colors cursor-pointer',
+                      showFormattingToolbar
+                        ? 'bg-[#edf7f1] border-[#107c41]/45 text-[#0f5e32]'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    )}
+                  >
+                    <Type size={13} />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsPeeking(true)}
+                  aria-label="Peek sheet and headers"
+                  title="Minimize editor to peek sheet & column headers"
+                  className="h-8 px-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <Eye size={13} />
+                  <span>Peek</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsTall((prev) => !prev)}
+                  aria-label={isTall ? 'Compact editor height' : 'Expand editor height'}
+                  className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  {isTall ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={closeSheet}
+              aria-label="Cancel and close editor"
+              className={cn(
+                'h-8 w-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer',
+                showGuardHighlight
+                  ? 'bg-amber-100 text-rose-600 ring-2 ring-amber-400'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+              )}
+            >
+              <X size={16} />
+            </button>
+          </div>
         </div>
       </div>
 
-      {!isPeeking && (
-        <>
-          {/* Top Text & Formatting Controls Strip (collapsible via Aa when keyboard is open) */}
-          {onToggleStyle && activeView === 'edit' && showFormattingToolbar && (
-            <div
-              aria-label="Text and cell formatting"
-              className="px-2.5 py-1.5 border-b border-slate-100 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0"
-            >
+      <AnimatePresence initial={false}>
+        {!isPeeking && (
+          <motion.div
+            key="editor-sheet-body"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          >
+            {/* Top Text & Formatting Controls Strip */}
+            <AnimatePresence initial={false}>
+              {onToggleStyle && activeView === 'edit' && showFormattingToolbar && (
+                <motion.div
+                  key="mobile-editor-format-strip"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden flex-shrink-0"
+                >
+                  <div
+                    aria-label="Text and cell formatting"
+                    className="px-2.5 py-1.5 border-b border-slate-200/70 bg-[#f6f8f7] flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+                  >
               {/* Font Style: Bold / Italic / Underline */}
               <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white divide-x divide-slate-200 flex-shrink-0">
                 <button
@@ -873,11 +907,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle bold"
                   aria-pressed={!!currentStyle?.bold}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.bold ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.bold ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <Bold size={13} />
+                  <Bold size={14} />
                 </button>
                 <button
                   type="button"
@@ -886,11 +920,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle italic"
                   aria-pressed={!!currentStyle?.italic}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.italic ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.italic ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <Italic size={13} />
+                  <Italic size={14} />
                 </button>
                 <button
                   type="button"
@@ -899,11 +933,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle underline"
                   aria-pressed={!!currentStyle?.underline}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.underline ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.underline ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <Underline size={13} />
+                  <Underline size={14} />
                 </button>
               </div>
 
@@ -916,11 +950,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Align left"
                   aria-pressed={currentStyle?.align === 'left'}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.align === 'left' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.align === 'left' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <AlignLeft size={13} />
+                  <AlignLeft size={14} />
                 </button>
                 <button
                   type="button"
@@ -929,11 +963,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Align center"
                   aria-pressed={currentStyle?.align === 'center'}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.align === 'center' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.align === 'center' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <AlignCenter size={13} />
+                  <AlignCenter size={14} />
                 </button>
                 <button
                   type="button"
@@ -942,11 +976,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Align right"
                   aria-pressed={currentStyle?.align === 'right'}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.align === 'right' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.align === 'right' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <AlignRight size={13} />
+                  <AlignRight size={14} />
                 </button>
               </div>
 
@@ -959,11 +993,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle wrap text"
                   aria-pressed={!!currentStyle?.wrapText}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.wrapText ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.wrapText ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <WrapText size={13} />
+                  <WrapText size={14} />
                 </button>
                 <button
                   type="button"
@@ -972,11 +1006,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle currency format"
                   aria-pressed={currentStyle?.format === 'currency'}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.format === 'currency' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.format === 'currency' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <DollarSign size={13} />
+                  <DollarSign size={14} />
                 </button>
                 <button
                   type="button"
@@ -985,11 +1019,11 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   aria-label="Toggle percent format"
                   aria-pressed={currentStyle?.format === 'percent'}
                   className={cn(
-                    'h-7 w-7 flex items-center justify-center transition-colors cursor-pointer',
-                    currentStyle?.format === 'percent' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                    'h-8 w-8 flex items-center justify-center transition-colors cursor-pointer',
+                    currentStyle?.format === 'percent' ? 'bg-[#107c41] text-white' : 'text-slate-600 hover:bg-slate-100'
                   )}
                 >
-                  <Percent size={13} />
+                  <Percent size={14} />
                 </button>
               </div>
 
@@ -1000,27 +1034,24 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => cycleSwatch('color', TEXT_COLOR_SWATCHES)}
                   aria-label="Cycle text color"
-                  className="h-7 px-2 flex items-center justify-center gap-1 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  className="h-8 px-2.5 flex flex-col items-center justify-center text-xs font-extrabold text-slate-700 hover:bg-slate-100 cursor-pointer"
                 >
+                  <span className="leading-none" style={{ color: currentStyle?.color || '#0f172a' }}>A</span>
                   <span
-                    className="underline decoration-2 underline-offset-2"
-                    style={{
-                      color: currentStyle?.color || '#0f172a',
-                      textDecorationColor: currentStyle?.color || '#2563eb',
-                    }}
-                  >
-                    A
-                  </span>
+                    className="w-3.5 h-1 rounded-xs mt-0.5"
+                    style={{ backgroundColor: currentStyle?.color || '#107c41' }}
+                  />
                 </button>
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => cycleSwatch('bg', FILL_COLOR_SWATCHES)}
                   aria-label="Cycle fill color"
-                  className="h-7 px-2 flex items-center justify-center gap-1 text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  className="h-8 px-2.5 flex flex-col items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
+                  <PaintBucket size={12} />
                   <span
-                    className="w-3.5 h-3.5 rounded-sm border border-slate-300"
+                    className="w-3.5 h-1 rounded-xs mt-0.5 border border-slate-300"
                     style={{ backgroundColor: currentStyle?.bg || '#ffffff' }}
                   />
                 </button>
@@ -1030,31 +1061,51 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={onClearFormats}
                     aria-label="Clear cell formatting"
-                    className="h-7 w-7 flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-slate-100 cursor-pointer"
+                    className="h-8 w-8 flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-slate-100 cursor-pointer"
                   >
-                    <Eraser size={13} />
+                    <Eraser size={14} />
                   </button>
                 )}
               </div>
-            </div>
-          )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          {showGuardHighlight && (
-            <div className="px-3 py-1 bg-amber-50 border-b border-amber-200 text-[11px] font-medium text-amber-900 flex items-center justify-between flex-shrink-0">
-              <span>Unsaved live edit in {cellId} — tap Done (✓) or Cancel (✕) first.</span>
-            </div>
-          )}
+            <AnimatePresence initial={false}>
+              {showGuardHighlight && (
+                <motion.div
+                  key="mobile-editor-guard-banner"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden flex-shrink-0"
+                >
+                  <div className="px-3 py-1 bg-amber-50 border-b border-amber-200 text-[11px] font-medium text-amber-900 flex items-center justify-between">
+                    <span>Unsaved live edit in {cellId} — tap Done (✓) or Cancel (✕) first.</span>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          {/* Body */}
-          {activeView === 'edit' ? (
-            <div className="flex-1 min-h-0 flex flex-col px-2.5 py-1.5 gap-1.5 overflow-y-auto overflow-x-hidden">
+            {/* Body */}
+            <motion.div
+              key={activeView}
+              initial={{ opacity: 0, y: 5 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 min-h-0 flex flex-col overflow-hidden"
+            >
+              {activeView === 'edit' ? (
+                <div className="flex-1 min-h-0 flex flex-col px-2.5 py-2 gap-1.5 overflow-y-auto overflow-x-hidden">
               {/* Contextual Row: Picking Banner (with Edit Ref vs + Multi toggle) / Autocomplete / Syntax Help */}
               {isPickingOnGrid ? (
                 <div
                   data-mobile-pick-banner="true"
-                  className="flex items-center justify-between gap-2 text-xs text-blue-800 bg-blue-50/90 border border-blue-200/80 px-2 py-1 rounded-lg flex-shrink-0"
+                  className="flex items-center justify-between gap-2 text-xs text-[#0f5e32] bg-[#edf7f1] border border-[#107c41]/30 px-2 py-1 rounded-lg flex-shrink-0"
                 >
-                  <div className="flex items-center gap-1 bg-white border border-blue-200 rounded-md p-0.5 flex-shrink-0">
+                  <div className="flex items-center gap-1 bg-white border border-[#107c41]/30 rounded-md p-0.5 flex-shrink-0">
                     <button
                       type="button"
                       data-mobile-pick-mode="replace"
@@ -1064,7 +1115,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       className={cn(
                         'h-6 px-2 rounded text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap',
                         pickMode === 'replace'
-                          ? 'bg-blue-600 text-white'
+                          ? 'bg-[#107c41] text-white'
                           : 'text-slate-600 hover:bg-slate-100'
                       )}
                     >
@@ -1079,7 +1130,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       className={cn(
                         'h-6 px-2 rounded text-[11px] font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer whitespace-nowrap',
                         pickMode === 'multi'
-                          ? 'bg-indigo-600 text-white'
+                          ? 'bg-[#107c41] text-white'
                           : 'text-slate-600 hover:bg-slate-100'
                       )}
                     >
@@ -1101,7 +1152,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   <button
                     type="button"
                     onClick={toggleGridPickMode}
-                    className="font-semibold text-blue-700 hover:underline whitespace-nowrap shrink-0 text-[11px] cursor-pointer"
+                    className="font-semibold text-[#107c41] hover:underline whitespace-nowrap shrink-0 text-[11px] cursor-pointer"
                   >
                     Done
                   </button>
@@ -1114,7 +1165,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       type="button"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => handleAutocompleteTap(fn)}
-                      className="h-7 px-2.5 rounded-md bg-blue-600 text-white font-mono text-xs font-semibold flex-shrink-0 active:bg-blue-700 cursor-pointer"
+                      className="h-7 px-2.5 rounded-md bg-[#107c41] text-white font-mono text-xs font-semibold flex-shrink-0 active:bg-[#0e6b38] cursor-pointer"
                     >
                       {fn}(
                     </button>
@@ -1122,7 +1173,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 </div>
               ) : activeFnHelp ? (
                 <div className="flex items-center gap-1 text-[11px] font-mono text-slate-600 overflow-x-auto no-scrollbar flex-shrink-0">
-                  <span className="font-bold text-blue-700">{activeFnHelp.name}(</span>
+                  <span className="font-bold text-[#107c41]">{activeFnHelp.name}(</span>
                   {activeFnHelp.definition.params.map((p, idx) => {
                     const isActive =
                       idx === Math.min(activeFnHelp.activeParamIndex, activeFnHelp.definition.params.length - 1);
@@ -1133,7 +1184,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       </span>
                     );
                   })}
-                  <span className="font-bold text-blue-700">)</span>
+                  <span className="font-bold text-[#107c41]">)</span>
                   <span className="font-sans text-slate-400 ml-1 truncate">— {activeFnHelp.definition.description}</span>
                 </div>
               ) : null}
@@ -1144,7 +1195,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                   data-mobile-refs-strip="true"
                   className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-shrink-0 py-0.5"
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 flex-shrink-0">
+                  <span className="text-[11px] font-semibold text-slate-500 flex-shrink-0">
                     Refs:
                   </span>
                   {formulaReferences.map((span, idx) => {
@@ -1155,7 +1206,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                         className={cn(
                           'inline-flex items-center rounded-md border text-[11px] font-mono flex-shrink-0 transition-all',
                           isTargeted
-                            ? 'bg-blue-50/90 border-blue-500 ring-1 ring-blue-500 shadow-2xs'
+                            ? 'bg-[#edf7f1] border-[#107c41] ring-1 ring-[#107c41] shadow-2xs'
                             : 'bg-white border-slate-200 hover:border-slate-300'
                         )}
                       >
@@ -1192,68 +1243,79 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
               )}
 
               {/* Original Excel 4-Mode $A$1 Reference Lock Strip */}
-              {draft.startsWith('=') && showLockModes && (
-                <div
-                  data-mobile-lock-panel="true"
-                  className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200 overflow-x-auto no-scrollbar flex-shrink-0"
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-700 mr-0.5 flex-shrink-0">
-                    Lock:
-                  </span>
-                  {(
-                    [
-                      { mode: 'absolute', sample: '$A$1', label: 'Both' },
-                      { mode: 'rowAbsolute', sample: 'A$1', label: 'Row' },
-                      { mode: 'colAbsolute', sample: '$A1', label: 'Col' },
-                      { mode: 'relative', sample: 'A1', label: 'None' },
-                    ] as const
-                  ).map((opt) => {
-                    const isActive = targetReference?.lockMode === opt.mode;
-                    return (
-                      <button
-                        key={opt.mode}
-                        type="button"
-                        data-mobile-lock-mode={opt.mode}
-                        aria-pressed={isActive}
-                        disabled={!targetReference && formulaReferences.length === 0}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSetRefLockMode(opt.mode)}
-                        className={cn(
-                          'h-6 px-2 rounded border text-[11px] font-mono font-semibold inline-flex items-center gap-1 flex-shrink-0 transition-colors cursor-pointer disabled:opacity-40',
-                          isActive
-                            ? 'bg-indigo-600 border-indigo-600 text-white'
-                            : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
-                        )}
-                      >
-                        <span>{opt.sample}</span>
-                        <span className="font-sans text-[10px] opacity-80">{opt.label}</span>
-                      </button>
-                    );
-                  })}
-                  {formulaReferences.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        data-mobile-lock-all="absolute"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSetAllRefsLockMode('absolute')}
-                        className="h-6 px-2 rounded border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/70 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
-                      >
-                        Lock All
-                      </button>
-                      <button
-                        type="button"
-                        data-mobile-lock-all="relative"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSetAllRefsLockMode('relative')}
-                        className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
-                      >
-                        Unlock All
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {draft.startsWith('=') && showLockModes && (
+                  <motion.div
+                    key="mobile-editor-lock-panel"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                    className="overflow-hidden flex-shrink-0"
+                  >
+                    <div
+                      data-mobile-lock-panel="true"
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200 overflow-x-auto no-scrollbar"
+                    >
+                      <span className="text-[11px] font-semibold text-indigo-700 mr-0.5 flex-shrink-0">
+                        Lock:
+                      </span>
+                      {(
+                        [
+                          { mode: 'absolute', sample: '$A$1', label: 'Both' },
+                          { mode: 'rowAbsolute', sample: 'A$1', label: 'Row' },
+                          { mode: 'colAbsolute', sample: '$A1', label: 'Col' },
+                          { mode: 'relative', sample: 'A1', label: 'None' },
+                        ] as const
+                      ).map((opt) => {
+                        const isActive = targetReference?.lockMode === opt.mode;
+                        return (
+                          <button
+                            key={opt.mode}
+                            type="button"
+                            data-mobile-lock-mode={opt.mode}
+                            aria-pressed={isActive}
+                            disabled={!targetReference && formulaReferences.length === 0}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSetRefLockMode(opt.mode)}
+                            className={cn(
+                              'h-6 px-2 rounded border text-[11px] font-mono font-semibold inline-flex items-center gap-1 flex-shrink-0 transition-colors cursor-pointer disabled:opacity-40',
+                              isActive
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
+                            )}
+                          >
+                            <span>{opt.sample}</span>
+                            <span className="font-sans text-[10px] opacity-80">{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                      {formulaReferences.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            data-mobile-lock-all="absolute"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSetAllRefsLockMode('absolute')}
+                            className="h-6 px-2 rounded border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/70 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                          >
+                            Lock All
+                          </button>
+                          <button
+                            type="button"
+                            data-mobile-lock-all="relative"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => handleSetAllRefsLockMode('relative')}
+                            className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                          >
+                            Unlock All
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Formula Format Warning / Quick-Fix Strip */}
               {(primaryDiagnostic || errorExplanation) && (
@@ -1297,64 +1359,79 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 </div>
               )}
 
-              {/* Calm Input Box */}
-              <textarea
-                ref={inputRef}
-                aria-label="Cell formula or value"
-                value={draft}
-                onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
-                onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
-                onKeyDown={(e) => {
-                  if (e.key === 'F4' && draft.startsWith('=')) {
-                    e.preventDefault();
-                    handleToggleRefAbsolutism();
-                    return;
-                  }
-                  if (e.key === 'Enter' && e.altKey) {
-                    e.preventDefault();
-                    const el = e.currentTarget;
-                    const start = el.selectionStart ?? draft.length;
-                    const end = el.selectionEnd ?? start;
-                    const next = `${draft.slice(0, start)}\n${draft.slice(end)}`;
-                    const nextPos = start + 1;
+              {/* Excel Formula Bar Input Row with fx Launcher */}
+              <div className="flex items-stretch gap-1.5 flex-1 flex-shrink-0">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setActiveView('functions');
+                    onViewChange?.('functions');
+                  }}
+                  aria-label="Insert function"
+                  title="Insert Excel function (fx)"
+                  className="w-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#edf7f1] hover:border-[#107c41]/40 text-[#107c41] flex flex-col items-center justify-center gap-0.5 flex-shrink-0 cursor-pointer"
+                >
+                  <FunctionSquare size={16} />
+                </button>
+                <textarea
+                  ref={inputRef}
+                  aria-label="Cell formula or value"
+                  value={draft}
+                  onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
+                  onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'F4' && draft.startsWith('=')) {
+                      e.preventDefault();
+                      handleToggleRefAbsolutism();
+                      return;
+                    }
+                    if (e.key === 'Enter' && e.altKey) {
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      const start = el.selectionStart ?? draft.length;
+                      const end = el.selectionEnd ?? start;
+                      const next = `${draft.slice(0, start)}\n${draft.slice(end)}`;
+                      const nextPos = start + 1;
+                      setDraft(next);
+                      setCursorPos(nextPos);
+                      publishSession(next, nextPos, isPickingOnGrid);
+                      requestAnimationFrame(() => {
+                        try {
+                          el.setSelectionRange(nextPos, nextPos);
+                        } catch {
+                          // ignore
+                        }
+                      });
+                      return;
+                    }
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      commit('down');
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      handleEscape();
+                    }
+                  }}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    const pos = e.target.selectionStart ?? next.length;
                     setDraft(next);
-                    setCursorPos(nextPos);
-                    publishSession(next, nextPos, isPickingOnGrid);
-                    requestAnimationFrame(() => {
-                      try {
-                        el.setSelectionRange(nextPos, nextPos);
-                      } catch {
-                        // ignore
-                      }
-                    });
-                    return;
-                  }
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    commit('down');
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    handleEscape();
-                  }
-                }}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  const pos = e.target.selectionStart ?? next.length;
-                  setDraft(next);
-                  setCursorPos(pos);
-                  publishSession(next, pos, isPickingOnGrid);
-                }}
-                placeholder="Enter value or =formula..."
-                className={cn(
-                  'w-full flex-1 flex-shrink-0 p-2 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none leading-relaxed',
-                  isCompactKeyboardViewport ? 'min-h-[48px]' : 'min-h-[56px]'
-                )}
-                style={{ fontSize: '16px' }}
-                spellCheck={false}
-                autoComplete="off"
-              />
+                    setCursorPos(pos);
+                    publishSession(next, pos, isPickingOnGrid);
+                  }}
+                  placeholder="Enter value or =formula..."
+                  className={cn(
+                    'w-full flex-1 p-2.5 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-[#107c41] focus:ring-2 focus:ring-[#107c41]/15 outline-none resize-none leading-relaxed',
+                    isCompactKeyboardViewport ? 'min-h-[48px]' : 'min-h-[56px]'
+                  )}
+                  style={{ fontSize: '16px' }}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </div>
 
-              {/* Single Quiet Helper Bar: Operators + Smart Range + fx Functions */}
+              {/* Operator Chips + Reference Lock + Smart Range */}
               <div className="flex items-center justify-between gap-2 flex-shrink-0">
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
                   {draft.startsWith('=') && (
@@ -1401,9 +1478,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                           insertToken(suggestedRange);
                         }
                       }}
-                      className="h-8 px-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-mono text-xs font-semibold flex-shrink-0 inline-flex items-center gap-1 active:bg-emerald-100 cursor-pointer"
+                      className="h-8 px-2.5 rounded-lg bg-[#edf7f1] border border-[#107c41]/35 text-[#0f5e32] font-mono text-xs font-semibold flex-shrink-0 inline-flex items-center gap-1 active:bg-[#d8efe2] cursor-pointer"
                     >
-                      <Sparkles size={11} />
+                      <Sparkles size={11} className="text-[#107c41]" />
                       {draft.startsWith('=') ? suggestedRange : `SUM(${suggestedRange})`}
                     </button>
                   )}
@@ -1414,9 +1491,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => insertToken(chip)}
                       className={cn(
-                        'h-8 min-w-[30px] px-2 rounded-lg font-mono text-xs font-semibold flex-shrink-0 border transition-colors cursor-pointer',
+                        'h-8 min-w-[32px] px-2 rounded-lg font-mono text-xs font-semibold flex-shrink-0 border transition-colors cursor-pointer',
                         chip === '='
-                          ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
+                          ? 'bg-[#edf7f1] border-[#107c41]/35 text-[#0f5e32] active:bg-[#d8efe2]'
                           : 'bg-white border-slate-200 text-slate-700 active:bg-slate-100'
                       )}
                     >
@@ -1432,9 +1509,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                     setActiveView('functions');
                     onViewChange?.('functions');
                   }}
-                  className="h-8 px-2.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 hover:bg-blue-100/70 transition-colors cursor-pointer whitespace-nowrap"
+                  className="h-8 px-2.5 rounded-lg bg-[#edf7f1] border border-[#107c41]/35 text-[#0f5e32] text-xs font-semibold inline-flex items-center gap-1.5 flex-shrink-0 hover:bg-[#d8efe2] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <FunctionSquare size={13} />
+                  <FunctionSquare size={13} className="text-[#107c41]" />
                   <span>Functions</span>
                 </button>
               </div>
@@ -1449,7 +1526,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                     setActiveView('edit');
                     onViewChange?.('edit');
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#107c41] hover:text-[#0f5e32] cursor-pointer"
                 >
                   <ArrowLeft size={14} />
                   <span>Back to Editor</span>
@@ -1466,9 +1543,10 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
               />
             </div>
           )}
+          </motion.div>
 
           {/* Clean Action Footer */}
-          <div className="px-2.5 py-1.5 border-t border-slate-100 bg-slate-50/70 flex items-center gap-2 flex-shrink-0">
+          <div className="px-2.5 py-2 border-t border-slate-200/70 bg-[#f6f8f7] flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1479,7 +1557,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 onViewChange?.('edit');
                 inputRef.current?.focus();
               }}
-              className="min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white text-slate-600 font-medium text-xs inline-flex items-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-slate-600 font-medium text-xs inline-flex items-center gap-1 active:bg-slate-100 cursor-pointer"
             >
               <Trash2 size={14} />
               <span>Clear</span>
@@ -1487,7 +1565,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
             <button
               type="button"
               onClick={() => commit('down')}
-              className="min-h-[36px] flex-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
             >
               <ArrowDown size={14} />
               <span>Row</span>
@@ -1495,7 +1573,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
             <button
               type="button"
               onClick={() => commit('right')}
-              className="min-h-[36px] flex-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
             >
               <ArrowRight size={14} />
               <span>Col</span>
@@ -1504,7 +1582,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
               type="button"
               onClick={() => commit()}
               className={cn(
-                'min-h-[36px] px-4 rounded-lg bg-blue-600 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 active:bg-blue-700 cursor-pointer shadow-xs',
+                'min-h-[40px] px-4 rounded-xl bg-[#107c41] text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 active:bg-[#0e6b38] cursor-pointer shadow-xs',
                 showGuardHighlight && 'ring-2 ring-amber-400 ring-offset-1'
               )}
             >
@@ -1512,8 +1590,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
               <span>Done</span>
             </button>
           </div>
-        </>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 };

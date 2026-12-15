@@ -57,7 +57,7 @@ const ContextSubmenuPortal: React.FC<{
       ref={submenuRef}
       role="menu"
       data-submenu-portal="true"
-      className="fixed z-[10001] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 text-xs space-y-0.5 overflow-y-auto scrollbar-thin"
+      className="fixed z-[10001] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 text-xs space-y-0.5 overflow-y-auto scrollbar-thin transition-[opacity,transform] duration-150 ease-out"
       style={{
         top: pos.top,
         left: pos.left,
@@ -66,6 +66,7 @@ const ContextSubmenuPortal: React.FC<{
         maxWidth: 'calc(100vw - 16px)',
         transformOrigin: pos.transformOrigin,
         opacity: pos.ready ? 1 : 0,
+        transform: pos.ready ? 'scale(1)' : 'scale(0.96)',
         pointerEvents: pos.ready ? 'auto' : 'none',
       }}
       onMouseEnter={onMouseEnter}
@@ -290,13 +291,14 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
       ref={menuRef}
       role="menu"
       aria-label={`Cell ${cellId} context menu`}
-      className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 w-[224px] max-w-[calc(100vw-16px)] overflow-y-auto scrollbar-thin text-xs text-slate-700 select-none"
+      className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-xl ring-1 ring-black/5 p-1 w-[224px] max-w-[calc(100vw-16px)] overflow-y-auto scrollbar-thin text-xs text-slate-700 select-none transition-[opacity,transform] duration-150 ease-out"
       style={{
         top: menuPosition?.top ?? 8,
         left: menuPosition?.left ?? 8,
         maxHeight: menuPosition?.maxHeight ?? 400,
         transformOrigin: menuPosition?.transformOrigin ?? 'top left',
         opacity: menuPosition?.ready ? 1 : 0,
+        transform: menuPosition?.ready ? 'scale(1)' : 'scale(0.96)',
       }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}

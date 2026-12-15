@@ -1310,7 +1310,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               lastReportedLiveEditRef.current = null;
               onOpenMobileEditor();
             }}
-            className="md:hidden px-2.5 h-7 rounded-md bg-blue-50 text-blue-700 font-semibold text-xs flex-shrink-0 active:bg-blue-100 cursor-pointer"
+            className="md:hidden px-2.5 h-7 rounded-md bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] font-semibold text-xs flex-shrink-0 active:bg-[#d8efe2] cursor-pointer"
           >
             Expand
           </button>
@@ -1409,7 +1409,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
       {/* Non-Shifting Overlay Shelf for Mobile Operator Strip & Collapsed Formula Diagnostics */}
       {(showMobileOperatorShelf || hasCollapsedDiagnostic) && (
-        <div className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md">
+        <div className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md animate-banner-down">
           {showMobileOperatorShelf && (
             <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/95">
               <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
@@ -1521,7 +1521,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       {isExpanded && (
         <div
           data-expanded-formula-panel="true"
-          className="hidden md:flex flex-col lg:flex-row gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/70 max-h-[42vh] overflow-hidden"
+          className="hidden md:flex flex-col lg:flex-row gap-3 px-4 py-3 border-t border-slate-100 bg-slate-50/70 max-h-[42vh] overflow-hidden animate-panel-enter"
         >
           {/* Left: Expanded Multiline Editing Box */}
           <div className="flex-1 flex flex-col gap-2 min-w-0">

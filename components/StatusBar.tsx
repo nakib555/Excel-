@@ -135,7 +135,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
             </span>
             {stats.hasNumeric && (
               <span className="text-slate-500 shrink-0">
-                Sum <strong className="text-blue-700">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+                Sum <strong className="text-[#0f5e32]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
               </span>
             )}
           </>
@@ -174,7 +174,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
             onClick={onToggleGridlines}
             className={cn(
               'p-1 rounded transition-colors cursor-pointer',
-              showGridlines ? 'text-blue-700 bg-blue-50' : 'text-slate-500 hover:bg-slate-100'
+              showGridlines ? 'text-[#0f5e32] bg-[#edf7f1]' : 'text-slate-500 hover:bg-slate-100'
             )}
           >
             <Grid3X3 size={13} />
@@ -187,7 +187,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               type="button"
               aria-label="Resize active cell"
               onClick={onToggleMobileResize}
-              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors cursor-pointer"
+              className="p-1 text-[#107c41] hover:bg-[#edf7f1] md:text-blue-600 md:hover:bg-blue-50 rounded transition-colors cursor-pointer"
             >
               <Scaling size={14} />
             </button>

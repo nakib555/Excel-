@@ -225,15 +225,31 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
     }, [activeCell, activeSheetId, setSheets]);
 
     const handleUnhideRow = useCallback(() => {
-        const p = activeCell ? parseCellId(activeCell) : null;
-        if (!p) return;
+        const targets = activeSheet.selectionRange && activeSheet.selectionRange.length > 0
+            ? activeSheet.selectionRange
+            : (activeCell ? [activeCell] : []);
+        const selectedRows = new Set<number>();
+        targets.forEach(id => {
+            const parsed = parseCellId(id);
+            if (parsed) selectedRows.add(parsed.row);
+        });
+
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
             const nextHeights = { ...s.rowHeights };
-            delete nextHeights[p.row];
+            const hiddenSelected = Array.from(selectedRows).filter(r => nextHeights[r] === 0);
+            if (hiddenSelected.length > 0) {
+                hiddenSelected.forEach(r => { delete nextHeights[r]; });
+            } else {
+                Object.keys(nextHeights).forEach(key => {
+                    if (nextHeights[Number(key)] === 0) {
+                        delete nextHeights[Number(key)];
+                    }
+                });
+            }
             return { ...s, rowHeights: nextHeights };
         }));
-    }, [activeCell, activeSheetId, setSheets]);
+    }, [activeCell, activeSheet.selectionRange, activeSheetId, setSheets]);
 
     const handleHideCol = useCallback(() => {
         const p = activeCell ? parseCellId(activeCell) : null;
@@ -246,16 +262,31 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
     }, [activeCell, activeSheetId, setSheets]);
 
     const handleUnhideCol = useCallback(() => {
-        const p = activeCell ? parseCellId(activeCell) : null;
-        if (!p) return;
-        const colChar = numToChar(p.col);
+        const targets = activeSheet.selectionRange && activeSheet.selectionRange.length > 0
+            ? activeSheet.selectionRange
+            : (activeCell ? [activeCell] : []);
+        const selectedCols = new Set<string>();
+        targets.forEach(id => {
+            const parsed = parseCellId(id);
+            if (parsed) selectedCols.add(numToChar(parsed.col));
+        });
+
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
             const nextWidths = { ...s.columnWidths };
-            delete nextWidths[colChar];
+            const hiddenSelected = Array.from(selectedCols).filter(c => nextWidths[c] === 0);
+            if (hiddenSelected.length > 0) {
+                hiddenSelected.forEach(c => { delete nextWidths[c]; });
+            } else {
+                Object.keys(nextWidths).forEach(key => {
+                    if (nextWidths[key] === 0) {
+                        delete nextWidths[key];
+                    }
+                });
+            }
             return { ...s, columnWidths: nextWidths };
         }));
-    }, [activeCell, activeSheetId, setSheets]);
+    }, [activeCell, activeSheet.selectionRange, activeSheetId, setSheets]);
 
     return { 
         handleColumnResize, 

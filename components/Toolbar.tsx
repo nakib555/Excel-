@@ -1,4 +1,5 @@
 import React, { useState, memo, useEffect, useRef, lazy, Suspense } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles,
   Undo2,
@@ -308,10 +309,10 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   }
                 }}
                 className={cn(
-                  'h-full px-2 lg:px-2.5 text-[13px] font-medium transition-colors border-b-2 whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-slate-50',
+                  'relative h-full px-2 lg:px-2.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-slate-50',
                   isActive
-                    ? 'border-blue-600 text-blue-700 font-semibold'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50',
+                    ? 'text-blue-700 font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50',
                   m === 'Table' && !isActive && 'text-blue-600'
                 )}
               >
@@ -319,6 +320,13 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   {icon}
                 </span>
                 <span>{m}</span>
+                {isActive && (
+                  <motion.span
+                    layoutId="desktopToolbarModeUnderline"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-600"
+                  />
+                )}
               </button>
             );
           })}
@@ -377,8 +385,24 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
       </div>
 
       {/* Tier 2: Single-Row Contextual Tool Strip (Tablet & Desktop) */}
-      {!stripCollapsed && (
-        <div className="hidden md:flex h-12 bg-slate-50/90 border-b border-slate-200 px-3 md:px-4 items-center gap-1 overflow-x-auto no-scrollbar">
+      <AnimatePresence initial={false}>
+        {!stripCollapsed && (
+          <motion.div
+            key="desktop-toolbar-strip"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 48 }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="hidden md:block overflow-hidden bg-slate-50/90 border-b border-slate-200"
+          >
+            <div className="h-12 px-3 md:px-4 flex items-center overflow-x-auto no-scrollbar">
+              <motion.div
+                key={mode}
+                initial={{ opacity: 0, y: 3 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="flex items-center gap-1 flex-nowrap w-full"
+              >
           {mode === 'Format' && (
             <>
               <ToolIconBtn onClick={onCut} title="Cut (Ctrl+X)">
@@ -1157,8 +1181,11 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               </ToolIconBtn>
             </>
           )}
-        </div>
-      )}
+              </motion.div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 };

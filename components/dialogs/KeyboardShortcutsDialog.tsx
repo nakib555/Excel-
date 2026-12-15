@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Keyboard, 
   Search, 
@@ -122,22 +123,33 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
         });
     }, [searchQuery, selectedCategory]);
 
-    if (!isOpen) return null;
+    if (typeof document === 'undefined') return null;
 
     return createPortal(
-        <div
-            onMouseDown={backdropHandlers.onMouseDown}
-            onClick={backdropHandlers.onClick}
-            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150"
-        >
-            <div 
-                ref={dialogRef}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Keyboard Shortcuts"
-                className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden ring-1 ring-black/5 animate-in zoom-in-95 duration-150"
-                onClick={(e) => e.stopPropagation()}
-            >
+        <AnimatePresence>
+            {isOpen && (
+                <motion.div
+                    key="keyboard-shortcuts-backdrop"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                    onMouseDown={backdropHandlers.onMouseDown}
+                    onClick={backdropHandlers.onClick}
+                    className="fixed inset-0 z-[10000] flex items-center justify-center p-3 md:p-6 bg-slate-900/60 backdrop-blur-xs"
+                >
+                    <motion.div 
+                        ref={dialogRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Keyboard Shortcuts"
+                        initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        className="bg-white rounded-2xl shadow-2xl border border-slate-200/90 w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden ring-1 ring-black/5"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                 {/* Header */}
                 <div className="p-4 md:p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                     <div className="flex items-center gap-3">
@@ -266,8 +278,10 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                         Got it
                     </button>
                 </div>
-            </div>
-        </div>,
+                    </motion.div>
+                </motion.div>
+            )}
+        </AnimatePresence>,
         document.body
     );
 };

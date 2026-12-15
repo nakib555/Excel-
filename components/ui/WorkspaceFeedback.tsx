@@ -1,6 +1,7 @@
 import React, { useState, useCallback, createContext, useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { cn, useOverlayLayer, useBackdropDismiss } from '../../utils';
 
 export type ToastVariant = 'info' | 'success' | 'warning' | 'error';
@@ -121,72 +122,89 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
       {children}
 
       {/* Toasts Portal */}
-      {toasts.length > 0 &&
+      {typeof document !== 'undefined' &&
         createPortal(
           <div className="fixed bottom-14 right-3 md:right-5 z-[9999] flex flex-col gap-2 max-w-sm w-[calc(100vw-24px)] sm:w-auto pointer-events-none">
-            {toasts.map((t) => {
-              const Icon =
-                t.variant === 'success'
-                  ? CheckCircle2
-                  : t.variant === 'warning'
-                    ? AlertTriangle
-                    : t.variant === 'error'
-                      ? AlertCircle
-                      : Info;
-              return (
-                <div
-                  key={t.id}
-                  role="status"
-                  className={cn(
-                    'pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border shadow-elevation bg-white text-slate-800 text-xs font-medium animate-in fade-in slide-in-from-bottom-2 duration-150',
-                    t.variant === 'success' && 'border-emerald-200',
-                    t.variant === 'warning' && 'border-amber-200',
-                    t.variant === 'error' && 'border-red-200',
-                    t.variant === 'info' && 'border-slate-200'
-                  )}
-                >
-                  <Icon
-                    size={16}
+            <AnimatePresence initial={false}>
+              {toasts.map((t) => {
+                const Icon =
+                  t.variant === 'success'
+                    ? CheckCircle2
+                    : t.variant === 'warning'
+                      ? AlertTriangle
+                      : t.variant === 'error'
+                        ? AlertCircle
+                        : Info;
+                return (
+                  <motion.div
+                    key={t.id}
+                    layout
+                    initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    role="status"
                     className={cn(
-                      'shrink-0',
-                      t.variant === 'success' && 'text-emerald-600',
-                      t.variant === 'warning' && 'text-amber-600',
-                      t.variant === 'error' && 'text-red-600',
-                      t.variant === 'info' && 'text-blue-600'
+                      'pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border shadow-elevation bg-white text-slate-800 text-xs font-medium',
+                      t.variant === 'success' && 'border-emerald-200',
+                      t.variant === 'warning' && 'border-amber-200',
+                      t.variant === 'error' && 'border-red-200',
+                      t.variant === 'info' && 'border-slate-200'
                     )}
-                  />
-                  <span className="flex-1 leading-snug">{t.message}</span>
-                  <button
-                    type="button"
-                    onClick={() => dismissToast(t.id)}
-                    className="p-1 text-slate-400 hover:text-slate-600 rounded-md"
-                    aria-label="Dismiss notice"
                   >
-                    <X size={14} />
-                  </button>
-                </div>
-              );
-            })}
+                    <Icon
+                      size={16}
+                      className={cn(
+                        'shrink-0',
+                        t.variant === 'success' && 'text-emerald-600',
+                        t.variant === 'warning' && 'text-amber-600',
+                        t.variant === 'error' && 'text-red-600',
+                        t.variant === 'info' && 'text-blue-600'
+                      )}
+                    />
+                    <span className="flex-1 leading-snug">{t.message}</span>
+                    <button
+                      type="button"
+                      onClick={() => dismissToast(t.id)}
+                      className="p-1 text-slate-400 hover:text-slate-600 rounded-md transition-colors"
+                      aria-label="Dismiss notice"
+                    >
+                      <X size={14} />
+                    </button>
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
           </div>,
           document.body
         )}
 
       {/* Prompt Modal */}
-      {promptState &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150"
-            onMouseDown={promptBackdropHandlers.onMouseDown}
-            onClick={promptBackdropHandlers.onClick}
-          >
-            <div
-              ref={promptRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={promptState.title}
-              className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
-              onClick={(e) => e.stopPropagation()}
-            >
+          <AnimatePresence>
+            {promptState && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+                onMouseDown={promptBackdropHandlers.onMouseDown}
+                onClick={promptBackdropHandlers.onClick}
+              >
+                <motion.div
+                  ref={promptRef}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={promptState.title}
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
+                  onClick={(e) => e.stopPropagation()}
+                >
               <div className="flex items-start justify-between gap-3 mb-2">
                 <h3 className="font-display font-semibold text-base text-slate-900">{promptState.title}</h3>
                 <button
@@ -236,27 +254,39 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
                   {promptState.confirmLabel || 'Apply'}
                 </button>
               </div>
-            </div>
-          </div>,
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body
         )}
 
       {/* Confirm Modal */}
-      {confirmState &&
+      {typeof document !== 'undefined' &&
         createPortal(
-          <div
-            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-150"
-            onMouseDown={confirmBackdropHandlers.onMouseDown}
-            onClick={confirmBackdropHandlers.onClick}
-          >
-            <div
-              ref={confirmRef}
-              role="dialog"
-              aria-modal="true"
-              aria-label={confirmState.title}
-              className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
-              onClick={(e) => e.stopPropagation()}
-            >
+          <AnimatePresence>
+            {confirmState && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+                onMouseDown={confirmBackdropHandlers.onMouseDown}
+                onClick={confirmBackdropHandlers.onClick}
+              >
+                <motion.div
+                  ref={confirmRef}
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={confirmState.title}
+                  initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="bg-white rounded-2xl border border-slate-200 shadow-elevation w-full max-w-sm p-5"
+                  onClick={(e) => e.stopPropagation()}
+                >
               <div className="flex items-start justify-between gap-3 mb-2">
                 <h3 className="font-display font-semibold text-base text-slate-900">{confirmState.title}</h3>
                 <button
@@ -291,8 +321,10 @@ export const WorkspaceFeedbackProvider: React.FC<{ children: React.ReactNode }> 
                   {confirmState.confirmLabel || 'Confirm'}
                 </button>
               </div>
-            </div>
-          </div>,
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
           document.body
         )}
     </WorkspaceFeedbackContext.Provider>

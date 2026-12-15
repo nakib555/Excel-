@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
+  Home,
   Bold,
   Italic,
   Underline,
@@ -16,6 +18,7 @@ import {
   ArrowUpAZ,
   Filter,
   Plus,
+  Minus,
   PlusCircle,
   Trash2,
   MoveHorizontal,
@@ -30,6 +33,7 @@ import {
   Layers,
   Copy,
   Clipboard,
+  ClipboardList,
   Scissors,
   CheckSquare,
   MessageSquare,
@@ -52,6 +56,7 @@ import {
   FunctionSquare,
   CopyMinus,
   Paintbrush,
+  PaintBucket,
   Link2,
   SplitSquareHorizontal,
   Table2,
@@ -78,6 +83,7 @@ import {
   FileSpreadsheet,
   MousePointerClick,
   ChevronDown,
+  ChevronUp,
   Merge,
   ArrowLeftRight,
   Highlighter,
@@ -87,6 +93,16 @@ import {
   ZoomOut,
   ShieldCheck,
   Ban,
+  Check,
+  FlipHorizontal2,
+  CopyCheck,
+  StickyNote,
+  Calculator,
+  TrendingUp,
+  TrendingDown,
+  Equal,
+  Calendar,
+  Lock,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
 import { cn, useOverlayLayer } from '../utils';
@@ -185,8 +201,8 @@ interface MobileToolsDrawerProps {
   onToggleFreezeHeaderRow?: () => void;
 }
 
-const FILL_SWATCHES = ['transparent', '#ffffff', '#eff6ff', '#ecfdf5', '#fef3c7', '#fee2e2', '#0f172a', '#2563eb'];
-const FONT_SWATCHES = ['#0f172a', '#475569', '#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#ffffff'];
+const FILL_SWATCHES = ['transparent', '#ffffff', '#edf7f1', '#eff6ff', '#fef3c7', '#fee2e2', '#0f172a', '#107c41'];
+const FONT_SWATCHES = ['#0f172a', '#475569', '#107c41', '#2563eb', '#d97706', '#dc2626', '#7c3aed', '#ffffff'];
 const FONTS = ['DM Sans', 'Plus Jakarta Sans', 'JetBrains Mono', 'Arial', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana'];
 const FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 36];
 
@@ -206,7 +222,7 @@ const NUMBER_FORMATS: { id: NonNullable<CellStyle['format']>; label: string }[] 
 
 const BORDER_COLOR_SWATCHES = [
   '#0f172a', '#475569', '#dc2626', '#ea580c', '#d97706',
-  '#16a34a', '#0284c7', '#2563eb', '#7c3aed', '#db2777',
+  '#107c41', '#0284c7', '#2563eb', '#7c3aed', '#db2777',
 ];
 
 const BORDER_LINE_STYLES: { id: LineStyle; label: string }[] = [
@@ -220,16 +236,16 @@ const BORDER_LINE_STYLES: { id: LineStyle; label: string }[] = [
 const BORDER_PLACEMENTS: { id: BorderPlacement; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'outside', label: 'Outer' },
-  { id: 'thick-outside', label: 'Thick Outer' },
+  { id: 'thick-outside', label: 'Thick Box' },
   { id: 'bottom', label: 'Bottom' },
   { id: 'thick-bottom', label: 'Thick Btm' },
-  { id: 'bottom-double', label: 'Double Btm' },
+  { id: 'bottom-double', label: 'Dbl Btm' },
   { id: 'top', label: 'Top' },
   { id: 'left', label: 'Left' },
   { id: 'right', label: 'Right' },
   { id: 'top-bottom', label: 'Top & Btm' },
   { id: 'top-double-bottom', label: 'Top & Dbl' },
-  { id: 'none', label: 'None' },
+  { id: 'none', label: 'No Border' },
 ];
 
 const CELL_STYLE_CATEGORIES: {
@@ -298,7 +314,7 @@ const CELL_STYLE_CATEGORIES: {
   },
 ];
 
-const CF_BAR_COLORS = ['#2563eb', '#10b981', '#ef4444', '#f59e0b', '#06b6d4', '#8b5cf6'];
+const CF_BAR_COLORS = ['#107c41', '#2563eb', '#ef4444', '#f59e0b', '#06b6d4', '#8b5cf6'];
 const CF_COLOR_SCALES = [
   ['#93c5fd', '#dbeafe', '#2563eb', '#ffffff'],
   ['#86efac', '#fef08a', '#fca5a5', '#ffffff'],
@@ -310,12 +326,148 @@ const CF_COLOR_SCALES = [
   ['#fef08a', '#86efac', '#ffffff', '#ffffff'],
 ];
 
+const BorderGlyph: React.FC<{ placement: BorderPlacement; color?: string }> = ({
+  placement,
+  color = '#1e293b',
+}) => {
+  const guide = '#cbd5e1';
+  const active = placement === 'none' ? '#dc2626' : color;
+  const thick = placement === 'thick-outside' || placement === 'thick-bottom' ? 2.4 : 1.5;
+
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+      <rect x="2" y="2" width="14" height="14" stroke={guide} strokeWidth="1" strokeDasharray="1.5 1.5" />
+      <line x1="9" y1="2" x2="9" y2="16" stroke={guide} strokeWidth="1" strokeDasharray="1.5 1.5" />
+      <line x1="2" y1="9" x2="16" y2="9" stroke={guide} strokeWidth="1" strokeDasharray="1.5 1.5" />
+      {(placement === 'all' || placement === 'outside' || placement === 'thick-outside') && (
+        <rect x="2" y="2" width="14" height="14" stroke={active} strokeWidth={thick} />
+      )}
+      {placement === 'all' && (
+        <>
+          <line x1="9" y1="2" x2="9" y2="16" stroke={active} strokeWidth="1.25" />
+          <line x1="2" y1="9" x2="16" y2="9" stroke={active} strokeWidth="1.25" />
+        </>
+      )}
+      {(placement === 'bottom' || placement === 'thick-bottom' || placement === 'top-bottom') && (
+        <line x1="2" y1="16" x2="16" y2="16" stroke={active} strokeWidth={thick} />
+      )}
+      {(placement === 'bottom-double' || placement === 'top-double-bottom') && (
+        <>
+          <line x1="2" y1="14" x2="16" y2="14" stroke={active} strokeWidth="1.1" />
+          <line x1="2" y1="16.5" x2="16" y2="16.5" stroke={active} strokeWidth="1.1" />
+        </>
+      )}
+      {(placement === 'top' || placement === 'top-bottom' || placement === 'top-double-bottom') && (
+        <line x1="2" y1="2" x2="16" y2="2" stroke={active} strokeWidth="1.5" />
+      )}
+      {placement === 'left' && <line x1="2" y1="2" x2="2" y2="16" stroke={active} strokeWidth="1.6" />}
+      {placement === 'right' && <line x1="16" y1="2" x2="16" y2="16" stroke={active} strokeWidth="1.6" />}
+      {placement === 'none' && (
+        <>
+          <line x1="4" y1="4" x2="14" y2="14" stroke={active} strokeWidth="1.5" strokeLinecap="round" />
+          <line x1="14" y1="4" x2="4" y2="14" stroke={active} strokeWidth="1.5" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+};
+
+const LineStyleGlyph: React.FC<{ lineStyle: LineStyle }> = ({ lineStyle }) => (
+  <svg width="24" height="10" viewBox="0 0 24 10" fill="none" aria-hidden="true">
+    {lineStyle === 'double' ? (
+      <>
+        <line x1="1" y1="3.2" x2="23" y2="3.2" stroke="currentColor" strokeWidth="1.2" />
+        <line x1="1" y1="6.8" x2="23" y2="6.8" stroke="currentColor" strokeWidth="1.2" />
+      </>
+    ) : (
+      <line
+        x1="1"
+        y1="5"
+        x2="23"
+        y2="5"
+        stroke="currentColor"
+        strokeWidth={lineStyle === 'thick' ? 2.8 : lineStyle === 'medium' ? 1.8 : 1.1}
+        strokeDasharray={lineStyle === 'dashed' ? '3.5 2' : undefined}
+      />
+    )}
+  </svg>
+);
+
+const DecimalGlyph: React.FC<{ direction: 'increase' | 'decrease' }> = ({ direction }) => (
+  <svg width="18" height="16" viewBox="0 0 18 16" fill="none" aria-hidden="true">
+    <text x="1" y="8" fontSize="6.5" fontWeight="700" fontFamily="monospace" fill="currentColor">
+      {direction === 'increase' ? '.00' : '.0'}
+    </text>
+    <path
+      d={direction === 'increase' ? 'M3 12.5H13M13 12.5L10.5 10.5M13 12.5L10.5 14.5' : 'M15 12.5H5M5 12.5L7.5 10.5M5 12.5L7.5 14.5'}
+      stroke="#107c41"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const SparklineGlyph: React.FC<{ kind: SparklineType }> = ({ kind }) => (
+  <svg width="20" height="16" viewBox="0 0 20 16" fill="none" aria-hidden="true">
+    {kind === 'line' && (
+      <polyline points="2,12 6,7 10,10 14,4 18,6" stroke="#107c41" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    )}
+    {kind === 'column' && (
+      <>
+        <rect x="2" y="9" width="3" height="5" rx="0.5" fill="#107c41" />
+        <rect x="6.5" y="5" width="3" height="9" rx="0.5" fill="#107c41" />
+        <rect x="11" y="7" width="3" height="7" rx="0.5" fill="#107c41" />
+        <rect x="15.5" y="3" width="3" height="11" rx="0.5" fill="#107c41" />
+      </>
+    )}
+    {kind === 'winloss' && (
+      <>
+        <line x1="1" y1="8" x2="19" y2="8" stroke="#94a3b8" strokeWidth="1" />
+        <rect x="2" y="3" width="3" height="5" rx="0.5" fill="#107c41" />
+        <rect x="6.5" y="8" width="3" height="5" rx="0.5" fill="#dc2626" />
+        <rect x="11" y="3" width="3" height="5" rx="0.5" fill="#107c41" />
+        <rect x="15.5" y="8" width="3" height="5" rx="0.5" fill="#dc2626" />
+      </>
+    )}
+  </svg>
+);
+
+const IconSetGlyph: React.FC<{ kind: 'arrows' | 'dots' | 'stars' }> = ({ kind }) => {
+  if (kind === 'arrows') {
+    return (
+      <svg width="26" height="12" viewBox="0 0 26 12" fill="none" aria-hidden="true">
+        <path d="M4 2L7.5 9H0.5L4 2Z" fill="#107c41" />
+        <circle cx="13" cy="6" r="3" fill="#f59e0b" />
+        <path d="M22 10L18.5 3H25.5L22 10Z" fill="#dc2626" />
+      </svg>
+    );
+  }
+  if (kind === 'dots') {
+    return (
+      <svg width="26" height="12" viewBox="0 0 26 12" fill="none" aria-hidden="true">
+        <circle cx="4" cy="6" r="3" fill="#107c41" />
+        <circle cx="13" cy="6" r="3" fill="#f59e0b" />
+        <circle cx="22" cy="6" r="3" fill="#dc2626" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="26" height="12" viewBox="0 0 26 12" fill="none" aria-hidden="true">
+      <path d="M4 1.5L5.1 4.2L8 4.4L5.8 6.3L6.5 9.1L4 7.6L1.5 9.1L2.2 6.3L0 4.4L2.9 4.2L4 1.5Z" fill="#f59e0b" />
+      <path d="M13 1.5L14.1 4.2L17 4.4L14.8 6.3L15.5 9.1L13 7.6L10.5 9.1L11.2 6.3L9 4.4L11.9 4.2L13 1.5Z" fill="#f59e0b" />
+      <path d="M22 1.5L23.1 4.2L26 4.4L23.8 6.3L24.5 9.1L22 7.6L19.5 9.1L20.2 6.3L18 4.4L20.9 4.2L22 1.5Z" fill="#cbd5e1" />
+    </svg>
+  );
+};
+
 interface ActionBtnProps {
   icon: React.ReactNode;
   label: string;
   active?: boolean;
   onClick: () => void;
   tone?: 'default' | 'primary' | 'danger';
+  layout?: 'row' | 'tile';
 }
 
 const ActionBtn: React.FC<ActionBtnProps> = ({
@@ -324,23 +476,34 @@ const ActionBtn: React.FC<ActionBtnProps> = ({
   active,
   onClick,
   tone = 'default',
+  layout = 'row',
 }) => (
   <button
     type="button"
     onClick={onClick}
     className={cn(
-      'min-h-[38px] px-2 rounded-xl border text-[11px] sm:text-xs font-medium flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+      'border transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41]',
+      layout === 'tile'
+        ? 'min-h-[54px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-medium'
+        : 'min-h-[40px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium',
       active
-        ? 'bg-blue-50 border-blue-300 text-blue-700 font-semibold'
+        ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32] font-semibold shadow-2xs'
         : tone === 'primary'
-        ? 'bg-blue-600 border-blue-600 text-white font-semibold'
+        ? 'bg-[#107c41] border-[#107c41] text-white font-semibold hover:bg-[#0e6b38] shadow-2xs'
         : tone === 'danger'
-        ? 'bg-rose-50 border-rose-200 text-rose-700'
-        : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100 active:bg-slate-100'
+        ? 'bg-rose-50/90 border-rose-200 text-rose-700 hover:bg-rose-100/70'
+        : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 active:bg-slate-100 shadow-2xs'
     )}
   >
-    <span className="shrink-0">{icon}</span>
-    {label && <span className="truncate">{label}</span>}
+    <span
+      className={cn(
+        'shrink-0',
+        active ? 'text-[#107c41]' : tone === 'primary' ? 'text-white' : tone === 'danger' ? 'text-rose-600' : 'text-slate-600'
+      )}
+    >
+      {icon}
+    </span>
+    {label && <span className="truncate max-w-full leading-tight">{label}</span>}
   </button>
 );
 
@@ -348,14 +511,17 @@ const ToolSection: React.FC<{
   icon: React.ReactNode;
   title: string;
   action?: React.ReactNode;
-  first?: boolean;
   children: React.ReactNode;
-}> = ({ icon, title, action, first = false, children }) => (
-  <section className={cn('space-y-2.5', !first && 'pt-3 border-t border-slate-100')}>
+}> = ({ icon, title, action, children }) => (
+  <section className="pt-3 border-t border-slate-200/80 first:pt-0 first:border-t-0 space-y-2.5">
     <div className="flex items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <span className="text-blue-600 shrink-0">{icon}</span>
-        <h3 className="text-xs font-semibold text-slate-800 truncate">{title}</h3>
+      <div className="flex items-center gap-2 min-w-0">
+        <span className="w-6 h-6 rounded-md bg-[#edf7f1] text-[#107c41] flex items-center justify-center shrink-0">
+          {icon}
+        </span>
+        <h3 className="text-xs font-semibold text-slate-800 truncate">
+          {title}
+        </h3>
       </div>
       {action}
     </div>
@@ -370,15 +536,22 @@ const SubSection: React.FC<{
 }> = ({ label, icon, children }) => (
   <div className="space-y-1.5">
     <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-      {icon && <span className="text-slate-400">{icon}</span>}
+      {icon && <span className="text-[#107c41]/80">{icon}</span>}
       <span>{label}</span>
     </div>
     {children}
   </div>
 );
 
-export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
-  isOpen,
+export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = (props) => {
+  return (
+    <AnimatePresence>
+      {props.isOpen && <MobileToolsDrawerContent key="mobile-tools-drawer" {...props} />}
+    </AnimatePresence>
+  );
+};
+
+const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   initialTab = 'format',
   onClose,
   activeCell,
@@ -466,141 +639,198 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
   onToggleFreezeHeaderRow,
 }) => {
   const [tab, setTab] = useState<MobileDrawerTab>(initialTab);
+  const [prevInitialTab, setPrevInitialTab] = useState<MobileDrawerTab>(initialTab);
   const [isTall, setIsTall] = useState(false);
 
-  // Micro-section interactive state for full desktop parity
   const [borderLineStyle, setBorderLineStyle] = useState<LineStyle>('thin');
   const [borderLineColor, setBorderLineColor] = useState('#0f172a');
   const [showAllBorders, setShowAllBorders] = useState(false);
   const [showStyleGallery, setShowStyleGallery] = useState(false);
   const [cfSubSection, setCfSubSection] = useState<'highlight' | 'topbottom' | 'databars' | 'scales' | 'icons' | null>(null);
-  const wasOpenRef = useRef(false);
-  const prevInitialTabRef = useRef<MobileDrawerTab>(initialTab);
 
-  useEffect(() => {
-    const newlyOpened = isOpen && !wasOpenRef.current;
-    const initialTabChanged = initialTab !== prevInitialTabRef.current;
-    wasOpenRef.current = isOpen;
-    prevInitialTabRef.current = initialTab;
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
+    setTab(initialTab);
+  }
 
-    if (isOpen && (newlyOpened || initialTabChanged)) {
-      setTab(initialTab === 'table' && !activeTable ? 'format' : initialTab);
-      if (newlyOpened) {
-        setShowAllBorders(false);
-        setShowStyleGallery(false);
-        setCfSubSection(null);
-      }
-    }
-  }, [isOpen, initialTab, activeTable]);
-
-  useEffect(() => {
-    if (isOpen && tab === 'table' && !activeTable) {
-      setTab('format');
-    }
-  }, [isOpen, tab, activeTable]);
+  const activeTab: MobileDrawerTab = tab === 'table' && !activeTable ? 'format' : tab;
 
   useOverlayLayer({
-    isOpen,
+    isOpen: true,
     onClose,
     trapFocus: false,
     restoreFocus: false,
   });
-
-  if (!isOpen) return null;
 
   const currentFontSize = currentStyle.fontSize || 13;
   const currentDecimals = typeof currentStyle.decimalPlaces === 'number' ? currentStyle.decimalPlaces : 2;
   const currentIndent = currentStyle.indent || 0;
 
   const tabs: { id: MobileDrawerTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'format', label: 'Format', icon: <Paintbrush size={13} /> },
-    { id: 'insert', label: 'Insert', icon: <PlusCircle size={13} /> },
-    { id: 'data', label: 'Data', icon: <Database size={13} /> },
-    { id: 'layout', label: 'Sheet', icon: <LayoutGrid size={13} /> },
-    { id: 'view', label: 'View', icon: <Eye size={13} /> },
-    { id: 'sheets', label: 'File', icon: <FolderOpen size={13} /> },
-    ...(activeTable ? [{ id: 'table' as const, label: 'Table', icon: <Table2 size={13} /> }] : []),
+    { id: 'format', label: 'Home', icon: <Home size={14} /> },
+    { id: 'insert', label: 'Insert', icon: <PlusCircle size={14} /> },
+    { id: 'data', label: 'Data', icon: <Database size={14} /> },
+    { id: 'layout', label: 'Sheet', icon: <LayoutGrid size={14} /> },
+    { id: 'view', label: 'View', icon: <Eye size={14} /> },
+    { id: 'sheets', label: 'File', icon: <FolderOpen size={14} /> },
+    ...(activeTable ? [{ id: 'table' as const, label: 'Table', icon: <Table2 size={14} /> }] : []),
+  ];
+
+  const pasteSpecialItems: { mode: 'all' | 'values' | 'formulas' | 'formats' | 'transpose'; label: string; icon: React.ReactNode }[] = [
+    { mode: 'all', label: 'All', icon: <ClipboardList size={13} /> },
+    { mode: 'values', label: 'Values', icon: <Hash size={13} /> },
+    { mode: 'formulas', label: 'Formulas', icon: <FunctionSquare size={13} /> },
+    { mode: 'formats', label: 'Formats', icon: <Palette size={13} /> },
+    { mode: 'transpose', label: 'Flip', icon: <FlipHorizontal2 size={13} /> },
+  ];
+
+  const formatDialogTabs: { id: 'Number' | 'Alignment' | 'Font' | 'Border' | 'Fill' | 'Protection'; icon: React.ReactNode }[] = [
+    { id: 'Number', icon: <Hash size={13} /> },
+    { id: 'Alignment', icon: <AlignLeft size={13} /> },
+    { id: 'Font', icon: <Type size={13} /> },
+    { id: 'Border', icon: <Grid3X3 size={13} /> },
+    { id: 'Fill', icon: <PaintBucket size={13} /> },
+    { id: 'Protection', icon: <Lock size={13} /> },
+  ];
+
+  const autoSumFns: { fn: 'SUM' | 'AVERAGE' | 'COUNT' | 'MAX' | 'MIN'; label: string; icon: React.ReactNode }[] = [
+    { fn: 'SUM', label: 'SUM', icon: <Sigma size={13} /> },
+    { fn: 'AVERAGE', label: 'AVG', icon: <Calculator size={13} /> },
+    { fn: 'COUNT', label: 'COUNT', icon: <Hash size={13} /> },
+    { fn: 'MAX', label: 'MAX', icon: <TrendingUp size={13} /> },
+    { fn: 'MIN', label: 'MIN', icon: <TrendingDown size={13} /> },
+  ];
+
+  const selectSpecialItems: {
+    type: 'formulas' | 'comments' | 'conditional' | 'constants' | 'validation' | 'blanks';
+    label: string;
+    icon: React.ReactNode;
+  }[] = [
+    { type: 'formulas', label: 'Formulas', icon: <FunctionSquare size={13} /> },
+    { type: 'comments', label: 'Notes', icon: <StickyNote size={13} /> },
+    { type: 'conditional', label: 'Styled', icon: <Sparkles size={13} /> },
+    { type: 'constants', label: 'Constants', icon: <Hash size={13} /> },
+    { type: 'validation', label: 'Validated', icon: <ShieldCheck size={13} /> },
+    { type: 'blanks', label: 'Blanks', icon: <Square size={13} /> },
   ];
 
   return (
-    <section
+    <motion.section
+      initial={{ opacity: 0, y: 28 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 24 }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       aria-label="Workspace tools"
       className={cn(
-        'md:hidden w-full flex-shrink-0 bg-white border-t border-slate-200 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] flex flex-col overflow-hidden z-40 pb-safe',
+        'md:hidden w-full flex-shrink-0 bg-white rounded-t-2xl border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden z-40 pb-safe transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         isTall
-          ? 'h-[62dvh] min-h-[320px] max-h-[540px]'
-          : 'h-[46dvh] min-h-[260px] max-h-[390px]'
+          ? 'h-[60dvh] min-h-[320px] max-h-[500px]'
+          : 'h-[44dvh] min-h-[250px] max-h-[370px]'
       )}
     >
-      {/* Clean Header */}
-      <div className="h-10 px-3 border-b border-slate-100 flex items-center justify-between gap-2 flex-shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <SlidersHorizontal size={14} className="text-blue-600 shrink-0" />
-          <span className="text-xs font-display font-bold text-slate-900">Tools</span>
-          {(activeCell || activeSheetName) && (
-            <span className="text-[11px] font-mono text-slate-500 tabular-nums truncate">
-              {activeCell || 'A1'} · {activeSheetName || 'Sheet'}
+      {/* Sheet Grab Handle & Excel Title Header */}
+      <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
+        <div className="pt-1.5 pb-0.5 flex justify-center">
+          <div className="w-9 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+        </div>
+
+        <div className="h-10 px-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-6 h-6 rounded-md bg-[#107c41] text-white flex items-center justify-center shadow-2xs shrink-0">
+              <FileSpreadsheet size={14} />
+            </div>
+            <span className="text-xs font-display font-bold text-slate-900 shrink-0">Ribbon</span>
+            <span className="h-5 px-2 rounded border border-[#107c41]/30 bg-[#edf7f1] text-[#0f5e32] font-mono text-[11px] font-bold inline-flex items-center tabular-nums shrink-0">
+              {activeCell || 'A1'}
             </span>
-          )}
-        </div>
+            {activeSheetName && (
+              <span className="text-[11px] font-medium text-slate-500 truncate">
+                {activeSheetName}
+              </span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsTall((prev) => !prev)}
-            aria-label={isTall ? 'Compact tools panel' : 'Expand tools panel'}
-            className="h-7 w-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            {isTall ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close tools"
-            className="h-7 w-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Icon-Led Mode Tabs (Desktop-Parity) */}
-      <div className="px-2.5 py-1.5 bg-slate-50/80 border-b border-slate-200 flex items-center gap-1 overflow-x-auto no-scrollbar flex-shrink-0">
-        {tabs.map((item) => {
-          const isActive = tab === item.id;
-          return (
+          <div className="flex items-center gap-1 flex-shrink-0">
             <button
-              key={item.id}
               type="button"
-              onClick={() => setTab(item.id)}
-              className={cn(
-                'min-h-[32px] px-2.5 rounded-lg text-xs inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
-                isActive
-                  ? 'bg-white text-blue-700 font-semibold shadow-2xs ring-1 ring-slate-200/80'
-                  : item.id === 'table'
-                  ? 'text-blue-600 font-medium hover:bg-white/60'
-                  : 'text-slate-600 font-medium hover:bg-white/60'
-              )}
+              onClick={() => setIsTall((prev) => !prev)}
+              aria-label={isTall ? 'Compact tools panel' : 'Expand tools panel'}
+              className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
             >
-              <span className={isActive ? 'text-blue-600' : 'text-slate-400'}>{item.icon}</span>
-              <span>{item.label}</span>
+              {isTall ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
-          );
-        })}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close tools"
+              className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+
+        {/* Excel Ribbon Tab Strip */}
+        <div
+          role="tablist"
+          aria-label="Ribbon tabs"
+          className="px-2 bg-[#f3f6f4] border-t border-slate-200/70 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
+        >
+          {tabs.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setTab(item.id)}
+                className={cn(
+                  'relative min-h-[38px] px-2.5 text-xs inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41]',
+                  isActive
+                    ? 'bg-white text-[#0f5e32] font-bold'
+                    : item.id === 'table'
+                    ? 'text-[#107c41] font-semibold hover:bg-white/60'
+                    : 'text-slate-600 font-medium hover:bg-white/60'
+                )}
+              >
+                <span className={isActive || item.id === 'table' ? 'text-[#107c41]' : 'text-slate-500'}>
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+                {isActive && (
+                  <motion.span
+                    layoutId="mobileRibbonActiveIndicator"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-[#107c41]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Scrollable Sections -> Subsections -> Micro-Sections */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-3.5 bg-white">
-        {tab === 'format' && (
+      {/* Scrollable Excel Command Canvas */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 bg-white">
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-3"
+        >
+        {activeTab === 'format' && (
           <>
             {/* SECTION 1: CLIPBOARD & PAINTER */}
-            <ToolSection first icon={<Scissors size={13} />} title="Clipboard & Painter">
+            <ToolSection icon={<Scissors size={13} />} title="Clipboard">
               <div className="grid grid-cols-4 gap-1.5">
-                <ActionBtn icon={<Scissors size={14} />} label="Cut" onClick={() => onCut?.()} />
-                <ActionBtn icon={<Copy size={14} />} label="Copy" onClick={() => onCopy?.()} />
-                <ActionBtn icon={<Clipboard size={14} />} label="Paste" onClick={() => onPaste?.()} />
+                <ActionBtn layout="tile" icon={<Scissors size={16} />} label="Cut" onClick={() => onCut?.()} />
+                <ActionBtn layout="tile" icon={<Copy size={16} />} label="Copy" onClick={() => onCopy?.()} />
+                <ActionBtn layout="tile" icon={<Clipboard size={16} />} label="Paste" onClick={() => onPaste?.()} />
                 <ActionBtn
-                  icon={<Paintbrush size={14} />}
+                  layout="tile"
+                  icon={<Paintbrush size={16} />}
                   label="Painter"
                   active={isFormatPainterActive}
                   onClick={() => onFormatPainter?.()}
@@ -609,24 +839,30 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               {onPasteSpecial && (
                 <SubSection label="Paste Special" icon={<ArrowLeftRight size={11} />}>
                   <div className="grid grid-cols-5 gap-1">
-                    <button type="button" onClick={() => onPasteSpecial('all')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-slate-100 cursor-pointer">All</button>
-                    <button type="button" onClick={() => onPasteSpecial('values')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-slate-100 cursor-pointer">Values</button>
-                    <button type="button" onClick={() => onPasteSpecial('formulas')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-slate-100 cursor-pointer">Formulas</button>
-                    <button type="button" onClick={() => onPasteSpecial('formats')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-slate-100 cursor-pointer">Formats</button>
-                    <button type="button" onClick={() => onPasteSpecial('transpose')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-slate-100 cursor-pointer">Transpose</button>
+                    {pasteSpecialItems.map((item) => (
+                      <button
+                        key={item.mode}
+                        type="button"
+                        onClick={() => onPasteSpecial(item.mode)}
+                        className="min-h-[44px] px-1 rounded-lg border border-slate-200 bg-slate-50/80 hover:bg-[#edf7f1] hover:border-[#107c41]/40 text-[10px] font-medium text-slate-700 flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] cursor-pointer"
+                      >
+                        <span className="text-[#107c41]">{item.icon}</span>
+                        <span className="truncate max-w-full">{item.label}</span>
+                      </button>
+                    ))}
                   </div>
                 </SubSection>
               )}
             </ToolSection>
 
-            {/* SECTION 2: TYPOGRAPHY & STYLE */}
-            <ToolSection icon={<Type size={13} />} title="Typography & Style">
+            {/* SECTION 2: FONT & TEXT */}
+            <ToolSection icon={<Type size={13} />} title="Font">
               <div className="flex items-center gap-1.5">
                 <select
                   aria-label="Font Family"
                   value={currentStyle.fontFamily || 'DM Sans'}
                   onChange={(e) => onToggleStyle('fontFamily', e.target.value)}
-                  className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800 outline-none focus:border-blue-600"
+                  className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800 outline-none focus:border-[#107c41]"
                 >
                   {FONTS.map((font) => (
                     <option key={font} value={font}>{font}</option>
@@ -634,9 +870,9 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                 </select>
                 <select
                   aria-label="Font Size"
-                  value={FONT_SIZES.includes(currentFontSize) ? String(currentFontSize) : String(currentFontSize)}
+                  value={String(currentFontSize)}
                   onChange={(e) => onToggleStyle('fontSize', Number(e.target.value))}
-                  className="w-16 h-9 px-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-mono font-semibold text-slate-800 outline-none focus:border-blue-600"
+                  className="w-16 h-9 px-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-mono font-semibold tabular-nums text-slate-800 outline-none focus:border-[#107c41]"
                 >
                   {!FONT_SIZES.includes(currentFontSize) && (
                     <option value={currentFontSize}>{currentFontSize}</option>
@@ -649,35 +885,44 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                   <button
                     type="button"
                     onClick={() => onToggleStyle('fontSize', Math.max(8, currentFontSize - 2))}
-                    className="h-7 w-7 rounded-md bg-white border border-slate-200 text-[11px] font-bold cursor-pointer"
+                    className="h-8 w-8 rounded-md bg-white border border-slate-200 text-slate-700 inline-flex items-center justify-center hover:border-[#107c41] cursor-pointer"
                     aria-label="Decrease font size"
                   >
-                    A-
+                    <span className="inline-flex items-center text-[11px] font-bold">
+                      A<ChevronDown size={10} />
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onToggleStyle('fontSize', Math.min(72, currentFontSize + 2))}
-                    className="h-7 w-7 rounded-md bg-white border border-slate-200 text-[11px] font-bold cursor-pointer"
+                    className="h-8 w-8 rounded-md bg-white border border-slate-200 text-slate-700 inline-flex items-center justify-center hover:border-[#107c41] cursor-pointer"
                     aria-label="Increase font size"
                   >
-                    A+
+                    <span className="inline-flex items-center text-[11px] font-bold">
+                      A<ChevronUp size={10} />
+                    </span>
                   </button>
                 </div>
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">
-                <ActionBtn icon={<Bold size={14} />} label="Bold" active={!!currentStyle.bold} onClick={() => onToggleStyle('bold', !currentStyle.bold)} />
-                <ActionBtn icon={<Italic size={14} />} label="Italic" active={!!currentStyle.italic} onClick={() => onToggleStyle('italic', !currentStyle.italic)} />
-                <ActionBtn icon={<Underline size={14} />} label="Under" active={!!currentStyle.underline} onClick={() => onToggleStyle('underline', !currentStyle.underline)} />
-                <ActionBtn icon={<WrapText size={14} />} label="Wrap" active={!!currentStyle.wrapText} onClick={() => onToggleStyle('wrapText', !currentStyle.wrapText)} />
+                <ActionBtn icon={<Bold size={15} />} label="Bold" active={!!currentStyle.bold} onClick={() => onToggleStyle('bold', !currentStyle.bold)} />
+                <ActionBtn icon={<Italic size={15} />} label="Italic" active={!!currentStyle.italic} onClick={() => onToggleStyle('italic', !currentStyle.italic)} />
+                <ActionBtn icon={<Underline size={15} />} label="Under" active={!!currentStyle.underline} onClick={() => onToggleStyle('underline', !currentStyle.underline)} />
+                <ActionBtn icon={<WrapText size={15} />} label="Wrap" active={!!currentStyle.wrapText} onClick={() => onToggleStyle('wrapText', !currentStyle.wrapText)} />
               </div>
-            </ToolSection>
 
-            {/* SECTION 3: COLOR & FILL */}
-            <ToolSection icon={<Palette size={13} />} title="Color & Fill">
-              <div className="space-y-2">
+              <div className="space-y-2 pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-slate-500 w-9 shrink-0">Text</span>
+                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                    <span
+                      className="text-xs font-extrabold leading-none border-b-2 px-0.5"
+                      style={{ borderColor: currentStyle.color || '#107c41' }}
+                    >
+                      A
+                    </span>
+                    <span>Text</span>
+                  </span>
                   <div className="flex-1 grid grid-cols-8 gap-1">
                     {FONT_SWATCHES.map((c) => (
                       <button
@@ -685,8 +930,8 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                         type="button"
                         onClick={() => onToggleStyle('color', c)}
                         className={cn(
-                          'h-7 rounded-lg border flex items-center justify-center text-[11px] font-bold cursor-pointer',
-                          currentStyle.color === c ? 'ring-2 ring-blue-600 border-blue-600' : 'border-slate-200'
+                          'h-8 rounded-lg border flex items-center justify-center text-[11px] font-bold cursor-pointer',
+                          currentStyle.color === c ? 'ring-2 ring-[#107c41] border-[#107c41]' : 'border-slate-200'
                         )}
                         style={{ backgroundColor: c, color: c === '#ffffff' || c === '#d97706' ? '#0f172a' : '#ffffff' }}
                         aria-label={`Font color ${c}`}
@@ -695,8 +940,8 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       </button>
                     ))}
                   </div>
-                  <label className="h-7 w-7 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-[10px] font-semibold text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom font color">
-                    <span className="pointer-events-none">+</span>
+                  <label className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom font color">
+                    <Plus size={14} className="pointer-events-none" />
                     <input
                       type="color"
                       aria-label="Custom font color"
@@ -708,7 +953,10 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-medium text-slate-500 w-9 shrink-0">Fill</span>
+                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                    <PaintBucket size={13} className="text-[#107c41]" />
+                    <span>Fill</span>
+                  </span>
                   <div className="flex-1 grid grid-cols-8 gap-1">
                     {FILL_SWATCHES.map((c) => (
                       <button
@@ -716,9 +964,9 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                         type="button"
                         onClick={() => onToggleStyle('bg', c === 'transparent' ? undefined : c)}
                         className={cn(
-                          'h-7 rounded-lg border relative overflow-hidden cursor-pointer',
+                          'h-8 rounded-lg border relative overflow-hidden cursor-pointer',
                           (c === 'transparent' ? !currentStyle.bg : currentStyle.bg === c)
-                            ? 'ring-2 ring-blue-600 border-blue-600'
+                            ? 'ring-2 ring-[#107c41] border-[#107c41]'
                             : 'border-slate-200'
                         )}
                         style={
@@ -734,8 +982,8 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       />
                     ))}
                   </div>
-                  <label className="h-7 w-7 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-[10px] font-semibold text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom fill color">
-                    <span className="pointer-events-none">+</span>
+                  <label className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom fill color">
+                    <Plus size={14} className="pointer-events-none" />
                     <input
                       type="color"
                       aria-label="Custom fill color"
@@ -748,23 +996,142 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               </div>
             </ToolSection>
 
-            {/* SECTION 4: ALIGNMENT, ORIENTATION & MERGE */}
+            {/* SECTION 3: BORDERS */}
+            {onApplyBorder && (
+              <ToolSection
+                icon={<Grid3X3 size={13} />}
+                title="Borders"
+                action={
+                  <button
+                    type="button"
+                    onClick={() => setShowAllBorders((prev) => !prev)}
+                    className="text-[11px] font-semibold text-[#107c41] inline-flex items-center gap-0.5 cursor-pointer"
+                  >
+                    <span>{showAllBorders ? 'Less' : 'Style & All 12'}</span>
+                    <ChevronDown size={13} className={cn('transition-transform', showAllBorders && 'rotate-180')} />
+                  </button>
+                }
+              >
+                <div className="grid grid-cols-5 gap-1.5">
+                  {(
+                    [
+                      ['all', 'All', borderLineStyle],
+                      ['outside', 'Outer', borderLineStyle],
+                      ['bottom', 'Bottom', borderLineStyle],
+                      ['thick-bottom', 'Thick', 'thick'],
+                      ['none', 'None', borderLineStyle],
+                    ] as const
+                  ).map(([placement, label, styleOverride]) => (
+                    <button
+                      key={placement}
+                      type="button"
+                      onClick={() => onApplyBorder(placement, styleOverride, borderLineColor)}
+                      className={cn(
+                        'min-h-[48px] px-1 rounded-xl border flex flex-col items-center justify-center gap-1 text-[10px] font-semibold active:scale-[0.98] cursor-pointer',
+                        placement === 'none'
+                          ? 'border-rose-200 bg-rose-50/60 text-rose-700'
+                          : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-[#edf7f1]'
+                      )}
+                    >
+                      <BorderGlyph placement={placement} color={borderLineColor} />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <AnimatePresence initial={false}>
+                  {showAllBorders && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-2.5 pt-1">
+                        <SubSection label="All Placements">
+                          <div className="grid grid-cols-4 gap-1.5">
+                            {BORDER_PLACEMENTS.map((bp) => (
+                              <button
+                                key={bp.id}
+                                type="button"
+                                onClick={() => onApplyBorder(bp.id, borderLineStyle, borderLineColor)}
+                                className={cn(
+                                  'min-h-[40px] px-1.5 rounded-lg border text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer',
+                                  bp.id === 'none'
+                                    ? 'border-rose-200 bg-rose-50/60 text-rose-700'
+                                    : 'border-slate-200 bg-white text-slate-700 active:bg-[#edf7f1]'
+                                )}
+                              >
+                                <BorderGlyph placement={bp.id} color={borderLineColor} />
+                                <span className="truncate">{bp.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </SubSection>
+
+                        <SubSection label="Line Style">
+                          <div className="grid grid-cols-5 gap-1">
+                            {BORDER_LINE_STYLES.map((ls) => (
+                              <button
+                                key={ls.id}
+                                type="button"
+                                onClick={() => setBorderLineStyle(ls.id)}
+                                className={cn(
+                                  'min-h-[42px] px-1 rounded-lg border text-[10px] font-medium flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer',
+                                  borderLineStyle === ls.id
+                                    ? 'bg-[#edf7f1] border-[#107c41]/50 text-[#0f5e32] font-semibold'
+                                    : 'bg-white border-slate-200 text-slate-600'
+                                )}
+                              >
+                                <LineStyleGlyph lineStyle={ls.id} />
+                                <span>{ls.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </SubSection>
+
+                        <SubSection label="Line Color">
+                          <div className="grid grid-cols-10 gap-1">
+                            {BORDER_COLOR_SWATCHES.map((col) => (
+                              <button
+                                key={col}
+                                type="button"
+                                onClick={() => setBorderLineColor(col)}
+                                className={cn(
+                                  'h-7 rounded-md border transition-transform active:scale-95 cursor-pointer',
+                                  borderLineColor === col ? 'ring-2 ring-[#107c41] ring-offset-1 border-[#107c41]' : 'border-slate-200'
+                                )}
+                                style={{ backgroundColor: col }}
+                                aria-label={`Border color ${col}`}
+                              />
+                            ))}
+                          </div>
+                        </SubSection>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </ToolSection>
+            )}
+
+            {/* SECTION 4: ALIGNMENT & MERGE */}
             <ToolSection icon={<AlignLeft size={13} />} title="Alignment & Merge">
               <SubSection label="Horizontal & Vertical Alignment">
                 <div className="grid grid-cols-3 gap-1.5">
-                  <ActionBtn icon={<AlignLeft size={14} />} label="Left" active={currentStyle.align === 'left'} onClick={() => onToggleStyle('align', 'left')} />
-                  <ActionBtn icon={<AlignCenter size={14} />} label="Center" active={currentStyle.align === 'center'} onClick={() => onToggleStyle('align', 'center')} />
-                  <ActionBtn icon={<AlignRight size={14} />} label="Right" active={currentStyle.align === 'right'} onClick={() => onToggleStyle('align', 'right')} />
-                  <ActionBtn icon={<AlignVerticalJustifyStart size={14} />} label="Top" active={currentStyle.verticalAlign === 'top'} onClick={() => onToggleStyle('verticalAlign', 'top')} />
-                  <ActionBtn icon={<AlignVerticalJustifyCenter size={14} />} label="Middle" active={currentStyle.verticalAlign === 'middle'} onClick={() => onToggleStyle('verticalAlign', 'middle')} />
-                  <ActionBtn icon={<AlignVerticalJustifyEnd size={14} />} label="Bottom" active={currentStyle.verticalAlign === 'bottom'} onClick={() => onToggleStyle('verticalAlign', 'bottom')} />
+                  <ActionBtn icon={<AlignLeft size={15} />} label="Left" active={currentStyle.align === 'left'} onClick={() => onToggleStyle('align', 'left')} />
+                  <ActionBtn icon={<AlignCenter size={15} />} label="Center" active={currentStyle.align === 'center'} onClick={() => onToggleStyle('align', 'center')} />
+                  <ActionBtn icon={<AlignRight size={15} />} label="Right" active={currentStyle.align === 'right'} onClick={() => onToggleStyle('align', 'right')} />
+                  <ActionBtn icon={<AlignVerticalJustifyStart size={15} />} label="Top" active={currentStyle.verticalAlign === 'top'} onClick={() => onToggleStyle('verticalAlign', 'top')} />
+                  <ActionBtn icon={<AlignVerticalJustifyCenter size={15} />} label="Middle" active={currentStyle.verticalAlign === 'middle'} onClick={() => onToggleStyle('verticalAlign', 'middle')} />
+                  <ActionBtn icon={<AlignVerticalJustifyEnd size={15} />} label="Bottom" active={currentStyle.verticalAlign === 'bottom'} onClick={() => onToggleStyle('verticalAlign', 'bottom')} />
                 </div>
               </SubSection>
 
               <SubSection label="Indent & Text Orientation" icon={<Compass size={11} />}>
                 <div className="flex items-center gap-1.5">
-                  <ActionBtn icon={<IndentDecrease size={14} />} label="Ind -" onClick={() => onToggleStyle('indent', Math.max(0, currentIndent - 1))} />
-                  <ActionBtn icon={<IndentIncrease size={14} />} label="Ind +" onClick={() => onToggleStyle('indent', Math.min(8, currentIndent + 1))} />
+                  <ActionBtn icon={<IndentDecrease size={15} />} label="Ind -" onClick={() => onToggleStyle('indent', Math.max(0, currentIndent - 1))} />
+                  <ActionBtn icon={<IndentIncrease size={15} />} label="Ind +" onClick={() => onToggleStyle('indent', Math.min(8, currentIndent + 1))} />
                   <select
                     aria-label="Text Orientation"
                     value={currentStyle.verticalText ? 'vertical' : String(currentStyle.textRotation || 0)}
@@ -776,7 +1143,7 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                         onApplyStyle?.({ textRotation: Number(val), verticalText: false });
                       }
                     }}
-                    className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-700"
+                    className="flex-1 h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-700 outline-none focus:border-[#107c41]"
                   >
                     <option value="0">Horizontal (0°)</option>
                     <option value="45">Angle Counterclockwise (45°)</option>
@@ -790,117 +1157,29 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
               <SubSection label="Merge Options" icon={<Merge size={11} />}>
                 <div className="grid grid-cols-4 gap-1.5">
-                  <ActionBtn icon={<Merge size={13} />} label="Center" onClick={() => onMerge?.('center')} />
-                  <ActionBtn icon={<ArrowRight size={13} />} label="Across" onClick={() => onMerge?.('across')} />
-                  <ActionBtn icon={<Grid size={13} />} label="Cells" onClick={() => onMerge?.('cells')} />
-                  <ActionBtn icon={<Square size={13} />} label="Unmerge" onClick={() => onMerge?.('unmerge')} />
+                  <ActionBtn layout="tile" icon={<Merge size={15} />} label="Center" onClick={() => onMerge?.('center')} />
+                  <ActionBtn layout="tile" icon={<ArrowRight size={15} />} label="Across" onClick={() => onMerge?.('across')} />
+                  <ActionBtn layout="tile" icon={<Grid size={15} />} label="Cells" onClick={() => onMerge?.('cells')} />
+                  <ActionBtn layout="tile" icon={<Square size={15} />} label="Unmerge" onClick={() => onMerge?.('unmerge')} />
                 </div>
               </SubSection>
             </ToolSection>
 
-            {/* SECTION 5: BORDERS (Placements + Line Style + Line Color) */}
-            {onApplyBorder && (
-              <ToolSection
-                icon={<Grid3X3 size={13} />}
-                title="Borders"
-                action={
-                  <button
-                    type="button"
-                    onClick={() => setShowAllBorders((prev) => !prev)}
-                    className="text-[11px] font-semibold text-blue-600 inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>{showAllBorders ? 'Less' : 'Style & All 12'}</span>
-                    <ChevronDown size={12} className={cn('transition-transform', showAllBorders && 'rotate-180')} />
-                  </button>
-                }
-              >
-                <div className="grid grid-cols-5 gap-1.5">
-                  <button type="button" onClick={() => onApplyBorder('all', borderLineStyle, borderLineColor)} className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-700 active:bg-slate-100 cursor-pointer">All</button>
-                  <button type="button" onClick={() => onApplyBorder('outside', borderLineStyle, borderLineColor)} className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-700 active:bg-slate-100 cursor-pointer">Outer</button>
-                  <button type="button" onClick={() => onApplyBorder('bottom', borderLineStyle, borderLineColor)} className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-700 active:bg-slate-100 cursor-pointer">Bottom</button>
-                  <button type="button" onClick={() => onApplyBorder('thick-bottom', 'thick', borderLineColor)} className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-700 active:bg-slate-100 cursor-pointer">Thick</button>
-                  <button type="button" onClick={() => onApplyBorder('none', borderLineStyle, borderLineColor)} className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-rose-600 active:bg-rose-50 cursor-pointer">None</button>
-                </div>
-
-                {showAllBorders && (
-                  <div className="space-y-2.5 pt-1">
-                    <SubSection label="All Placements">
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {BORDER_PLACEMENTS.map((bp) => (
-                          <button
-                            key={bp.id}
-                            type="button"
-                            onClick={() => onApplyBorder(bp.id, borderLineStyle, borderLineColor)}
-                            className={cn(
-                              'min-h-[34px] px-1.5 rounded-lg border text-[11px] font-medium cursor-pointer',
-                              bp.id === 'none'
-                                ? 'border-rose-200 bg-rose-50/60 text-rose-700'
-                                : 'border-slate-200 bg-white text-slate-700 active:bg-blue-50'
-                            )}
-                          >
-                            {bp.label}
-                          </button>
-                        ))}
-                      </div>
-                    </SubSection>
-
-                    <SubSection label="Line Style">
-                      <div className="grid grid-cols-5 gap-1">
-                        {BORDER_LINE_STYLES.map((ls) => (
-                          <button
-                            key={ls.id}
-                            type="button"
-                            onClick={() => setBorderLineStyle(ls.id)}
-                            className={cn(
-                              'min-h-[32px] rounded-lg border text-[11px] font-medium cursor-pointer',
-                              borderLineStyle === ls.id
-                                ? 'bg-blue-50 border-blue-300 text-blue-700 font-semibold'
-                                : 'bg-white border-slate-200 text-slate-600'
-                            )}
-                          >
-                            {ls.label}
-                          </button>
-                        ))}
-                      </div>
-                    </SubSection>
-
-                    <SubSection label="Line Color">
-                      <div className="grid grid-cols-10 gap-1">
-                        {BORDER_COLOR_SWATCHES.map((col) => (
-                          <button
-                            key={col}
-                            type="button"
-                            onClick={() => setBorderLineColor(col)}
-                            className={cn(
-                              'h-6 rounded-md border cursor-pointer',
-                              borderLineColor === col ? 'ring-2 ring-blue-600 ring-offset-1 border-blue-600' : 'border-slate-200'
-                            )}
-                            style={{ backgroundColor: col }}
-                            aria-label={`Border color ${col}`}
-                          />
-                        ))}
-                      </div>
-                    </SubSection>
-                  </div>
-                )}
-              </ToolSection>
-            )}
-
-            {/* SECTION 6: NUMBER FORMATTING */}
-            <ToolSection icon={<Hash size={13} />} title="Number Formatting">
+            {/* SECTION 5: NUMBER FORMATTING */}
+            <ToolSection icon={<Hash size={13} />} title="Number">
               <div className="grid grid-cols-5 gap-1.5">
-                <ActionBtn icon={<DollarSign size={14} />} label="$" active={currentStyle.format === 'currency'} onClick={() => onToggleStyle('format', 'currency')} />
-                <ActionBtn icon={<Percent size={14} />} label="%" active={currentStyle.format === 'percent'} onClick={() => onToggleStyle('format', 'percent')} />
-                <ActionBtn icon={<span className="font-mono font-bold">,</span>} label="1,000" active={currentStyle.format === 'comma'} onClick={() => onToggleStyle('format', 'comma')} />
-                <ActionBtn icon={<span className="font-mono text-[11px] font-bold">.0+</span>} label="" onClick={() => onToggleStyle('decimalPlaces', Math.min(6, currentDecimals + 1))} />
-                <ActionBtn icon={<span className="font-mono text-[11px] font-bold">.0-</span>} label="" onClick={() => onToggleStyle('decimalPlaces', Math.max(0, currentDecimals - 1))} />
+                <ActionBtn layout="tile" icon={<DollarSign size={16} />} label="Currency" active={currentStyle.format === 'currency'} onClick={() => onToggleStyle('format', 'currency')} />
+                <ActionBtn layout="tile" icon={<Percent size={16} />} label="Percent" active={currentStyle.format === 'percent'} onClick={() => onToggleStyle('format', 'percent')} />
+                <ActionBtn layout="tile" icon={<span className="font-mono font-bold text-sm leading-none">,</span>} label="Comma" active={currentStyle.format === 'comma'} onClick={() => onToggleStyle('format', 'comma')} />
+                <ActionBtn layout="tile" icon={<DecimalGlyph direction="increase" />} label="Add .0" onClick={() => onToggleStyle('decimalPlaces', Math.min(6, currentDecimals + 1))} />
+                <ActionBtn layout="tile" icon={<DecimalGlyph direction="decrease" />} label="Less .0" onClick={() => onToggleStyle('decimalPlaces', Math.max(0, currentDecimals - 1))} />
               </div>
               <div className="flex items-center gap-2">
                 <select
                   aria-label="Number format preset"
                   value={currentStyle.format || 'general'}
                   onChange={(e) => onToggleStyle('format', e.target.value)}
-                  className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800"
+                  className="flex-1 h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800 outline-none focus:border-[#107c41]"
                 >
                   {NUMBER_FORMATS.map((fmt) => (
                     <option key={fmt.id} value={fmt.id}>{fmt.label}</option>
@@ -910,13 +1189,13 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               </div>
             </ToolSection>
 
-            {/* SECTION 7: CELL STYLES GALLERY & CONDITIONAL FORMATTING */}
+            {/* SECTION 6: STYLES & CONDITIONAL FORMATTING */}
             <ToolSection
               icon={<Sparkles size={13} />}
-              title="Styles & Conditional Formatting"
+              title="Styles & Rules"
               action={
                 onMergeStyles && (
-                  <button type="button" onClick={() => { onClose(); onMergeStyles(); }} className="text-[11px] font-semibold text-blue-600 cursor-pointer">
+                  <button type="button" onClick={() => { onClose(); onMergeStyles(); }} className="text-[11px] font-semibold text-[#107c41] cursor-pointer">
                     Merge Styles...
                   </button>
                 )
@@ -929,7 +1208,7 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       key={preset.name}
                       type="button"
                       onClick={() => onApplyStyle?.(preset.style)}
-                      className={cn('min-h-[34px] rounded-lg border text-xs font-medium px-2 cursor-pointer', preset.previewClass)}
+                      className={cn('min-h-[38px] rounded-lg border text-xs font-semibold px-2 cursor-pointer', preset.previewClass)}
                     >
                       {preset.name}
                     </button>
@@ -938,31 +1217,41 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowStyleGallery((prev) => !prev)}
-                  className="text-[11px] font-semibold text-blue-600 inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] font-semibold text-[#107c41] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span>{showStyleGallery ? 'Hide full style gallery' : 'Browse Data, Heading & Accent styles'}</span>
                   <ChevronDown size={12} className={cn('transition-transform', showStyleGallery && 'rotate-180')} />
                 </button>
-                {showStyleGallery && (
-                  <div className="space-y-2.5 pt-1">
-                    {CELL_STYLE_CATEGORIES.slice(1).map((group) => (
-                      <SubSection key={group.category} label={group.category}>
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {group.items.map((preset) => (
-                            <button
-                              key={preset.name}
-                              type="button"
-                              onClick={() => onApplyStyle?.(preset.style)}
-                              className={cn('min-h-[34px] rounded-lg border text-[11px] font-medium px-1.5 truncate cursor-pointer', preset.previewClass)}
-                            >
-                              {preset.name}
-                            </button>
-                          ))}
-                        </div>
-                      </SubSection>
-                    ))}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {showStyleGallery && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-2.5 pt-1">
+                        {CELL_STYLE_CATEGORIES.slice(1).map((group) => (
+                          <SubSection key={group.category} label={group.category}>
+                            <div className="grid grid-cols-4 gap-1.5">
+                              {group.items.map((preset) => (
+                                <button
+                                  key={preset.name}
+                                  type="button"
+                                  onClick={() => onApplyStyle?.(preset.style)}
+                                  className={cn('min-h-[36px] rounded-lg border text-[11px] font-medium px-1.5 truncate transition-transform active:scale-[0.98] cursor-pointer', preset.previewClass)}
+                                >
+                                  {preset.name}
+                                </button>
+                              ))}
+                            </div>
+                          </SubSection>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </SubSection>
 
               <SubSection label="Conditional Formatting Rules">
@@ -981,88 +1270,136 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       type="button"
                       onClick={() => setCfSubSection((prev) => (prev === id ? null : id))}
                       className={cn(
-                        'min-h-[34px] px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer',
+                        'min-h-[36px] px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer',
                         cfSubSection === id
-                          ? 'bg-blue-50 border-blue-300 text-blue-700 font-semibold'
+                          ? 'bg-[#edf7f1] border-[#107c41]/50 text-[#0f5e32] font-semibold'
                           : 'bg-slate-50/70 border-slate-200 text-slate-700'
                       )}
                     >
-                      <Icon size={12} />
+                      <Icon size={13} className={cfSubSection === id ? 'text-[#107c41]' : 'text-slate-500'} />
                       <span>{label}</span>
                     </button>
                   ))}
                 </div>
 
-                {cfSubSection === 'highlight' && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
-                    <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[34px] rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-semibold cursor-pointer">Greater Than</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[34px] rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold cursor-pointer">Less Than</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[34px] rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold cursor-pointer">Between</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[34px] rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer">Equal To</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[34px] rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold cursor-pointer">Text Contains</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[34px] rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold cursor-pointer">Date Occurring</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('duplicate')} className="min-h-[34px] rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold cursor-pointer col-span-3">Duplicate Values</button>
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {cfSubSection && (
+                    <motion.div
+                      key={cfSubSection}
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      {cfSubSection === 'highlight' && (
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[38px] px-2 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <TrendingUp size={12} /> <span>Greater Than</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[38px] px-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <TrendingDown size={12} /> <span>Less Than</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[38px] px-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <ArrowLeftRight size={12} /> <span>Between</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[38px] px-2 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <Equal size={12} /> <span>Equal To</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[38px] px-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <Type size={12} /> <span>Text Contains</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[38px] px-2 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <Calendar size={12} /> <span>Date Occur</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('duplicate')} className="min-h-[38px] px-2 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer col-span-3">
+                            <CopyCheck size={13} /> <span>Duplicate Values</span>
+                          </button>
+                        </div>
+                      )}
 
-                {cfSubSection === 'topbottom' && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
-                    <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Top 10 Items</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Top 10%</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Bottom 10</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Bottom 10%</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('colorscale')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Above Avg</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 cursor-pointer">Below Avg</button>
-                  </div>
-                )}
+                      {cfSubSection === 'topbottom' && (
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <ArrowUp size={12} className="text-[#107c41]" /> <span>Top 10</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <Percent size={12} className="text-[#107c41]" /> <span>Top 10%</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <ArrowDown size={12} className="text-rose-600" /> <span>Btm 10</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <Percent size={12} className="text-rose-600" /> <span>Btm 10%</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('colorscale')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <TrendingUp size={12} className="text-[#107c41]" /> <span>Above Avg</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                            <TrendingDown size={12} className="text-amber-600" /> <span>Below Avg</span>
+                          </button>
+                        </div>
+                      )}
 
-                {cfSubSection === 'databars' && (
-                  <div className="grid grid-cols-6 gap-1.5 pt-1">
-                    {CF_BAR_COLORS.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => onApplyCFRule?.('databar', c)}
-                        className="h-9 rounded-lg border border-slate-200 bg-white p-1.5 flex flex-col justify-center gap-1 cursor-pointer"
-                        aria-label={`Data bar ${c}`}
-                      >
-                        <span className="h-1 w-full rounded-full" style={{ backgroundColor: c }} />
-                        <span className="h-1 w-2/3 rounded-full opacity-75" style={{ backgroundColor: c }} />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                      {cfSubSection === 'databars' && (
+                        <div className="grid grid-cols-6 gap-1.5 pt-1">
+                          {CF_BAR_COLORS.map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => onApplyCFRule?.('databar', c)}
+                              className="h-10 rounded-lg border border-slate-200 bg-white p-1.5 flex flex-col justify-center gap-1 cursor-pointer"
+                              aria-label={`Data bar ${c}`}
+                            >
+                              <span className="h-1.5 w-full rounded-sm" style={{ backgroundColor: c }} />
+                              <span className="h-1.5 w-2/3 rounded-sm opacity-75" style={{ backgroundColor: c }} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
-                {cfSubSection === 'scales' && (
-                  <div className="grid grid-cols-4 gap-1.5 pt-1">
-                    {CF_COLOR_SCALES.map((scale, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => onApplyCFRule?.('colorscale', scale)}
-                        className="h-8 rounded-lg border border-slate-200 overflow-hidden grid grid-cols-3 cursor-pointer"
-                        aria-label={`Color scale ${idx + 1}`}
-                      >
-                        <span style={{ backgroundColor: scale[0] }} />
-                        <span style={{ backgroundColor: scale[1] }} />
-                        <span style={{ backgroundColor: scale[2] }} />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                      {cfSubSection === 'scales' && (
+                        <div className="grid grid-cols-4 gap-1.5 pt-1">
+                          {CF_COLOR_SCALES.map((scale, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => onApplyCFRule?.('colorscale', scale)}
+                              className="h-9 rounded-lg border border-slate-200 overflow-hidden grid grid-cols-3 cursor-pointer"
+                              aria-label={`Color scale ${idx + 1}`}
+                            >
+                              <span style={{ backgroundColor: scale[0] }} />
+                              <span style={{ backgroundColor: scale[1] }} />
+                              <span style={{ backgroundColor: scale[2] }} />
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
-                {cfSubSection === 'icons' && (
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
-                    <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-emerald-700 cursor-pointer">▲ ● ▼</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('databar')} className="min-h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-medium text-blue-700 cursor-pointer">Signal Dots</button>
-                    <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[34px] rounded-lg border border-slate-200 bg-white text-[11px] font-semibold text-amber-500 cursor-pointer">★ ★ ★</button>
-                  </div>
-                )}
+                      {cfSubSection === 'icons' && (
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                            <IconSetGlyph kind="arrows" />
+                            <span>Traffic Shapes</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('databar')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                            <IconSetGlyph kind="dots" />
+                            <span>Signal Dots</span>
+                          </button>
+                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                            <IconSetGlyph kind="stars" />
+                            <span>Star Ratings</span>
+                          </button>
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 {onClearRules && (
                   <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                    <button type="button" onClick={() => onClearRules('selection')} className="min-h-[32px] rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 cursor-pointer">Clear Selection Rules</button>
-                    <button type="button" onClick={() => onClearRules('sheet')} className="min-h-[32px] rounded-lg border border-slate-200 text-[11px] font-medium text-slate-600 cursor-pointer">Clear Sheet Rules</button>
+                    <ActionBtn icon={<Eraser size={13} />} label="Clear Selection" onClick={() => onClearRules('selection')} />
+                    <ActionBtn icon={<Trash2 size={13} />} label="Clear Sheet Rules" onClick={() => onClearRules('sheet')} />
                   </div>
                 )}
               </SubSection>
@@ -1074,8 +1411,11 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       <button
                         key={st.name}
                         type="button"
-                        onClick={() => onFormatAsTable(st)}
-                        className="h-8 w-10 rounded-lg border border-slate-200 overflow-hidden flex flex-col shrink-0 cursor-pointer"
+                        onClick={() => {
+                          onClose();
+                          onFormatAsTable(st);
+                        }}
+                        className="h-9 w-11 rounded-lg border border-slate-200 overflow-hidden flex flex-col shrink-0 cursor-pointer"
                         title={st.name}
                       >
                         <span className="h-3 w-full" style={{ backgroundColor: st.headerBg }} />
@@ -1087,21 +1427,22 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               )}
             </ToolSection>
 
-            {/* SECTION 8: FORMAT CELLS DIALOG TABS & CLEAR */}
-            <ToolSection icon={<SlidersHorizontal size={13} />} title="Format Dialog & Clear">
+            {/* SECTION 7: FORMAT DIALOG & CLEAR */}
+            <ToolSection icon={<SlidersHorizontal size={13} />} title="Format Cells & Clear">
               <SubSection label="Open Format Cells Tab">
                 <div className="grid grid-cols-3 gap-1.5">
-                  {(['Number', 'Alignment', 'Font', 'Border', 'Fill', 'Protection'] as const).map((dlgTab) => (
+                  {formatDialogTabs.map((dlgTab) => (
                     <button
-                      key={dlgTab}
+                      key={dlgTab.id}
                       type="button"
                       onClick={() => {
                         onClose();
-                        onOpenFormatDialog(dlgTab);
+                        onOpenFormatDialog(dlgTab.id);
                       }}
-                      className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-medium text-slate-700 active:bg-blue-50 cursor-pointer"
+                      className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50/70 hover:bg-[#edf7f1] text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      {dlgTab}
+                      <span className="text-[#107c41]">{dlgTab.icon}</span>
+                      <span>{dlgTab.id}</span>
                     </button>
                   ))}
                 </div>
@@ -1109,7 +1450,7 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               <SubSection label="Clear Selection" icon={<Eraser size={11} />}>
                 <div className="grid grid-cols-3 gap-1.5">
                   <ActionBtn icon={<Eraser size={14} />} label="Values" onClick={() => onClear('contents')} />
-                  <ActionBtn icon={<Eraser size={14} />} label="Format" onClick={() => onClear('formats')} />
+                  <ActionBtn icon={<Paintbrush size={14} />} label="Format" onClick={() => onClear('formats')} />
                   <ActionBtn icon={<Trash2 size={14} />} label="Clear All" tone="danger" onClick={() => onClear('all')} />
                 </div>
               </SubSection>
@@ -1117,12 +1458,12 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
           </>
         )}
 
-        {tab === 'insert' && (
+        {activeTab === 'insert' && (
           <>
             {onOpenFunctions && (
-              <ToolSection first icon={<FunctionSquare size={13} />} title="Formulas">
+              <ToolSection icon={<FunctionSquare size={13} />} title="Formulas">
                 <ActionBtn
-                  icon={<FunctionSquare size={15} />}
+                  icon={<FunctionSquare size={16} />}
                   label="Browse & Insert Excel Function (fx)"
                   tone="primary"
                   onClick={() => {
@@ -1133,13 +1474,16 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
               </ToolSection>
             )}
 
-            <ToolSection first={!onOpenFunctions} icon={<Table2 size={13} />} title="Tables">
+            <ToolSection icon={<Table2 size={13} />} title="Tables">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<Table2 size={14} className="text-blue-600" />} label="Create Table..." onClick={() => { onClose(); onInsertTable?.(); }} />
+                <ActionBtn icon={<Table2 size={15} className="text-[#107c41]" />} label="Create Table..." onClick={() => { onClose(); onInsertTable?.(); }} />
                 <ActionBtn
-                  icon={<Table2 size={14} className="text-indigo-600" />}
-                  label="Quick Blue Table"
-                  onClick={() => onFormatAsTable?.(TABLE_STYLES[0])}
+                  icon={<Table2 size={15} className="text-[#107c41]" />}
+                  label="Quick Styled Table"
+                  onClick={() => {
+                    onClose();
+                    onFormatAsTable?.(TABLE_STYLES[0]);
+                  }}
                 />
               </div>
               {onFormatAsTable && (
@@ -1149,8 +1493,11 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       <button
                         key={st.name}
                         type="button"
-                        onClick={() => onFormatAsTable(st)}
-                        className="h-8 w-10 rounded-lg border border-slate-200 overflow-hidden flex flex-col shrink-0 cursor-pointer"
+                        onClick={() => {
+                          onClose();
+                          onFormatAsTable(st);
+                        }}
+                        className="h-9 w-11 rounded-lg border border-slate-200 overflow-hidden flex flex-col shrink-0 cursor-pointer"
                         title={st.name}
                       >
                         <span className="h-3 w-full" style={{ backgroundColor: st.headerBg }} />
@@ -1164,64 +1511,65 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
             <ToolSection icon={<BarChart3 size={13} />} title="Charts">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<BarChart3 size={14} className="text-blue-600" />} label="Column Chart" onClick={() => onInsertChart?.('column')} />
-                <ActionBtn icon={<BarChartHorizontal size={14} className="text-sky-600" />} label="Bar Chart" onClick={() => onInsertChart?.('bar')} />
-                <ActionBtn icon={<LineChart size={14} className="text-indigo-600" />} label="Line Chart" onClick={() => onInsertChart?.('line')} />
-                <ActionBtn icon={<AreaChart size={14} className="text-cyan-600" />} label="Area Chart" onClick={() => onInsertChart?.('area')} />
-                <ActionBtn icon={<PieChart size={14} className="text-violet-600" />} label="Pie Chart" onClick={() => onInsertChart?.('pie')} />
-                <ActionBtn icon={<ScatterChart size={14} className="text-rose-500" />} label="Scatter Chart" onClick={() => onInsertChart?.('scatter')} />
+                <ActionBtn icon={<BarChart3 size={15} className="text-[#107c41]" />} label="Column Chart" onClick={() => onInsertChart?.('column')} />
+                <ActionBtn icon={<BarChartHorizontal size={15} className="text-sky-600" />} label="Bar Chart" onClick={() => onInsertChart?.('bar')} />
+                <ActionBtn icon={<LineChart size={15} className="text-blue-600" />} label="Line Chart" onClick={() => onInsertChart?.('line')} />
+                <ActionBtn icon={<AreaChart size={15} className="text-teal-600" />} label="Area Chart" onClick={() => onInsertChart?.('area')} />
+                <ActionBtn icon={<PieChart size={15} className="text-amber-600" />} label="Pie Chart" onClick={() => onInsertChart?.('pie')} />
+                <ActionBtn icon={<ScatterChart size={15} className="text-rose-500" />} label="Scatter Chart" onClick={() => onInsertChart?.('scatter')} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<Activity size={13} />} title="Sparklines">
               <div className="grid grid-cols-3 gap-1.5">
-                <ActionBtn icon={<Activity size={14} className="text-sky-600" />} label="Line" onClick={() => onInsertSparkline?.('line')} />
-                <ActionBtn icon={<BarChart3 size={14} className="text-blue-600" />} label="Column" onClick={() => onInsertSparkline?.('column')} />
-                <ActionBtn icon={<Activity size={14} className="text-emerald-600" />} label="Win/Loss" onClick={() => onInsertSparkline?.('winloss')} />
+                <ActionBtn layout="tile" icon={<SparklineGlyph kind="line" />} label="Line" onClick={() => onInsertSparkline?.('line')} />
+                <ActionBtn layout="tile" icon={<SparklineGlyph kind="column" />} label="Column" onClick={() => onInsertSparkline?.('column')} />
+                <ActionBtn layout="tile" icon={<SparklineGlyph kind="winloss" />} label="Win/Loss" onClick={() => onInsertSparkline?.('winloss')} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<CheckSquare size={13} />} title="Cell Elements">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<CheckSquare size={14} className="text-blue-600" />} label="Checkbox" onClick={() => onInsertCheckbox()} />
-                <ActionBtn icon={<Link2 size={14} className="text-blue-600" />} label="Hyperlink" onClick={() => { onClose(); onInsertLink?.(); }} />
-                <ActionBtn icon={<MessageSquare size={14} />} label="Add / Edit Note" onClick={() => { onClose(); onInsertComment(); }} />
-                <ActionBtn icon={<Trash2 size={14} className="text-rose-600" />} label="Delete Note" tone="danger" onClick={() => onDeleteComment?.()} />
+                <ActionBtn icon={<CheckSquare size={15} className="text-[#107c41]" />} label="Checkbox" onClick={() => onInsertCheckbox()} />
+                <ActionBtn icon={<Link2 size={15} className="text-blue-600" />} label="Hyperlink" onClick={() => { onClose(); onInsertLink?.(); }} />
+                <ActionBtn icon={<MessageSquare size={15} className="text-amber-600" />} label="Add / Edit Note" onClick={() => { onClose(); onInsertComment(); }} />
+                <ActionBtn icon={<Trash2 size={15} />} label="Delete Note" tone="danger" onClick={() => onDeleteComment?.()} />
               </div>
             </ToolSection>
           </>
         )}
 
-        {tab === 'data' && (
+        {activeTab === 'data' && (
           <>
-            <ToolSection first icon={<Sparkles size={13} />} title="AI & Find">
+            <ToolSection icon={<Sparkles size={13} />} title="AI & Find">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<Sparkles size={15} />} label="Lattice AI Studio" tone="primary" onClick={() => { onClose(); onToggleAI(); }} />
+                <ActionBtn icon={<Sparkles size={15} />} label="AI Copilot" tone="primary" onClick={() => { onClose(); onToggleAI(); }} />
                 <ActionBtn icon={<Search size={15} />} label="Find..." onClick={() => { onClose(); onFindReplace('find'); }} />
-                <ActionBtn icon={<Search size={14} />} label="Replace..." onClick={() => { onClose(); onFindReplace('replace'); }} />
-                <ActionBtn icon={<ArrowRight size={14} />} label="Go To Cell..." onClick={() => { onClose(); onFindReplace('goto'); }} />
+                <ActionBtn icon={<ArrowLeftRight size={15} />} label="Replace..." onClick={() => { onClose(); onFindReplace('replace'); }} />
+                <ActionBtn icon={<MousePointerClick size={15} />} label="Go To Cell..." onClick={() => { onClose(); onFindReplace('goto'); }} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<ArrowDownAZ size={13} />} title="Sort & Filter">
               <div className="grid grid-cols-3 gap-1.5">
-                <ActionBtn icon={<ArrowDownAZ size={14} />} label="Sort A–Z" onClick={() => onSort('asc')} />
-                <ActionBtn icon={<ArrowUpAZ size={14} />} label="Sort Z–A" onClick={() => onSort('desc')} />
-                <ActionBtn icon={<Filter size={14} />} label="Filter" onClick={() => onToggleFilter()} />
+                <ActionBtn layout="tile" icon={<ArrowDownAZ size={16} />} label="Sort A–Z" onClick={() => onSort('asc')} />
+                <ActionBtn layout="tile" icon={<ArrowUpAZ size={16} />} label="Sort Z–A" onClick={() => onSort('desc')} />
+                <ActionBtn layout="tile" icon={<Filter size={16} />} label="Filter" onClick={() => onToggleFilter()} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<Sigma size={13} />} title="AutoSum & Quick Fill">
               <SubSection label="AutoSum Formulas">
-                <div className="grid grid-cols-5 gap-1.5">
-                  {(['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'] as const).map((fn) => (
+                <div className="grid grid-cols-5 gap-1">
+                  {autoSumFns.map((item) => (
                     <button
-                      key={fn}
+                      key={item.fn}
                       type="button"
-                      onClick={() => onAutoSum(fn)}
-                      className="min-h-[36px] rounded-lg border border-slate-200 bg-slate-50/70 text-[11px] font-mono font-bold text-blue-700 active:bg-blue-50 cursor-pointer"
+                      onClick={() => onAutoSum(item.fn)}
+                      className="min-h-[46px] px-1 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-[#edf7f1] text-[10px] font-mono font-bold text-[#0f5e32] flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] cursor-pointer"
                     >
-                      {fn === 'AVERAGE' ? 'AVG' : fn}
+                      <span className="text-[#107c41]">{item.icon}</span>
+                      <span>{item.label}</span>
                     </button>
                   ))}
                 </div>
@@ -1229,43 +1577,35 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
               <SubSection label="Fill Selection">
                 <div className="grid grid-cols-4 gap-1.5">
-                  <ActionBtn icon={<ArrowDown size={14} />} label="Down" onClick={() => onFillDirection?.('down')} />
-                  <ActionBtn icon={<ArrowRight size={14} />} label="Right" onClick={() => onFillDirection?.('right')} />
-                  <ActionBtn icon={<ArrowUp size={14} />} label="Up" onClick={() => onFillDirection?.('up')} />
-                  <ActionBtn icon={<ArrowLeft size={14} />} label="Left" onClick={() => onFillDirection?.('left')} />
+                  <ActionBtn layout="tile" icon={<ArrowDown size={15} />} label="Down" onClick={() => onFillDirection?.('down')} />
+                  <ActionBtn layout="tile" icon={<ArrowRight size={15} />} label="Right" onClick={() => onFillDirection?.('right')} />
+                  <ActionBtn layout="tile" icon={<ArrowUp size={15} />} label="Up" onClick={() => onFillDirection?.('up')} />
+                  <ActionBtn layout="tile" icon={<ArrowLeft size={15} />} label="Left" onClick={() => onFillDirection?.('left')} />
                 </div>
               </SubSection>
             </ToolSection>
 
             <ToolSection icon={<CopyMinus size={13} />} title="Data Tools">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<CopyMinus size={14} />} label="Deduplicate" onClick={() => onRemoveDuplicates?.()} />
-                <ActionBtn icon={<SplitSquareHorizontal size={14} />} label="Text to Cols" onClick={() => onTextToColumns?.()} />
-                <ActionBtn icon={<ShieldCheck size={14} />} label="Validation" onClick={() => { onClose(); onDataValidation(); }} />
-                <ActionBtn icon={<Table2 size={14} />} label="Create Table" onClick={() => { onClose(); onInsertTable?.(); }} />
+                <ActionBtn icon={<CopyMinus size={15} />} label="Deduplicate" onClick={() => onRemoveDuplicates?.()} />
+                <ActionBtn icon={<SplitSquareHorizontal size={15} />} label="Text to Cols" onClick={() => onTextToColumns?.()} />
+                <ActionBtn icon={<ShieldCheck size={15} />} label="Validation" onClick={() => { onClose(); onDataValidation(); }} />
+                <ActionBtn icon={<Table2 size={15} />} label="Create Table" onClick={() => { onClose(); onInsertTable?.(); }} />
               </div>
             </ToolSection>
 
             {onSelectSpecial && (
               <ToolSection icon={<MousePointerClick size={13} />} title="Select Special Cells">
                 <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      ['formulas', 'Formulas'],
-                      ['comments', 'Notes'],
-                      ['conditional', 'Styled'],
-                      ['constants', 'Constants'],
-                      ['validation', 'Validated'],
-                      ['blanks', 'Blanks'],
-                    ] as const
-                  ).map(([type, label]) => (
+                  {selectSpecialItems.map((item) => (
                     <button
-                      key={type}
+                      key={item.type}
                       type="button"
-                      onClick={() => onSelectSpecial(type)}
-                      className="min-h-[34px] rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-700 active:bg-blue-50 cursor-pointer"
+                      onClick={() => onSelectSpecial(item.type)}
+                      className="min-h-[40px] px-2 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-[#edf7f1] text-xs font-medium text-slate-700 inline-flex items-center justify-center gap-1.5 active:scale-[0.98] cursor-pointer"
                     >
-                      {label}
+                      <span className="text-[#107c41]">{item.icon}</span>
+                      <span className="truncate">{item.label}</span>
                     </button>
                   ))}
                 </div>
@@ -1274,46 +1614,78 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
             <ToolSection icon={<FileUp size={13} />} title="Import & Export Data">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<FileUp size={14} />} label="Import CSV / XLSX" onClick={() => { onClose(); onImportCSV(); }} />
+                <ActionBtn icon={<FileUp size={15} />} label="Import CSV / XLSX" onClick={() => { onClose(); onImportCSV(); }} />
                 {onExportCSV && (
-                  <ActionBtn icon={<FileDown size={14} />} label="Export Sheet CSV" onClick={() => onExportCSV()} />
+                  <ActionBtn icon={<FileDown size={15} />} label="Export Sheet CSV" onClick={() => onExportCSV()} />
                 )}
               </div>
             </ToolSection>
           </>
         )}
 
-        {tab === 'layout' && (
+        {activeTab === 'layout' && (
           <>
-            <ToolSection first icon={<PlusCircle size={13} />} title="Insert">
+            <ToolSection icon={<PlusCircle size={13} />} title="Insert">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<Plus size={14} />} label="Insert Cells" onClick={() => onInsertCells?.()} />
-                <ActionBtn icon={<Plus size={14} />} label="Insert Row" onClick={() => onInsertRow()} />
-                <ActionBtn icon={<Plus size={14} />} label="Insert Column" onClick={() => onInsertColumn()} />
-                <ActionBtn icon={<FilePlus size={14} />} label="New Sheet" onClick={() => onAddSheet()} />
+                <ActionBtn icon={<Plus size={15} />} label="Insert Cells" onClick={() => onInsertCells?.()} />
+                <ActionBtn icon={<Plus size={15} />} label="Insert Row" onClick={() => onInsertRow()} />
+                <ActionBtn icon={<Plus size={15} />} label="Insert Column" onClick={() => onInsertColumn()} />
+                <ActionBtn icon={<FilePlus size={15} />} label="New Sheet" onClick={() => onAddSheet()} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<Trash2 size={13} />} title="Delete">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<Trash2 size={14} />} label="Delete Cells" tone="danger" onClick={() => onDeleteCells?.()} />
-                <ActionBtn icon={<Trash2 size={14} />} label="Delete Row" tone="danger" onClick={() => onDeleteRow()} />
-                <ActionBtn icon={<Trash2 size={14} />} label="Delete Column" tone="danger" onClick={() => onDeleteColumn()} />
-                <ActionBtn icon={<Trash2 size={14} />} label="Delete Sheet" tone="danger" onClick={() => onDeleteSheet()} />
+                <ActionBtn icon={<Trash2 size={15} />} label="Delete Cells" tone="danger" onClick={() => onDeleteCells?.()} />
+                <ActionBtn icon={<Trash2 size={15} />} label="Delete Row" tone="danger" onClick={() => onDeleteRow()} />
+                <ActionBtn icon={<Trash2 size={15} />} label="Delete Column" tone="danger" onClick={() => onDeleteColumn()} />
+                <ActionBtn icon={<Trash2 size={15} />} label="Delete Sheet" tone="danger" onClick={() => onDeleteSheet()} />
               </div>
             </ToolSection>
 
             <ToolSection icon={<MoveHorizontal size={13} />} title="Size & AutoFit">
               <div className="grid grid-cols-2 gap-1.5">
                 <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-1">
-                  <button type="button" onClick={() => onResizeCol(-12)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 font-bold cursor-pointer">-</button>
-                  <span className="text-xs font-medium text-slate-600 flex items-center gap-1"><MoveHorizontal size={13} /> Width</span>
-                  <button type="button" onClick={() => onResizeCol(12)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 font-bold cursor-pointer">+</button>
+                  <button
+                    type="button"
+                    aria-label="Decrease column width"
+                    onClick={() => onResizeCol(-12)}
+                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#107c41] cursor-pointer"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                    <MoveHorizontal size={13} className="text-[#107c41]" /> Width
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase column width"
+                    onClick={() => onResizeCol(12)}
+                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#107c41] cursor-pointer"
+                  >
+                    <Plus size={14} />
+                  </button>
                 </div>
                 <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-1">
-                  <button type="button" onClick={() => onResizeRow(-8)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 font-bold cursor-pointer">-</button>
-                  <span className="text-xs font-medium text-slate-600 flex items-center gap-1"><MoveVertical size={13} /> Height</span>
-                  <button type="button" onClick={() => onResizeRow(8)} className="h-8 w-8 flex items-center justify-center rounded-lg bg-white border border-slate-200 font-bold cursor-pointer">+</button>
+                  <button
+                    type="button"
+                    aria-label="Decrease row height"
+                    onClick={() => onResizeRow(-8)}
+                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#107c41] cursor-pointer"
+                  >
+                    <Minus size={14} />
+                  </button>
+                  <span className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                    <MoveVertical size={13} className="text-[#107c41]" /> Height
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Increase row height"
+                    onClick={() => onResizeRow(8)}
+                    className="h-9 w-9 flex items-center justify-center rounded-lg bg-white border border-slate-200 text-slate-700 hover:border-[#107c41] cursor-pointer"
+                  >
+                    <Plus size={14} />
+                  </button>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -1342,31 +1714,34 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
             <ToolSection icon={<Eraser size={13} />} title="Clear">
               <div className="grid grid-cols-3 gap-1.5">
                 <ActionBtn icon={<Eraser size={14} />} label="Values" onClick={() => onClear('contents')} />
-                <ActionBtn icon={<Eraser size={14} />} label="Format" onClick={() => onClear('formats')} />
+                <ActionBtn icon={<Paintbrush size={14} />} label="Format" onClick={() => onClear('formats')} />
                 <ActionBtn icon={<Trash2 size={14} />} label="Clear All" tone="danger" onClick={() => onClear('all')} />
               </div>
             </ToolSection>
           </>
         )}
 
-        {tab === 'view' && (
+        {activeTab === 'view' && (
           <>
-            <ToolSection first icon={<Eye size={13} />} title="Sheet Display">
+            <ToolSection icon={<Eye size={13} />} title="Sheet Display">
               <div className="grid grid-cols-3 gap-1.5">
                 <ActionBtn
-                  icon={<Grid3X3 size={14} />}
+                  layout="tile"
+                  icon={<Grid3X3 size={16} />}
                   label="Gridlines"
                   active={showGridlines}
                   onClick={onToggleGridlines}
                 />
                 <ActionBtn
-                  icon={<Snowflake size={14} />}
+                  layout="tile"
+                  icon={<Snowflake size={16} />}
                   label="Freeze Row 1"
                   active={freezeHeaderRow}
                   onClick={() => onToggleFreezeHeaderRow?.()}
                 />
                 <ActionBtn
-                  icon={<FunctionSquare size={14} />}
+                  layout="tile"
+                  icon={<FunctionSquare size={16} />}
                   label="Formulas"
                   active={showFormulas}
                   onClick={() => onToggleShowFormulas?.()}
@@ -1376,9 +1751,9 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
             <ToolSection icon={<ZoomIn size={13} />} title={`Zoom (${Math.round(zoom * 100)}%)`}>
               <div className="grid grid-cols-3 gap-1.5">
-                <ActionBtn icon={<ZoomOut size={14} />} label="Zoom Out" onClick={() => onZoomChange(Math.max(0.25, Number((zoom - 0.1).toFixed(2))))} />
-                <ActionBtn icon={<Maximize2 size={14} />} label="Reset 100%" active={Math.round(zoom * 100) === 100} onClick={() => onZoomChange(1)} />
-                <ActionBtn icon={<ZoomIn size={14} />} label="Zoom In" onClick={() => onZoomChange(Math.min(4, Number((zoom + 0.1).toFixed(2))))} />
+                <ActionBtn icon={<ZoomOut size={15} />} label="Zoom Out" onClick={() => onZoomChange(Math.max(0.25, Number((zoom - 0.1).toFixed(2))))} />
+                <ActionBtn icon={<Maximize2 size={15} />} label="Reset 100%" active={Math.round(zoom * 100) === 100} onClick={() => onZoomChange(1)} />
+                <ActionBtn icon={<ZoomIn size={15} />} label="Zoom In" onClick={() => onZoomChange(Math.min(4, Number((zoom + 0.1).toFixed(2))))} />
               </div>
               <SubSection label="Quick Scale Presets">
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1388,13 +1763,14 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       type="button"
                       onClick={() => onZoomChange(presetZoom)}
                       className={cn(
-                        'min-h-[34px] rounded-lg border text-xs font-mono font-semibold cursor-pointer',
+                        'min-h-[38px] rounded-xl border text-xs font-mono font-semibold tabular-nums inline-flex items-center justify-center gap-1 cursor-pointer',
                         Math.round(zoom * 100) === Math.round(presetZoom * 100)
-                          ? 'bg-blue-50 border-blue-300 text-blue-700'
+                          ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32]'
                           : 'bg-slate-50/70 border-slate-200 text-slate-700'
                       )}
                     >
-                      {Math.round(presetZoom * 100)}%
+                      <ZoomIn size={11} className={Math.round(zoom * 100) === Math.round(presetZoom * 100) ? 'text-[#107c41]' : 'text-slate-400'} />
+                      <span>{Math.round(presetZoom * 100)}%</span>
                     </button>
                   ))}
                 </div>
@@ -1403,25 +1779,24 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
 
             <ToolSection icon={<Clock size={13} />} title="Workspace & Help">
               <div className="grid grid-cols-3 gap-1.5">
-                <ActionBtn icon={<RotateCcw size={14} />} label="Reset Size" onClick={onResetSize} />
-                <ActionBtn icon={<Clock size={14} />} label="History" onClick={() => { onClose(); onToggleHistory(); }} />
-                <ActionBtn icon={<Keyboard size={14} />} label="Shortcuts" onClick={() => { onClose(); onOpenShortcuts(); }} />
+                <ActionBtn layout="tile" icon={<RotateCcw size={15} />} label="Reset Size" onClick={onResetSize} />
+                <ActionBtn layout="tile" icon={<Clock size={15} />} label="History" onClick={() => { onClose(); onToggleHistory(); }} />
+                <ActionBtn layout="tile" icon={<Keyboard size={15} />} label="Shortcuts" onClick={() => { onClose(); onOpenShortcuts(); }} />
               </div>
             </ToolSection>
           </>
         )}
 
-        {tab === 'sheets' && (
+        {activeTab === 'sheets' && (
           <>
             <ToolSection
-              first
               icon={<Layers size={13} />}
               title="Worksheets"
               action={
                 <button
                   type="button"
                   onClick={onAddSheet}
-                  className="h-7 px-2.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="h-7 px-2.5 rounded-lg bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus size={13} /> New Sheet
                 </button>
@@ -1437,18 +1812,23 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                       onClose();
                     }}
                     className={cn(
-                      'w-full min-h-[40px] px-3 flex items-center justify-between text-xs font-medium transition-colors cursor-pointer',
-                      s.id === activeSheetId ? 'bg-blue-50/70 text-blue-700 font-semibold' : 'bg-white text-slate-700 hover:bg-slate-50'
+                      'w-full min-h-[42px] px-3 flex items-center justify-between text-xs font-medium transition-colors cursor-pointer',
+                      s.id === activeSheetId ? 'bg-[#edf7f1] text-[#0f5e32] font-semibold' : 'bg-white text-slate-700 hover:bg-slate-50'
                     )}
                   >
                     <span className="flex items-center gap-2 truncate">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
-                        style={{ backgroundColor: s.tabColor || (s.id === activeSheetId ? '#2563eb' : '#cbd5e1') }}
+                      <FileSpreadsheet
+                        size={14}
+                        style={{ color: s.tabColor || (s.id === activeSheetId ? '#107c41' : '#94a3b8') }}
+                        className="shrink-0"
                       />
                       <span className="truncate">{s.name}</span>
                     </span>
-                    {s.id === activeSheetId && <span className="text-[11px] font-medium text-blue-600">Active</span>}
+                    {s.id === activeSheetId && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#107c41]">
+                        <Check size={13} /> Active
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -1484,7 +1864,7 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                             onClick={() => onSetSheetColor(activeSheetId, undefined)}
                             className={cn(
                               'w-7 h-7 rounded-full border flex items-center justify-center text-slate-500 bg-white cursor-pointer',
-                              !activeColor ? 'ring-2 ring-blue-600 border-blue-600' : 'border-slate-300'
+                              !activeColor ? 'ring-2 ring-[#107c41] border-[#107c41]' : 'border-slate-300'
                             )}
                           >
                             <Ban size={12} />
@@ -1546,15 +1926,15 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
           </>
         )}
 
-        {tab === 'table' && activeTable && (
+        {activeTab === 'table' && activeTable && (
           <>
-            <ToolSection first icon={<Table2 size={13} />} title="Table Name & Options">
+            <ToolSection icon={<Table2 size={13} />} title="Table Name & Options">
               <input
                 type="text"
                 value={activeTable.name}
                 onChange={(e) => onTableOptionChange?.(activeTable.id, 'name', e.target.value)}
                 aria-label="Table name"
-                className="w-full h-9 px-3 text-sm font-medium bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:border-blue-600 outline-none"
+                className="w-full h-10 px-3 text-sm font-medium bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-[#107c41] outline-none"
               />
               <div className="grid grid-cols-2 gap-1.5">
                 {(
@@ -1562,6 +1942,7 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                     ['headerRow', 'Header Row'],
                     ['totalRow', 'Total Row'],
                     ['bandedRows', 'Banded Rows'],
+                    ['bandedColumns', 'Banded Columns'],
                     ['firstColumn', 'First Column'],
                     ['lastColumn', 'Last Column'],
                     ['filterButton', 'Filter Buttons'],
@@ -1569,13 +1950,13 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer"
                   >
                     <input
                       type="checkbox"
                       checked={Boolean(activeTable[key])}
                       onChange={(e) => onTableOptionChange?.(activeTable.id, key, e.target.checked)}
-                      className="w-4 h-4 accent-blue-600 rounded"
+                      className="w-4 h-4 accent-[#107c41] rounded"
                     />
                     <span>{label}</span>
                   </label>
@@ -1591,19 +1972,19 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
                     type="button"
                     onClick={() => onTableOptionChange?.(activeTable.id, 'style', st)}
                     className={cn(
-                      'h-9 rounded-lg border overflow-hidden flex flex-col cursor-pointer',
-                      activeTable.style.name === st.name ? 'ring-2 ring-blue-600 border-blue-600' : 'border-slate-200'
+                      'h-10 rounded-lg border overflow-hidden flex flex-col cursor-pointer',
+                      activeTable.style.name === st.name ? 'ring-2 ring-[#107c41] border-[#107c41]' : 'border-slate-200'
                     )}
                     title={st.name}
                   >
-                    <span className="h-3 w-full" style={{ backgroundColor: st.headerBg }} />
+                    <span className="h-3.5 w-full" style={{ backgroundColor: st.headerBg }} />
                     <span className="flex-1 w-full" style={{ backgroundColor: st.rowOddBg }} />
                   </button>
                 ))}
               </div>
 
               <ActionBtn
-                icon={<Table2 size={14} />}
+                icon={<Table2 size={15} />}
                 label="Convert Table to Range"
                 tone="danger"
                 onClick={() => {
@@ -1614,8 +1995,9 @@ export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = ({
             </ToolSection>
           </>
         )}
+        </motion.div>
       </div>
-    </section>
+    </motion.section>
   );
 };
 

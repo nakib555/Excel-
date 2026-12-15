@@ -229,14 +229,14 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
                                 {/* Auto Option Showing List */}
                                 <div role="listbox" className="overflow-y-auto scrollbar-thin p-2 space-y-1 flex-1 min-h-0">
                                     {filteredOptions.length > 0 ? (
-                                        filteredOptions.map(option => {
+                                        filteredOptions.map((option, idx) => {
                                             const isSelected = option.value === value;
                                             return (
                                                 <button
                                                     type="button"
                                                     role="option"
                                                     aria-selected={isSelected}
-                                                    key={option.value}
+                                                    key={`${String(option.value)}-${idx}`}
                                                     ref={isSelected ? selectedItemRef : null}
                                                     onClick={() => handleSelectOption(option.value)}
                                                     className={cn(
@@ -309,14 +309,14 @@ const ModernSelect: React.FC<ModernSelectProps> = ({
 
                             <div className="overflow-y-auto scrollbar-thin p-1.5 space-y-0.5">
                                 {filteredOptions.length > 0 ? (
-                                    filteredOptions.map(option => {
+                                    filteredOptions.map((option, idx) => {
                                         const isSelected = option.value === value;
                                         return (
                                             <button
                                                 type="button"
                                                 role="option"
                                                 aria-selected={isSelected}
-                                                key={option.value}
+                                                key={`${String(option.value)}-${idx}`}
                                                 onClick={() => handleSelectOption(option.value)}
                                                 className={cn(
                                                     "w-full px-3 py-2 text-[13px] text-left cursor-pointer rounded-lg transition-colors flex items-center justify-between group focus:outline-none focus:bg-blue-50/70",

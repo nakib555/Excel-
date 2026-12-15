@@ -1,6 +1,6 @@
 import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
-import { MotionConfig } from 'framer-motion';
+import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Eye, RotateCcw, X } from 'lucide-react';
 import { MAX_ROWS, MAX_COLS } from './constants/grid.constants';
 import {
@@ -332,11 +332,13 @@ export const AppRoot: React.FC = () => {
   );
 
   const activeLiveEditRef = useRef<FormulaBarLiveEdit | null>(null);
-  activeLiveEditRef.current = activeLiveEdit;
   const activeCellRef = useRef<string | null>(null);
-  activeCellRef.current = activeCell;
   const previewRevisionIdRef = useRef<string | null>(null);
-  previewRevisionIdRef.current = previewRevisionId;
+  useEffect(() => {
+    activeLiveEditRef.current = activeLiveEdit;
+    activeCellRef.current = activeCell;
+    previewRevisionIdRef.current = previewRevisionId;
+  }, [activeLiveEdit, activeCell, previewRevisionId]);
 
   const triggerLiveEditWarning = useCallback(
     (edit?: FormulaBarLiveEdit | null) => {
@@ -373,6 +375,23 @@ export const AppRoot: React.FC = () => {
       (...args: T) => {
         const live = activeLiveEditRef.current;
         if (live) {
+          triggerLiveEditWarning(live);
+          return;
+        }
+        if (previewRevisionIdRef.current) {
+          notify(`Exit snapshot preview mode to ${actionLabel}.`, 'warning');
+          return;
+        }
+        fn(...args);
+      },
+    [triggerLiveEditWarning, notify]
+  );
+
+  const guardMobileEditorMutation = useCallback(
+    <T extends any[]>(fn: (...args: T) => void, actionLabel = 'modify the workbook') =>
+      (...args: T) => {
+        const live = activeLiveEditRef.current;
+        if (live && live.source !== 'mobile') {
           triggerLiveEditWarning(live);
           return;
         }
@@ -810,12 +829,13 @@ export const AppRoot: React.FC = () => {
           source: 'mobile',
         });
       }
+      dialogs.setShowMobileResize(false);
       setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
       setMobileEditorInitialView(view);
       setShowMobileEditor(true);
       setForceCenter(true);
     },
-    [triggerLiveEditWarning, activeCell, mobileLiveEdit, cells, handleFormulaSessionChange]
+    [triggerLiveEditWarning, activeCell, mobileLiveEdit, cells, handleFormulaSessionChange, dialogs]
   );
 
   const toggleMobileToolsPanel = useCallback(
@@ -825,6 +845,7 @@ export const AppRoot: React.FC = () => {
         triggerLiveEditWarning(live);
         return;
       }
+      dialogs.setShowMobileResize(false);
       setShowMobileEditor(false);
       setMobileDrawerState((prev) => {
         if (allowToggleOff && prev.open && prev.tab === tab) {
@@ -834,7 +855,7 @@ export const AppRoot: React.FC = () => {
       });
       setForceCenter(true);
     },
-    [triggerLiveEditWarning]
+    [triggerLiveEditWarning, dialogs]
   );
 
   const handleGridCellDoubleClick = useCallback(
@@ -1141,32 +1162,43 @@ export const AppRoot: React.FC = () => {
       style={visualViewportHeight ? { height: `${visualViewportHeight}px` } : undefined}
     >
       {/* Preview Mode Banner */}
-      {previewRevision && (
-        <div className="flex-shrink-0 bg-amber-50 border-b border-amber-200 px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900 z-[70]">
-          <div className="flex items-center gap-2 min-w-0">
-            <Eye size={14} className="text-amber-700 shrink-0" />
-            <span className="font-semibold truncate">Previewing snapshot: "{previewRevision.name}"</span>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => restoreRevision(previewRevision.id)}
-              className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold inline-flex items-center gap-1 transition-colors"
-            >
-              <RotateCcw size={12} />
-              Restore
-            </button>
-            <button
-              type="button"
-              onClick={() => setPreviewRevisionId(null)}
-              className="px-2 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-medium inline-flex items-center gap-1 transition-colors"
-            >
-              <X size={12} />
-              Exit
-            </button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {previewRevision && (
+          <motion.div
+            key="preview-revision-banner"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            className="flex-shrink-0 overflow-hidden z-[70]"
+          >
+            <div className="bg-amber-50 border-b border-amber-200 px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900">
+              <div className="flex items-center gap-2 min-w-0">
+                <Eye size={14} className="text-amber-700 shrink-0" />
+                <span className="font-semibold truncate">Previewing snapshot: "{previewRevision.name}"</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => restoreRevision(previewRevision.id)}
+                  className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold inline-flex items-center gap-1 transition-colors"
+                >
+                  <RotateCcw size={12} />
+                  Restore
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewRevisionId(null)}
+                  className="px-2 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-medium inline-flex items-center gap-1 transition-colors"
+                >
+                  <X size={12} />
+                  Exit
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Top Workspace Header & Contextual Strip */}
       <div className="flex-shrink-0 z-[60]">
@@ -1418,8 +1450,8 @@ export const AppRoot: React.FC = () => {
         activeSheetName={activeSheet.name}
         cells={cells}
         currentStyle={activeStyle}
-        onToggleStyle={guardMutation(styleHandlers.handleStyleChange, 'format cells')}
-        onClearFormats={guardMutation(() => cellHandlers.handleClear('formats'), 'clear formats')}
+        onToggleStyle={guardMobileEditorMutation(styleHandlers.handleStyleChange, 'format cells')}
+        onClearFormats={guardMobileEditorMutation(() => cellHandlers.handleClear('formats'), 'clear formats')}
         formulaSession={formulaSession}
         onFormulaSessionChange={handleFormulaSessionChange}
         onLiveEditChange={setMobileLiveEdit}
@@ -1558,7 +1590,14 @@ export const AppRoot: React.FC = () => {
             onZoomChange={setZoom}
             showGridlines={showGridlines}
             onToggleGridlines={guardAction(() => setShowGridlines((prev) => !prev))}
-            onToggleMobileResize={guardAction(() => dialogs.setShowMobileResize(!dialogs.showMobileResize))}
+            onToggleMobileResize={guardAction(() => {
+              const next = !dialogs.showMobileResize;
+              if (next) {
+                setShowMobileEditor(false);
+                setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
+              }
+              dialogs.setShowMobileResize(next);
+            })}
             onUndo={guardAction(handleUndo)}
             onRedo={guardAction(handleRedo)}
             canUndo={canUndo}

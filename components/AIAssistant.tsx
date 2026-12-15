@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { X, Sparkles, Send, Loader2 } from 'lucide-react';
 import { Tooltip } from './shared';
 import { useOverlayLayer, useBackdropDismiss } from '../utils';
@@ -47,8 +48,6 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
   });
 
   const backdropHandlers = useBackdropDismiss(onClose, isOpen);
-
-  if (!isOpen) return null;
 
   const handleGenerate = async (overridePrompt?: string) => {
     const query = (overridePrompt ?? prompt).trim();
@@ -130,19 +129,30 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
   };
 
   return (
-    <div
-      onMouseDown={backdropHandlers.onMouseDown}
-      onClick={backdropHandlers.onClick}
-      className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs animate-in fade-in duration-150"
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Lattice AI Studio"
-        onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
-      >
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          key="ai-assistant-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          onMouseDown={backdropHandlers.onMouseDown}
+          onClick={backdropHandlers.onClick}
+          className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs"
+        >
+          <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Lattice AI Studio"
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 6 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]"
+          >
         {/* Header */}
         <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2 text-blue-700 font-display font-semibold">
@@ -217,8 +227,10 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ isOpen, onClose, onApply }) =
             </Tooltip>
           </div>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };
 

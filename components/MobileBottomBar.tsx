@@ -1,5 +1,6 @@
 import React from 'react';
 import { Layers, Edit3, SlidersHorizontal, Search } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '../utils';
 
 interface SelectionStatsSummary {
@@ -52,6 +53,8 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
     return target instanceof Element && Boolean(target.closest('[data-mobile-edit-switch="true"]'));
   };
 
+  const showStatsStrip = !hideStatsBar && Boolean(stats && stats.count > 1);
+
   return (
     <div
       data-live-edit-guard="true"
@@ -68,24 +71,24 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           onBlockedWhileEditing?.();
         }
       }}
-      className="md:hidden flex flex-col flex-shrink-0 z-40 bg-slate-50/95 border-b border-slate-200"
+      className="md:hidden flex flex-col flex-shrink-0 z-40 bg-[#f3f6f4] border-b border-slate-200"
     >
       <nav
         aria-label="Mobile workspace controls"
-        className="h-10 flex items-center justify-between px-2 gap-1"
+        className="h-11 flex items-center justify-between px-2 gap-1.5"
       >
         <button
           type="button"
           onClick={onOpenSheets}
           aria-pressed={activePanel === 'sheets'}
           className={cn(
-            'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer',
+            'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] cursor-pointer',
             activePanel === 'sheets'
-              ? 'bg-blue-600 text-white font-semibold shadow-2xs'
+              ? 'bg-[#107c41] text-white font-semibold shadow-2xs'
               : 'bg-white border border-slate-200/90 text-slate-700 active:bg-slate-100 font-medium'
           )}
         >
-          <Layers size={14} className={activePanel === 'sheets' ? 'text-white shrink-0' : 'text-slate-500 shrink-0'} />
+          <Layers size={14} className={activePanel === 'sheets' ? 'text-white shrink-0' : 'text-[#107c41] shrink-0'} />
           <span className="text-[11px] truncate">{activeSheetName}</span>
         </button>
 
@@ -95,13 +98,13 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           onClick={onOpenEditor}
           aria-pressed={activePanel === 'editor'}
           className={cn(
-            'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer',
+            'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] cursor-pointer',
             activePanel === 'editor'
-              ? 'bg-blue-600 text-white font-semibold shadow-2xs'
-              : 'bg-blue-50 border border-blue-200 text-blue-700 active:bg-blue-100 font-semibold'
+              ? 'bg-[#107c41] text-white font-semibold shadow-2xs'
+              : 'bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] active:bg-[#d8efe2] font-semibold'
           )}
         >
-          <Edit3 size={14} className={activePanel === 'editor' ? 'text-white shrink-0' : 'text-blue-600 shrink-0'} />
+          <Edit3 size={14} className={activePanel === 'editor' ? 'text-white shrink-0' : 'text-[#107c41] shrink-0'} />
           <span className="text-[11px] truncate">{activeCell ? `Edit ${activeCell}` : 'Edit'}</span>
         </button>
 
@@ -111,11 +114,11 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           aria-label="Workspace Tools"
           aria-pressed={activePanel === 'tools'}
           className={cn(
-            'h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer shrink-0',
+            'h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] cursor-pointer shrink-0',
             activePanel === 'tools'
-              ? 'bg-blue-600 text-white font-semibold shadow-2xs'
+              ? 'bg-[#107c41] text-white font-semibold shadow-2xs'
               : hasActiveTable
-              ? 'bg-blue-50 border border-blue-200 text-blue-700 active:bg-blue-100 font-semibold'
+              ? 'bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] active:bg-[#d8efe2] font-semibold'
               : 'bg-white border border-slate-200/90 text-slate-700 active:bg-slate-100 font-medium'
           )}
         >
@@ -125,18 +128,18 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               activePanel === 'tools'
                 ? 'text-white shrink-0'
                 : hasActiveTable
-                ? 'text-blue-600 shrink-0'
-                : 'text-slate-500 shrink-0'
+                ? 'text-[#107c41] shrink-0'
+                : 'text-slate-600 shrink-0'
             }
           />
-          <span className="text-[11px]">{hasActiveTable ? 'Table' : 'Tools'}</span>
+          <span className="text-[11px]">{hasActiveTable ? 'Table' : 'Ribbon'}</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenFind}
           aria-label="Find and replace"
-          className="h-8 px-2.5 inline-flex items-center justify-center gap-1 bg-white border border-slate-200/90 text-slate-700 active:bg-slate-100 rounded-lg font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer shrink-0"
+          className="h-8 px-2.5 inline-flex items-center justify-center gap-1 bg-white border border-slate-200/90 text-slate-700 active:bg-slate-100 active:scale-[0.98] rounded-lg font-medium transition-all duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] cursor-pointer shrink-0"
         >
           <Search size={14} className="text-slate-500 shrink-0" />
           <span className="text-[11px]">Find</span>
@@ -144,29 +147,39 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       </nav>
 
       {/* Compact Selection Stats Strip (shown when bottom StatusBar is hidden behind a drawer) */}
-      {!hideStatsBar && stats && stats.count > 1 && (
-        <div className="px-3 py-1 bg-blue-50/60 border-t border-slate-200/70 flex items-center justify-between text-[11px] text-slate-600 font-mono tabular-nums overflow-x-auto no-scrollbar gap-3">
-          <span>
-            Count: <strong className="text-slate-900">{stats.count}</strong>
-          </span>
-          {stats.hasNumeric && (
-            <div className="flex items-center gap-3 shrink-0">
+      <AnimatePresence initial={false}>
+        {showStatsStrip && stats && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="px-3 py-1 bg-[#edf7f1]/75 border-t border-slate-200/70 flex items-center justify-between text-[11px] text-slate-600 font-mono tabular-nums overflow-x-auto no-scrollbar gap-3">
               <span>
-                Avg:{' '}
-                <strong className="text-slate-900">
-                  {stats.average.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                </strong>
+                Count: <strong className="text-slate-900">{stats.count}</strong>
               </span>
-              <span>
-                Sum:{' '}
-                <strong className="text-blue-700">
-                  {stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                </strong>
-              </span>
+              {stats.hasNumeric && (
+                <div className="flex items-center gap-3 shrink-0">
+                  <span>
+                    Avg:{' '}
+                    <strong className="text-slate-900">
+                      {stats.average.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </strong>
+                  </span>
+                  <span>
+                    Sum:{' '}
+                    <strong className="text-[#0f5e32]">
+                      {stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                    </strong>
+                  </span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -232,13 +232,14 @@ const SheetTabItem = ({
                 <div 
                     ref={menuRef}
                     data-sheet-tab-menu="true"
-                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+                    className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin transition-[opacity,transform] duration-150 ease-out"
                     style={{
                         top: computedMenuPos.top,
                         left: computedMenuPos.left,
                         maxHeight: computedMenuPos.maxHeight,
                         transformOrigin: computedMenuPos.transformOrigin,
                         opacity: computedMenuPos.ready ? 1 : 0,
+                        transform: computedMenuPos.ready ? 'scale(1)' : 'scale(0.96)',
                     }}
                     onClick={(e) => e.stopPropagation()}
                 >

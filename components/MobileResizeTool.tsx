@@ -1,6 +1,17 @@
-
 import React, { memo, useState, useEffect } from 'react';
-import { Minus, Plus, X, MoveHorizontal, MoveVertical, RotateCcw, BoxSelect, Columns, Rows, MessageSquare } from 'lucide-react';
+import {
+  Minus,
+  Plus,
+  X,
+  MoveHorizontal,
+  MoveVertical,
+  RotateCcw,
+  BoxSelect,
+  Columns,
+  Rows,
+  MessageSquare,
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { cn, useOverlayLayer } from '../utils';
 import { Tooltip } from './shared';
 
@@ -14,168 +25,238 @@ interface MobileResizeToolProps {
   onEditComment?: () => void;
 }
 
-const MobileResizeTool: React.FC<MobileResizeToolProps> = ({ 
-  isOpen, 
-  onClose, 
-  activeCell, 
-  onResizeRow, 
+const RESIZE_MODES = [
+  { id: 'cell', label: 'Cell', ariaLabel: 'Resize individual cell', tooltip: 'Individual Cell', Icon: BoxSelect },
+  { id: 'row', label: 'Row', ariaLabel: 'Resize entire row', tooltip: 'Entire Row', Icon: Rows },
+  { id: 'col', label: 'Col', ariaLabel: 'Resize entire column', tooltip: 'Entire Column', Icon: Columns },
+] as const;
+
+const MobileResizeToolContent: React.FC<{
+  activeCell: string;
+  onClose: () => void;
+  onResizeRow: (delta: number) => void;
+  onResizeCol: (delta: number) => void;
+  onReset: () => void;
+  onEditComment?: () => void;
+}> = ({
+  activeCell,
+  onClose,
+  onResizeRow,
   onResizeCol,
   onReset,
-  onEditComment
+  onEditComment,
 }) => {
   const [resizeMode, setResizeMode] = useState<'cell' | 'row' | 'col'>('cell');
 
-  useEffect(() => {
-    if (isOpen) setResizeMode('cell');
-  }, [isOpen, activeCell]);
+  useOverlayLayer({
+    isOpen: true,
+    onClose,
+    trapFocus: false,
+    restoreFocus: false,
+  });
 
+  return (
+    <motion.div
+      role="region"
+      aria-label={`Resize ${activeCell}`}
+      initial={{ opacity: 0, y: 18, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 14, scale: 0.96 }}
+      transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+      className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] pointer-events-auto"
+    >
+      <div className="min-h-[58px] py-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-2xl flex items-center px-2 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto">
+        {/* Close Button & Excel Cell Name Box */}
+        <Tooltip content="Close">
+          <button
+            type="button"
+            aria-label="Close resize tool"
+            onClick={onClose}
+            className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </Tooltip>
+
+        <span className="h-8 px-2 rounded-lg bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] font-mono text-xs font-bold inline-flex items-center tabular-nums flex-shrink-0">
+          {activeCell}
+        </span>
+
+        {/* Vertical Divider */}
+        <div className="w-[1px] h-6 bg-slate-200 flex-shrink-0" />
+
+        {/* Scrollable Content Area */}
+        <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth px-0.5">
+          {/* Mode Switcher with gliding green indicator */}
+          <div className="flex items-center bg-[#f3f6f4] border border-slate-200/80 p-0.5 rounded-xl flex-shrink-0 gap-0.5">
+            {RESIZE_MODES.map(({ id, label, ariaLabel, tooltip, Icon }) => {
+              const active = resizeMode === id;
+              return (
+                <Tooltip key={id} content={tooltip}>
+                  <button
+                    type="button"
+                    aria-label={ariaLabel}
+                    aria-pressed={active}
+                    onClick={() => setResizeMode(id)}
+                    className={cn(
+                      'relative h-9 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                      active ? 'text-white' : 'text-slate-600 hover:text-slate-800'
+                    )}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="mobileResizeModePill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-[#107c41] rounded-lg shadow-xs"
+                      />
+                    )}
+                    <Icon size={14} className="relative z-10" />
+                    <span className="relative z-10">{label}</span>
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
+
+          {/* Controls Group */}
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <AnimatePresence initial={false} mode="popLayout">
+              {(resizeMode === 'col' || resizeMode === 'cell') && (
+                <motion.div
+                  key="col-controls"
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center gap-1 bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 pr-1"
+                >
+                  <div className="w-7 h-9 flex items-center justify-center text-[#107c41] rounded-lg">
+                    <MoveHorizontal size={14} />
+                  </div>
+                  <Tooltip content="Decrease Width">
+                    <button
+                      type="button"
+                      aria-label="Decrease column width"
+                      onClick={() => onResizeCol(-5)}
+                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                    >
+                      <Minus size={14} strokeWidth={2.5} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Increase Width">
+                    <button
+                      type="button"
+                      aria-label="Increase column width"
+                      onClick={() => onResizeCol(5)}
+                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                    >
+                      <Plus size={14} strokeWidth={2.5} />
+                    </button>
+                  </Tooltip>
+                </motion.div>
+              )}
+
+              {(resizeMode === 'row' || resizeMode === 'cell') && (
+                <motion.div
+                  key="row-controls"
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center gap-1 bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 pr-1"
+                >
+                  <div className="w-7 h-9 flex items-center justify-center text-[#107c41] rounded-lg">
+                    <MoveVertical size={14} />
+                  </div>
+                  <Tooltip content="Decrease Height">
+                    <button
+                      type="button"
+                      aria-label="Decrease row height"
+                      onClick={() => onResizeRow(-5)}
+                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                    >
+                      <Minus size={14} strokeWidth={2.5} />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content="Increase Height">
+                    <button
+                      type="button"
+                      aria-label="Increase row height"
+                      onClick={() => onResizeRow(5)}
+                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                    >
+                      <Plus size={14} strokeWidth={2.5} />
+                    </button>
+                  </Tooltip>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* Actions Divider */}
+        <div className="w-[1px] h-6 bg-slate-200 flex-shrink-0" />
+
+        {/* Additional Actions */}
+        <div className="flex items-center gap-1 flex-shrink-0 pl-0.5">
+          {onEditComment && (
+            <Tooltip content="Edit Comment">
+              <button
+                type="button"
+                aria-label="Edit cell comment"
+                onClick={onEditComment}
+                className="w-10 h-10 flex items-center justify-center text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors cursor-pointer"
+              >
+                <MessageSquare size={16} />
+              </button>
+            </Tooltip>
+          )}
+
+          <Tooltip content="Reset to Default">
+            <button
+              type="button"
+              aria-label="Reset cell size to default"
+              onClick={onReset}
+              className="w-10 h-10 flex items-center justify-center text-slate-500 hover:text-[#107c41] hover:bg-[#edf7f1] rounded-xl transition-colors active:rotate-180 duration-500 cursor-pointer"
+            >
+              <RotateCcw size={16} />
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+const MobileResizeTool: React.FC<MobileResizeToolProps> = ({
+  isOpen,
+  onClose,
+  activeCell,
+  onResizeRow,
+  onResizeCol,
+  onReset,
+  onEditComment,
+}) => {
   useEffect(() => {
     if (isOpen && !activeCell) {
       onClose();
     }
   }, [isOpen, activeCell, onClose]);
 
-  useOverlayLayer({
-    isOpen,
-    onClose,
-    trapFocus: false,
-    restoreFocus: false,
-  });
-
-  if (!isOpen || !activeCell) return null;
-
   return (
-    <div
-      role="region"
-      aria-label={`Resize ${activeCell}`}
-      className="fixed bottom-[84px] left-1/2 -translate-x-1/2 w-fit max-w-[calc(100%-16px)] lg:hidden z-[1000] animate-in slide-in-from-bottom-5 fade-in duration-200 pointer-events-auto"
-    >
-      <div className="h-14 bg-white/95 backdrop-blur-xl border border-slate-200/60 shadow-2xl rounded-full flex items-center px-1.5 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto">
-        
-        {/* Close Button */}
-        <Tooltip content="Close">
-            <button 
-                type="button"
-                aria-label="Close resize tool"
-                onClick={onClose}
-                className="flex-shrink-0 w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
-            >
-                <X size={18} />
-            </button>
-        </Tooltip>
-
-        {/* Vertical Divider */}
-        <div className="w-[1px] h-5 bg-slate-200 flex-shrink-0" />
-
-        {/* Scrollable Content Area */}
-        <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth px-1">
-            
-            {/* Mode Switcher */}
-            <div className="flex items-center bg-slate-100/80 p-1 rounded-full flex-shrink-0 gap-1">
-                <Tooltip content="Individual Cell">
-                    <button
-                        type="button"
-                        aria-label="Resize individual cell"
-                        aria-pressed={resizeMode === 'cell'}
-                        onClick={() => setResizeMode('cell')}
-                        className={cn(
-                            "p-1.5 rounded-full transition-all cursor-pointer",
-                            resizeMode === 'cell' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
-                        )}
-                    >
-                        <BoxSelect size={16} />
-                    </button>
-                </Tooltip>
-                <Tooltip content="Entire Row">
-                    <button
-                        type="button"
-                        aria-label="Resize entire row"
-                        aria-pressed={resizeMode === 'row'}
-                        onClick={() => setResizeMode('row')}
-                        className={cn(
-                            "p-1.5 rounded-full transition-all cursor-pointer",
-                            resizeMode === 'row' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
-                        )}
-                    >
-                        <Rows size={16} />
-                    </button>
-                </Tooltip>
-                <Tooltip content="Entire Column">
-                    <button
-                        type="button"
-                        aria-label="Resize entire column"
-                        aria-pressed={resizeMode === 'col'}
-                        onClick={() => setResizeMode('col')}
-                        className={cn(
-                            "p-1.5 rounded-full transition-all cursor-pointer",
-                            resizeMode === 'col' ? "bg-white text-blue-600 shadow-sm ring-1 ring-black/5" : "text-slate-400 hover:text-slate-600"
-                        )}
-                    >
-                        <Columns size={16} />
-                    </button>
-                </Tooltip>
-            </div>
-
-            {/* Controls Group */}
-            <div className="flex items-center gap-2 flex-shrink-0">
-                {(resizeMode === 'col' || resizeMode === 'cell') && (
-                    <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
-                        <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveHorizontal size={14} /></div>
-                        <Tooltip content="Decrease Width">
-                            <button type="button" aria-label="Decrease column width" onClick={() => onResizeCol(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Minus size={14} strokeWidth={2.5} /></button>
-                        </Tooltip>
-                        <Tooltip content="Increase Width">
-                            <button type="button" aria-label="Increase column width" onClick={() => onResizeCol(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Plus size={14} strokeWidth={2.5} /></button>
-                        </Tooltip>
-                    </div>
-                )}
-
-                {(resizeMode === 'row' || resizeMode === 'cell') && (
-                    <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/50 rounded-full p-0.5 pr-1">
-                        <div className="w-7 h-7 flex items-center justify-center text-slate-400 rounded-full"><MoveVertical size={14} /></div>
-                        <Tooltip content="Decrease Height">
-                            <button type="button" aria-label="Decrease row height" onClick={() => onResizeRow(-5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Minus size={14} strokeWidth={2.5} /></button>
-                        </Tooltip>
-                        <Tooltip content="Increase Height">
-                            <button type="button" aria-label="Increase row height" onClick={() => onResizeRow(5)} className="w-7 h-7 flex items-center justify-center bg-white rounded-full shadow-sm border border-slate-200 text-slate-600 active:scale-90 transition-all hover:border-blue-400 cursor-pointer"><Plus size={14} strokeWidth={2.5} /></button>
-                        </Tooltip>
-                    </div>
-                )}
-            </div>
-        </div>
-
-        {/* Actions Divider */}
-        <div className="w-[1px] h-5 bg-slate-200 flex-shrink-0" />
-
-        {/* Additional Actions */}
-        <div className="flex items-center gap-1 flex-shrink-0 pl-1">
-             {onEditComment && (
-                <Tooltip content="Edit Comment">
-                    <button
-                        type="button"
-                        aria-label="Edit cell comment"
-                        onClick={onEditComment}
-                        className="w-8 h-8 flex items-center justify-center text-slate-600 hover:text-yellow-600 hover:bg-yellow-50 rounded-full transition-colors cursor-pointer"
-                    >
-                        <MessageSquare size={16} />
-                    </button>
-                </Tooltip>
-             )}
-             
-             <Tooltip content="Reset to Default">
-                <button
-                    type="button"
-                    aria-label="Reset cell size to default"
-                    onClick={onReset}
-                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors active:rotate-180 duration-500 cursor-pointer"
-                >
-                    <RotateCcw size={16} />
-                </button>
-             </Tooltip>
-        </div>
-
-      </div>
-    </div>
+    <AnimatePresence>
+      {isOpen && activeCell && (
+        <MobileResizeToolContent
+          key={activeCell}
+          activeCell={activeCell}
+          onClose={onClose}
+          onResizeRow={onResizeRow}
+          onResizeCol={onResizeCol}
+          onReset={onReset}
+          onEditComment={onEditComment}
+        />
+      )}
+    </AnimatePresence>
   );
 };
 

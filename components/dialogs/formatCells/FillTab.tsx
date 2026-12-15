@@ -236,8 +236,7 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                             onChange={setPatternColor}
                             options={[
                                 { value: 'automatic', label: 'Automatic' },
-                                ...STANDARD_COLORS.map(c => ({ value: c, label: c })),
-                                ...THEME_COLORS.slice(0, 20).map(c => ({ value: c, label: c }))
+                                ...Array.from(new Set([...STANDARD_COLORS, ...THEME_COLORS.slice(0, 20)])).map(c => ({ value: c, label: c }))
                             ]}
                             renderOption={renderColorOption}
                             placeholder="Automatic"

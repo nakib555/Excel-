@@ -1169,6 +1169,7 @@ export const useCellHandlers = ({
                 cfStyle = { bg: '#e0e7ff', color: '#3730a3', bold: true };
             } else if (ruleType === 'databar') {
                 const barTintMap: Record<string, { bg: string; color: string }> = {
+                    '#107c41': { bg: '#dcfce7', color: '#0f5e32' },
                     '#2563eb': { bg: '#dbeafe', color: '#1e40af' },
                     '#10b981': { bg: '#d1fae5', color: '#065f46' },
                     '#ef4444': { bg: '#fee2e2', color: '#991b1b' },
