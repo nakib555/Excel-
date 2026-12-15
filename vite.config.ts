@@ -6,19 +6,26 @@ const ReactCompilerConfig = {
   target: '19' 
 };
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
-    react({
-      babel: {
-        plugins: [
-          ["babel-plugin-react-compiler", ReactCompilerConfig],
-        ],
-      },
-    })
+    react(
+      command === 'build'
+        ? {
+            babel: {
+              plugins: [
+                ["babel-plugin-react-compiler", ReactCompilerConfig],
+              ],
+            },
+          }
+        : undefined
+    )
   ],
   server: {
     host: '0.0.0.0',
     port: 3000,
+    watch: {
+      ignored: ['**/.aistudio/**', '**/dist/**', '**/.playwright-cli/**'],
+    },
   },
   base: '/',
   resolve: {
@@ -30,4 +37,4 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
   },
-});
+}));

@@ -45,6 +45,7 @@ const AutocompleteList: React.FC<AutocompleteListProps> = ({
 
     return createPortal(
         <div 
+            data-autocomplete-list="true"
             className="fixed z-[9999] bg-white/95 backdrop-blur-xl border border-slate-200 shadow-2xl rounded-xl flex flex-col md:flex-row overflow-hidden ring-1 ring-black/5 text-xs text-slate-700 animate-in fade-in zoom-in-95 duration-100"
             style={{
                 top: computed.top,
@@ -54,6 +55,7 @@ const AutocompleteList: React.FC<AutocompleteListProps> = ({
                 transformOrigin: computed.transformOrigin,
             }}
             onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => e.preventDefault()}
         >
             {/* Left: Functions List */}
             <div 

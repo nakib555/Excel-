@@ -61,7 +61,7 @@ export const useCellHandlers = ({
     const sheetsRef = useRef<Sheet[]>(sheets || []);
     sheetsRef.current = sheets || [];
 
-    const handleCellChange = useCallback((id: CellId, rawValue: string) => {
+    const handleCellChange = useCallback((id: CellId, rawValue: string): boolean => {
         // Validation Logic
         const validationRule = validations[id];
         if (validationRule) {
@@ -73,7 +73,7 @@ export const useCellHandlers = ({
                         'error'
                     );
                 }
-                return;
+                return false;
             }
         }
 
@@ -106,7 +106,8 @@ export const useCellHandlers = ({
 
             return { ...sheet, cells: nextCells, rowHeights: nextRowHeights, columnWidths: nextColWidths };
         }));
-    }, [activeSheetId, activeSheetName, validations, setSheets]);
+        return true;
+    }, [activeSheetId, activeSheetName, validations, setSheets, onNotify]);
 
     const handleCellClick = useCallback((id: CellId, isShift: boolean) => {
         setSheets(prevSheets => prevSheets.map(sheet => {

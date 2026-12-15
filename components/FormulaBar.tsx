@@ -35,6 +35,7 @@ import {
   FormulaPointSession,
   useOverlayLayer,
   formatSelectionReference,
+  resolveFormulaBarExternalCommand,
 } from '../utils';
 import { Tooltip } from './shared';
 import AutocompleteList from './AutocompleteList';
@@ -51,8 +52,8 @@ export interface FormulaBarLiveEdit {
 interface FormulaBarProps {
   value: string;
   calculatedValue?: string;
-  onChange?: (val: string) => void;
-  onSubmit: (finalValue?: string, options?: { navigateDown?: boolean }) => void;
+  onChange?: (val: string) => boolean | void;
+  onSubmit: (finalValue?: string, options?: { navigateDown?: boolean }) => boolean | void;
   selectedCell: string | null;
   selectionRange?: string[] | null;
   onNameBoxSubmit: (cellId: string) => void;
@@ -63,6 +64,8 @@ interface FormulaBarProps {
   externalLiveEdit?: FormulaBarLiveEdit | null;
   onLiveEditChange?: (edit: FormulaBarLiveEdit | null) => void;
   onTakeOverFromGrid?: () => void;
+  onCommitExternalEdit?: () => boolean;
+  onCancelExternalEdit?: () => void;
   guardPulseCount?: number;
   onBlockedWhileEditing?: () => void;
 }
@@ -91,6 +94,8 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   externalLiveEdit,
   onLiveEditChange,
   onTakeOverFromGrid,
+  onCommitExternalEdit,
+  onCancelExternalEdit,
   guardPulseCount = 0,
   onBlockedWhileEditing,
 }) => {
@@ -104,6 +109,15 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const lastExternalCursorSyncRef = useRef<string>('');
   const prevCellRef = useRef<string | null>(selectedCell);
   const lastReportedLiveEditRef = useRef<FormulaBarLiveEdit | null>(null);
+  const isTogglingExpandRef = useRef(false);
+  const blurTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearBlurTimeout = useCallback(() => {
+    if (blurTimeoutRef.current !== null) {
+      clearTimeout(blurTimeoutRef.current);
+      blurTimeoutRef.current = null;
+    }
+  }, []);
 
   const [nameBoxValue, setNameBoxValue] = useState(selectedCell || '');
   const [initialCellValue, setInitialCellValue] = useState(value);
@@ -181,6 +195,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     }
 
     if (cellChanged) {
+      clearBlurTimeout();
       setInitialCellValue(value);
       setLocalDraft(value);
       setIsEditingLocal(false);
@@ -197,10 +212,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       setLocalDraft(value);
       setCursorPos(value.length);
     }
-  }, [selectedCell, selectionRangeLabel, value, isEditingLocal, onLiveEditChange]);
+  }, [selectedCell, selectionRangeLabel, value, isEditingLocal, onLiveEditChange, clearBlurTimeout]);
 
-  // Accept seamless handoff from Grid -> FormulaBar when parent transfers liveEdit ownership
+  // Accept seamless handoff from Grid -> FormulaBar when parent transfers liveEdit ownership,
+  // and yield stale FormulaBar local state whenever another editor (Mobile/Grid) owns the cell
   useEffect(() => {
+    if (isExternalOwner && isEditingLocal) {
+      clearBlurTimeout();
+      setIsEditingLocal(false);
+      setIsMobileFocused(false);
+      setSuggestions([]);
+      setShowGuardHighlight(false);
+      lastReportedLiveEditRef.current = null;
+      return;
+    }
     if (
       externalLiveEdit &&
       externalLiveEdit.source === 'formulabar' &&
@@ -212,7 +237,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       setIsEditingLocal(true);
       setCursorPos(externalLiveEdit.draft.length);
     }
-  }, [externalLiveEdit, selectedCell, isEditingLocal]);
+  }, [externalLiveEdit, selectedCell, isEditingLocal, isExternalOwner, clearBlurTimeout]);
 
   // Report local FormulaBar live edit state to workspace orchestrator without feedback loops
   useEffect(() => {
@@ -470,14 +495,32 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   }, [showLockMenu]);
 
   const commitFormulaEdit = (navigateDown = false) => {
-    if (isExternalOwner) {
+    const route = resolveFormulaBarExternalCommand(externalLiveEdit?.source, 'commit');
+    if (route === 'blocked') {
       onBlockedWhileEditing?.();
       return;
     }
+    if (route === 'commit-grid') {
+      if (onCommitExternalEdit) {
+        onCommitExternalEdit();
+      } else {
+        onBlockedWhileEditing?.();
+      }
+      return;
+    }
+    clearBlurTimeout();
     const current = isEditingLocal ? localDraft : displayedValue;
     const normalized = current.startsWith('=')
       ? autoCloseFormulaParens(current)
       : current;
+
+    const accepted = onSubmit(normalized, { navigateDown });
+    if (accepted === false) {
+      setShowGuardHighlight(true);
+      setIsEditingLocal(true);
+      requestAnimationFrame(() => getActiveField()?.focus());
+      return;
+    }
 
     setSuggestions([]);
     setShowLockMenu(false);
@@ -489,14 +532,23 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     getActiveField()?.blur();
-    onSubmit(normalized, { navigateDown });
   };
 
   const handleCancelEdit = () => {
-    if (isExternalOwner) {
+    const route = resolveFormulaBarExternalCommand(externalLiveEdit?.source, 'cancel');
+    if (route === 'blocked') {
       onBlockedWhileEditing?.();
       return;
     }
+    if (route === 'cancel-grid') {
+      if (onCancelExternalEdit) {
+        onCancelExternalEdit();
+      } else {
+        onBlockedWhileEditing?.();
+      }
+      return;
+    }
+    clearBlurTimeout();
     const revertTarget = initialCellValue;
     setLocalDraft(revertTarget);
     setIsEditingLocal(false);
@@ -513,7 +565,11 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const applyUpdatedFormula = (nextFormula: string, nextCursor: number, pointSpan?: { pointStart?: number; pointEnd?: number }) => {
-    if (!isEditingLocal) {
+    if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+      onTakeOverFromGrid?.();
+      setInitialCellValue(externalLiveEdit.initialValue);
+      setIsEditingLocal(true);
+    } else if (!isEditingLocal) {
       setInitialCellValue(externalLiveEdit?.initialValue ?? value);
       setIsEditingLocal(true);
     }
@@ -717,7 +773,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const insertFunctionTemplate = (fnName: string) => {
-    if (isExternalOwner) return;
+    if (isBlockedByOtherOwner) return;
+    if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+      onTakeOverFromGrid?.();
+      setInitialCellValue(externalLiveEdit.initialValue);
+    } else if (!isEditingLocal) {
+      setInitialCellValue(value);
+    }
     const field = getActiveField();
     const current = displayedValue || '';
     const fnCall = `${fnName}(`;
@@ -741,9 +803,6 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       nextCaret = start + fnCall.length;
     }
 
-    if (!isEditingLocal) {
-      setInitialCellValue(value);
-    }
     setIsEditingLocal(true);
     setLocalDraft(nextValue);
     setCursorPos(nextCaret);
@@ -761,7 +820,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   };
 
   const insertOperatorToken = (token: string) => {
-    if (isExternalOwner) return;
+    if (isBlockedByOtherOwner) return;
+    if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+      onTakeOverFromGrid?.();
+      setInitialCellValue(externalLiveEdit.initialValue);
+    } else if (!isEditingLocal) {
+      setInitialCellValue(value);
+    }
     const field = getActiveField();
     const current = displayedValue || '';
     let nextValue: string;
@@ -780,9 +845,6 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       nextCaret = safeStart + token.length;
     }
 
-    if (!isEditingLocal) {
-      setInitialCellValue(value);
-    }
     setIsEditingLocal(true);
     setLocalDraft(nextValue);
     setCursorPos(nextCaret);
@@ -799,28 +861,34 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
   const toggleMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (isExternalOwner) {
+    if (isBlockedByOtherOwner) {
       onBlockedWhileEditing?.();
       return;
+    }
+    if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
+      onTakeOverFromGrid?.();
     }
     setShowFunctionMenu((prev) => !prev);
   };
 
+  const hasCollapsedDiagnostic = !isExpanded && !isExternalOwner && Boolean(primaryDiagnostic || errorExplanation);
+  const showMobileOperatorShelf = !isExpanded && !isExternalOwner && (isMobileFocused || formulaSession?.source === 'formulabar');
   const helpAnchorEl = getActiveField();
   const helpRect = helpAnchorEl?.getBoundingClientRect();
   const helpVw = typeof window !== 'undefined' ? (window.visualViewport?.width ?? window.innerWidth) : 1024;
   const helpVh = typeof window !== 'undefined' ? (window.visualViewport?.height ?? window.innerHeight) : 768;
+  const helpBelowOffset = (hasCollapsedDiagnostic ? 36 : 4) + (showMobileOperatorShelf ? 42 : 0);
   const helpTop = helpRect
-    ? helpRect.bottom + 44 > helpVh - 8
+    ? helpRect.bottom + helpBelowOffset + 40 > helpVh - 8
       ? Math.max(8, helpRect.top - 40)
-      : helpRect.bottom + 4
+      : helpRect.bottom + helpBelowOffset
     : 48;
   const helpLeft = helpRect
     ? Math.max(8, Math.min(helpVw - Math.min(320, helpVw - 16) - 8, helpRect.left + 8))
     : 8;
 
   return (
-    <div className="border-b border-slate-200 bg-white z-30 transition-all">
+    <div className="relative border-b border-slate-200 bg-white z-30 transition-all">
       {/* Compact Primary Formula Bar Row */}
       <div className="flex items-center px-2 md:px-4 h-9 md:h-10 gap-1.5 md:gap-3">
         {/* Name Box */}
@@ -874,14 +942,16 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         <div className="flex items-center gap-0.5 text-slate-400 flex-shrink-0">
           <div className="flex items-center gap-0.5">
             <TooltipBtn
+              data-formulabar-cancel="true"
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              onPointerDown={(e: React.PointerEvent) => e.preventDefault()}
               onClick={handleCancelEdit}
               aria-label="Revert edit"
               className={cn(
                 'p-1.5 rounded transition-colors cursor-pointer',
                 showGuardHighlight
                   ? 'bg-amber-100 text-rose-600 ring-2 ring-amber-400'
-                  : isDirtyLocal
+                  : isDirtyLocal || externalLiveEdit?.source === 'grid'
                   ? 'text-rose-500 hover:bg-rose-50'
                   : 'text-slate-400 hover:bg-slate-100 hover:text-red-600'
               )}
@@ -890,13 +960,15 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               <X size={14} />
             </TooltipBtn>
             <TooltipBtn
+              data-formulabar-commit="true"
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              onPointerDown={(e: React.PointerEvent) => e.preventDefault()}
               aria-label="Commit formula"
               className={cn(
                 'p-1.5 rounded transition-colors cursor-pointer',
                 showGuardHighlight
                   ? 'bg-blue-600 text-white ring-2 ring-amber-400'
-                  : isDirtyLocal
+                  : isDirtyLocal || externalLiveEdit?.source === 'grid'
                   ? 'text-blue-600 bg-blue-50 hover:bg-blue-100'
                   : 'text-slate-400 hover:bg-slate-100 hover:text-blue-600'
               )}
@@ -911,7 +983,9 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
           <div className="relative">
             <TooltipBtn
               ref={functionButtonRef}
+              data-formulabar-fx="true"
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+              onPointerDown={(e: React.PointerEvent) => e.preventDefault()}
               onClick={toggleMenu}
               aria-label="Insert formula function"
               className={cn(
@@ -1104,6 +1178,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               }
             }}
             onFocus={() => {
+              clearBlurTimeout();
               if (isBlockedByOtherOwner) return;
               setIsMobileFocused(true);
               if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
@@ -1130,11 +1205,19 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
             onKeyDown={handleKeyDown}
             onBlur={(e) => {
+              if (isTogglingExpandRef.current) return;
               const nextTarget = e.relatedTarget as HTMLElement | null;
-              if (nextTarget?.closest('[data-formula-quickfix="true"]')) {
+              if (
+                nextTarget?.closest(
+                  '[data-formula-quickfix="true"], [data-formulabar-expand="true"], [data-mobile-expand-btn="true"], [data-autocomplete-list="true"], [data-ref-lock-menu="true"]'
+                )
+              ) {
                 return;
               }
-              setTimeout(() => {
+              clearBlurTimeout();
+              blurTimeoutRef.current = setTimeout(() => {
+                blurTimeoutRef.current = null;
+                if (isTogglingExpandRef.current) return;
                 setSuggestions([]);
                 setIsMobileFocused(false);
                 const caret = inputRef.current?.selectionStart ?? localDraft.length;
@@ -1211,11 +1294,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         {onOpenMobileEditor && (
           <button
             type="button"
+            data-mobile-expand-btn="true"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
-              if (isExternalOwner) {
+              if (isBlockedByOtherOwner) {
                 onBlockedWhileEditing?.();
                 return;
               }
+              clearBlurTimeout();
+              setIsEditingLocal(false);
+              setIsMobileFocused(false);
+              setSuggestions([]);
+              setShowLockMenu(false);
+              setShowGuardHighlight(false);
+              lastReportedLiveEditRef.current = null;
               onOpenMobileEditor();
             }}
             className="md:hidden px-2.5 h-7 rounded-md bg-blue-50 text-blue-700 font-semibold text-xs flex-shrink-0 active:bg-blue-100 cursor-pointer"
@@ -1228,24 +1320,81 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         <Tooltip content={isExpanded ? 'Collapse Formula Bar' : 'Expand Formula & Function Editor'}>
           <button
             type="button"
+            data-formulabar-expand="true"
             aria-label={isExpanded ? 'Collapse formula bar' : 'Expand formula bar'}
             aria-expanded={isExpanded}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
+              if (isBlockedByOtherOwner) {
+                onBlockedWhileEditing?.();
+                return;
+              }
+              clearBlurTimeout();
+              isTogglingExpandRef.current = true;
+              setTimeout(() => {
+                isTogglingExpandRef.current = false;
+              }, 240);
+
               const next = !isExpanded;
-              setIsExpanded(next);
-              if (next && !isExternalOwner) {
-                const len = displayedValue.length;
+              if (next) {
+                const isGridEditing = externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell;
+                if (isGridEditing && externalLiveEdit) {
+                  const gridEditorEl = document.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
+                  const draftText = externalLiveEdit.draft;
+                  const caret = gridEditorEl ? (gridEditorEl.selectionStart ?? draftText.length) : draftText.length;
+                  setInitialCellValue(externalLiveEdit.initialValue);
+                  setLocalDraft(draftText);
+                  setIsEditingLocal(true);
+                  setCursorPos(caret);
+                  setIsExpanded(true);
+                  onTakeOverFromGrid?.();
+                  publishSession(draftText, caret);
+                  setTimeout(() => {
+                    textareaRef.current?.focus();
+                    try {
+                      textareaRef.current?.setSelectionRange(caret, caret);
+                    } catch {
+                      // ignore
+                    }
+                  }, 20);
+                  return;
+                }
+
+                const caret =
+                  isEditingLocal && inputRef.current
+                    ? (inputRef.current.selectionStart ?? displayedValue.length)
+                    : displayedValue.length;
                 if (!isEditingLocal) {
-                  setInitialCellValue(value);
+                  setInitialCellValue(externalLiveEdit?.initialValue ?? value);
                   setLocalDraft(displayedValue);
                   setIsEditingLocal(true);
                 }
-                publishSession(displayedValue, len);
+                setCursorPos(caret);
+                setIsExpanded(true);
+                publishSession(displayedValue, caret);
                 setTimeout(() => {
                   textareaRef.current?.focus();
-                  textareaRef.current?.setSelectionRange(len, len);
+                  try {
+                    textareaRef.current?.setSelectionRange(caret, caret);
+                  } catch {
+                    // ignore
+                  }
                 }, 20);
+              } else {
+                const caret = textareaRef.current?.selectionStart ?? cursorPos;
+                setCursorPos(caret);
+                setIsExpanded(false);
+                if (isEditingLocal) {
+                  publishSession(displayedValue, caret);
+                  setTimeout(() => {
+                    inputRef.current?.focus();
+                    try {
+                      inputRef.current?.setSelectionRange(caret, caret);
+                    } catch {
+                      // ignore
+                    }
+                  }, 20);
+                }
               }
             }}
             className={cn(
@@ -1258,100 +1407,112 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         </Tooltip>
       </div>
 
-      {/* Mobile Inline Operator & Live Preview Strip when focused */}
-      {(isMobileFocused || formulaSession?.source === 'formulabar') && (
-        <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/90">
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {displayedValue.startsWith('=') && (
-              <>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleToggleRefAbsolutism}
-                  title="Cycle $A$1 lock (F4)"
-                  className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
-                >
-                  {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={togglePickMode}
-                  aria-pressed={pickMode === 'multi'}
+      {/* Non-Shifting Overlay Shelf for Mobile Operator Strip & Collapsed Formula Diagnostics */}
+      {(showMobileOperatorShelf || hasCollapsedDiagnostic) && (
+        <div className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md">
+          {showMobileOperatorShelf && (
+            <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/95">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {displayedValue.startsWith('=') && (
+                  <>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={handleToggleRefAbsolutism}
+                      title="Cycle $A$1 lock (F4)"
+                      className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
+                    >
+                      {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={togglePickMode}
+                      aria-pressed={pickMode === 'multi'}
+                      className={cn(
+                        'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
+                        pickMode === 'multi'
+                          ? 'bg-blue-600 border-blue-600 text-white'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      )}
+                    >
+                      +Multi
+                    </button>
+                  </>
+                )}
+                {OPERATOR_KEYS.map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => insertOperatorToken(op)}
+                    className={cn(
+                      'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
+                      op === '='
+                        ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
+                        : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
+                    )}
+                  >
+                    {op}
+                  </button>
+                ))}
+              </div>
+              {livePreview && (
+                <span
                   className={cn(
-                    'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
-                    pickMode === 'multi'
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : 'bg-white border-slate-200 text-slate-700'
+                    'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
+                    livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
                   )}
                 >
-                  +Multi
-                </button>
-              </>
-            )}
-            {OPERATOR_KEYS.map((op) => (
-              <button
-                key={op}
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => insertOperatorToken(op)}
-                className={cn(
-                  'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
-                  op === '='
-                    ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
-                    : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
-                )}
-              >
-                {op}
-              </button>
-            ))}
-          </div>
-          {livePreview && (
-            <span
-              className={cn(
-                'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
-                livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
+                  = {livePreview.value || '0'}
+                </span>
               )}
-            >
-              = {livePreview.value || '0'}
-            </span>
+            </div>
           )}
-        </div>
-      )}
 
-      {/* Formula Format Warning / Quick-Fix Strip (Collapsed Mode or Cell Error Inspector) */}
-      {!isExpanded && (primaryDiagnostic || errorExplanation) && (
-        <div
-          data-formula-diagnostic="true"
-          className={cn(
-            'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
-            primaryDiagnostic?.severity === 'error' || errorExplanation
-              ? 'bg-rose-50/90 border-rose-200 text-rose-800'
-              : 'bg-amber-50/95 border-amber-200 text-amber-900'
-          )}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <AlertTriangle
-              size={13}
+          {hasCollapsedDiagnostic && (
+            <div
+              data-formula-diagnostic="true"
               className={cn(
-                'flex-shrink-0',
-                primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+                'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
+                primaryDiagnostic?.severity === 'error' || errorExplanation
+                  ? 'bg-rose-50/95 border-rose-200 text-rose-800'
+                  : 'bg-amber-50/95 border-amber-200 text-amber-900'
               )}
-            />
-            <span className="truncate font-medium">
-              {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
-            </span>
-          </div>
-          {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
-            <button
-              type="button"
-              data-formula-quickfix="true"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
-              className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer"
             >
-              {primaryDiagnostic.quickFixLabel}
-            </button>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <AlertTriangle
+                  size={13}
+                  className={cn(
+                    'flex-shrink-0',
+                    primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
+                  )}
+                />
+                <span className="truncate font-medium">
+                  {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+                </span>
+              </div>
+              {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+                <button
+                  type="button"
+                  data-formula-quickfix="true"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+                  className={cn(
+                    'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
+                    primaryDiagnostic.severity === 'error'
+                      ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
+                      : 'border-amber-300 text-amber-900 hover:bg-amber-100'
+                  )}
+                >
+                  {primaryDiagnostic.quickFixLabel}
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -1481,7 +1642,12 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                     data-formula-quickfix="true"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
-                    className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer"
+                    className={cn(
+                      'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
+                      primaryDiagnostic.severity === 'error'
+                        ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
+                        : 'border-amber-300 text-amber-900 hover:bg-amber-100'
+                    )}
                   >
                     {primaryDiagnostic.quickFixLabel}
                   </button>
@@ -1503,6 +1669,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 autoComplete="off"
                 placeholder={selectedCell ? 'Type value, =SUM(B2:B4), or pick a function on the right...' : ''}
                 onFocus={() => {
+                  clearBlurTimeout();
                   if (isBlockedByOtherOwner) return;
                   if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
                     setInitialCellValue(externalLiveEdit.initialValue);
@@ -1527,8 +1694,20 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 onKeyUp={(e) => handleCaretSync(e.currentTarget)}
                 onChange={(e) => handleFieldValueChange(e.target.value, e.currentTarget)}
                 onKeyDown={handleKeyDown}
-                onBlur={() => {
-                  setTimeout(() => {
+                onBlur={(e) => {
+                  if (isTogglingExpandRef.current) return;
+                  const nextTarget = e.relatedTarget as HTMLElement | null;
+                  if (
+                    nextTarget?.closest(
+                      '[data-formula-quickfix="true"], [data-formulabar-expand="true"], [data-autocomplete-list="true"], [data-ref-lock-menu="true"]'
+                    )
+                  ) {
+                    return;
+                  }
+                  clearBlurTimeout();
+                  blurTimeoutRef.current = setTimeout(() => {
+                    blurTimeoutRef.current = null;
+                    if (isTogglingExpandRef.current) return;
                     setSuggestions([]);
                     const caret = textareaRef.current?.selectionStart ?? localDraft.length;
                     if (
@@ -1621,8 +1800,12 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         position={acPosition}
       />
 
-      {/* Inline Signature Tooltip when collapsed */}
+      {/* Inline Signature Tooltip when collapsed and actively focused */}
       {!isExpanded &&
+        isEditingLocal &&
+        !isBlockedByOtherOwner &&
+        !isExternalOwner &&
+        (isMobileFocused || (typeof document !== 'undefined' && document.activeElement === inputRef.current)) &&
         activeFunctionHelp &&
         suggestions.length === 0 &&
         createPortal(

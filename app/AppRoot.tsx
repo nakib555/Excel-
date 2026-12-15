@@ -16,6 +16,8 @@ import {
   applyPointedRangeToFormula,
   isSafeObjectKey,
   formatSelectionReference,
+  getPostCommitFormulaNotice,
+  autoCloseFormulaParens,
   cn,
   FormulaPointSession
 } from '../utils';
@@ -395,7 +397,7 @@ export const AppRoot: React.FC = () => {
     selectionRange,
     activeCell,
     cells,
-    onCellChange: guardMutation(updateCell, 'edit cells'),
+    onCellChange: guardMutation(cellHandlers.handleCellChange, 'edit cells'),
     onNavigate: navigationHandlers.handleNavigate,
     onEnterOrTabNavigate: navigationHandlers.handleEnterOrTabNavigate,
     onJumpToEdge: navigationHandlers.handleJumpToEdge,
@@ -605,26 +607,41 @@ export const AppRoot: React.FC = () => {
     setFormulaSession(null);
   }, [activeSheetId]);
 
-  const handleFormulaChange = useCallback(
-    (v: string) => {
+  const commitCellWithDiagnostics = useCallback(
+    (id: string, val: string): boolean => {
       if (previewRevisionId) {
         notify('Exit preview mode to edit cells.', 'warning');
-        return;
+        return false;
       }
-      if (activeCell) updateCell(activeCell, v);
+      const accepted = cellHandlers.handleCellChange(id, val);
+      if (!accepted) {
+        return false;
+      }
+      const trimmed = val.trim();
+      if (!trimmed) return true;
+      const calcVal = trimmed.startsWith('=') ? getCellValueFromHF(id, activeSheet.name) : val;
+      const notice = getPostCommitFormulaNotice(val, calcVal, id);
+      if (notice) {
+        notify(notice.message, notice.variant);
+      }
+      return true;
     },
-    [activeCell, updateCell, previewRevisionId, notify]
+    [previewRevisionId, cellHandlers, activeSheet.name, notify]
+  );
+
+  const handleFormulaChange = useCallback(
+    (v: string) => {
+      if (activeCell) return commitCellWithDiagnostics(activeCell, v);
+      return true;
+    },
+    [activeCell, commitCellWithDiagnostics]
   );
 
   const handleGridCellChange = useCallback(
-    (id: string, val: string) => {
-      if (previewRevisionId) {
-        notify('Exit preview mode to edit cells.', 'warning');
-        return;
-      }
-      updateCell(id, val);
+    (id: string, val: string): boolean => {
+      return commitCellWithDiagnostics(id, val);
     },
-    [updateCell, previewRevisionId, notify]
+    [commitCellWithDiagnostics]
   );
 
   // Format Painter click integration
@@ -684,13 +701,41 @@ export const AppRoot: React.FC = () => {
     }
 
     requestAnimationFrame(() => {
-      const target = document.querySelector('[data-formulabar-input="true"]') as
-        | HTMLInputElement
-        | HTMLTextAreaElement
-        | null;
+      const inputs = Array.from(document.querySelectorAll('[data-formulabar-input="true"]')) as Array<
+        HTMLInputElement | HTMLTextAreaElement
+      >;
+      const target = inputs.find((el) => el.offsetParent !== null) || inputs[0];
       if (target && document.activeElement !== target) {
         target.focus();
       }
+    });
+  }, [gridLiveEdit, handleFormulaSessionChange]);
+
+  const handleCommitExternalGridEdit = useCallback((): boolean => {
+    const live = gridLiveEdit;
+    if (!live || live.source !== 'grid') return true;
+    const finalVal = live.draft.startsWith('=') ? autoCloseFormulaParens(live.draft) : live.draft;
+    const accepted = commitCellWithDiagnostics(live.cellId, finalVal);
+    if (!accepted) {
+      setGuardPulseCount((c) => c + 1);
+      return false;
+    }
+    setGridLiveEdit(null);
+    handleFormulaSessionChange(null);
+    requestAnimationFrame(() => {
+      const gridEl = document.querySelector('[role="grid"]') as HTMLElement | null;
+      gridEl?.focus({ preventScroll: true });
+    });
+    return true;
+  }, [gridLiveEdit, commitCellWithDiagnostics, handleFormulaSessionChange]);
+
+  const handleCancelExternalGridEdit = useCallback(() => {
+    if (!gridLiveEdit || gridLiveEdit.source !== 'grid') return;
+    setGridLiveEdit(null);
+    handleFormulaSessionChange(null);
+    requestAnimationFrame(() => {
+      const gridEl = document.querySelector('[role="grid"]') as HTMLElement | null;
+      gridEl?.focus({ preventScroll: true });
     });
   }, [gridLiveEdit, handleFormulaSessionChange]);
 
@@ -725,12 +770,34 @@ export const AppRoot: React.FC = () => {
     (view: 'edit' | 'functions' = 'edit') => {
       const live = activeLiveEditRef.current;
       if (live && live.source !== 'mobile') {
-        triggerLiveEditWarning(live);
-        return;
-      }
-      setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
-      setMobileEditorInitialView(view);
-      if (view === 'functions' && activeCell) {
+        if (activeCell && live.cellId === activeCell) {
+          setFormulaBarLiveEdit(null);
+          setGridLiveEdit(null);
+          const handoffEdit: MobileLiveEdit = {
+            cellId: activeCell,
+            source: 'mobile',
+            draft: live.draft,
+            initialValue: live.initialValue,
+            isDirty: live.isDirty,
+          };
+          setMobileLiveEdit(handoffEdit);
+          const sess = formulaSessionRef.current;
+          if (view === 'functions' || live.draft.startsWith('=') || (sess && sess.cellId === activeCell)) {
+            const nextDraft =
+              view === 'functions' && !live.draft.startsWith('=') ? `=${live.draft}` : live.draft;
+            handleFormulaSessionChange({
+              cellId: activeCell,
+              draft: nextDraft,
+              cursor: sess?.cellId === activeCell ? Math.min(sess.cursor, nextDraft.length) : nextDraft.length,
+              source: 'mobile',
+              pickMode: sess?.pickMode,
+            });
+          }
+        } else {
+          triggerLiveEditWarning(live);
+          return;
+        }
+      } else if (view === 'functions' && activeCell) {
         const existing =
           mobileLiveEdit && mobileLiveEdit.cellId === activeCell
             ? mobileLiveEdit.draft
@@ -743,6 +810,8 @@ export const AppRoot: React.FC = () => {
           source: 'mobile',
         });
       }
+      setMobileDrawerState((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setMobileEditorInitialView(view);
       setShowMobileEditor(true);
       setForceCenter(true);
     },
@@ -1233,12 +1302,14 @@ export const AppRoot: React.FC = () => {
             calculatedValue={activeCell && cells[activeCell] ? String(cells[activeCell].value ?? '') : ''}
             onChange={handleFormulaChange}
             onSubmit={(finalVal, options) => {
-              if (finalVal !== undefined && activeCell && !previewRevisionId) {
-                updateCell(activeCell, finalVal);
+              if (finalVal !== undefined && activeCell) {
+                const accepted = commitCellWithDiagnostics(activeCell, finalVal);
+                if (!accepted) return false;
               }
               if (options?.navigateDown !== false) {
                 navigationHandlers.handleEnterOrTabNavigate('down');
               }
+              return true;
             }}
             selectedCell={activeCell}
             selectionRange={selectionRange}
@@ -1250,6 +1321,8 @@ export const AppRoot: React.FC = () => {
             externalLiveEdit={activeLiveEdit}
             onLiveEditChange={setFormulaBarLiveEdit}
             onTakeOverFromGrid={handleHandoffToFormulaBar}
+            onCommitExternalEdit={handleCommitExternalGridEdit}
+            onCancelExternalEdit={handleCancelExternalGridEdit}
             guardPulseCount={guardPulseCount}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
           />
@@ -1350,14 +1423,9 @@ export const AppRoot: React.FC = () => {
         formulaSession={formulaSession}
         onFormulaSessionChange={handleFormulaSessionChange}
         onLiveEditChange={setMobileLiveEdit}
+        handedOffLiveEdit={mobileLiveEdit}
         guardPulseCount={guardPulseCount}
-        onSave={(cellId, newValue) => {
-          if (previewRevisionId) {
-            notify('Exit preview mode to edit cells.', 'warning');
-            return;
-          }
-          updateCell(cellId, newValue);
-        }}
+        onSave={(cid, newValue) => commitCellWithDiagnostics(cid, newValue)}
         onNavigate={(dir) => navigationHandlers.handleNavigate(dir, false)}
       />
 

@@ -13,7 +13,7 @@ import {
   expandBoundsWithMerges,
   getNextCellInSelection
 } from './helpers';
-import { validateFormulaFormat, explainFormulaError } from './formulaValidation';
+import { validateFormulaFormat, explainFormulaError, getPostCommitFormulaNotice } from './formulaValidation';
 import { toggleRefAbsolutismAtCursor } from './formulaSelection';
 import { computeAutoFillPatches } from './autoFill';
 import { generateCsv, sanitizeCsvCell } from './csv';
@@ -28,6 +28,11 @@ import {
   sanitizeRestoredSheets
 } from './workbookHelpers';
 import { computeAutoFitColumnWidth, computeAutoFitRowHeight } from './resizeHelpers';
+import {
+  isGridKeydownBlocked,
+  computeInlineEditorBox,
+  resolveFormulaBarExternalCommand,
+} from './editingHelpers';
 import { Sheet } from '../types';
 import { validateCellValue } from './validation';
 import {
@@ -686,5 +691,152 @@ test('computeAutoFillPatches handles numeric/text/month progressions, formula sh
   const valuesOnly = computeAutoFillPatches(['A1'], ['A1', 'A3'], cells, 'valuesOnly');
   assert.equal(valuesOnly[0]?.preserveTargetStyle, true);
   assert.equal(valuesOnly[0]?.nextStyleId, 'existing_style');
+
+  // Currency progression $10, $20 -> $30, $40
+  const currCells = {
+    E1: { id: 'E1', raw: '$10', value: '$10' },
+    E2: { id: 'E2', raw: '$20', value: '$20' },
+  };
+  const currPatches = computeAutoFillPatches(['E1', 'E2'], ['E1', 'E2', 'E3', 'E4'], currCells, 'auto');
+  assert.deepEqual(
+    currPatches.map((p) => p.nextRaw),
+    ['$30', '$40']
+  );
+
+  // Dominant vertical axis preserves 1, 2 -> 3, 4 progression even with 1-col horizontal drift
+  const driftPatches = computeAutoFillPatches(['A1', 'A2'], ['A1', 'B1', 'A2', 'B2', 'A3', 'B3', 'A4', 'B4'], cells, 'auto');
+  const colAPatches = driftPatches.filter((p) => p.targetId.startsWith('A'));
+  assert.deepEqual(
+    colAPatches.map((p) => [p.targetId, p.nextRaw]),
+    [['A3', '3'], ['A4', '4']]
+  );
 });
+
+test('getPostCommitFormulaNotice and dangling colon detection surface errors on commit', () => {
+  assert.equal(validateFormulaFormat('=SUM(A1:)')[0]?.code, 'invalid-ref');
+  assert.equal(validateFormulaFormat('=SUM(A1: )')[0]?.code, 'invalid-ref');
+  assert.equal(validateFormulaFormat('=SUM(:B4)')[0]?.code, 'invalid-ref');
+
+  const divZero = getPostCommitFormulaNotice('=1/0', '#DIV/0!', 'E3');
+  assert.equal(divZero?.variant, 'error');
+  assert.ok(divZero?.message.includes('#DIV/0!'));
+
+  const typoCommit = getPostCommitFormulaNotice('=SUMM(B2:B4)', '#NAME?', 'E3');
+  assert.equal(typoCommit?.variant, 'error');
+  assert.ok(typoCommit?.message.includes('SUM'));
+
+  const missingEqCommit = getPostCommitFormulaNotice('SUM(B2:B4)', 'SUM(B2:B4)', 'E3');
+  assert.equal(missingEqCommit?.variant, 'warning');
+  assert.ok(missingEqCommit?.message.includes("leading '='"));
+
+  assert.equal(getPostCommitFormulaNotice('=SUM(B2:B4)', '150', 'E3'), null);
+  assert.equal(getPostCommitFormulaNotice('Revenue', 'Revenue', 'A1'), null);
+});
+
+test('isGridKeydownBlocked prevents Space/type-to-edit on buttons, menus, checkboxes, and overlays', () => {
+  assert.equal(
+    isGridKeydownBlocked({
+      isEditingCell: false,
+      isExternalEditBlocking: false,
+      key: ' ',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      targetTagName: 'BUTTON',
+    }),
+    true
+  );
+
+  assert.equal(
+    isGridKeydownBlocked({
+      isEditingCell: false,
+      isExternalEditBlocking: false,
+      key: 'a',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      hasOpenOverlayPortal: true,
+    }),
+    true
+  );
+
+  assert.equal(
+    isGridKeydownBlocked({
+      isEditingCell: false,
+      isExternalEditBlocking: false,
+      key: ' ',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      targetTagName: 'DIV',
+      activeCellIsCheckbox: true,
+    }),
+    true
+  );
+
+  assert.equal(
+    isGridKeydownBlocked({
+      isEditingCell: false,
+      isExternalEditBlocking: false,
+      key: 'F2',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      targetTagName: 'DIV',
+      activeCellIsCheckbox: false,
+    }),
+    false
+  );
+});
+
+test('computeInlineEditorBox handles right/center/left anchoring, viewport clamping, and mobile font floor', () => {
+  const shortLeft = computeInlineEditorBox({
+    text: '123',
+    align: 'left',
+    cellWidth: 110,
+    cellHeight: 30,
+    fontSize: 13,
+    scale: 1,
+    containerWidth: 1200,
+    viewportWidth: 1440,
+    cellLeftInContainer: 100,
+  });
+  assert.equal(shortLeft.widthPx, 110);
+  assert.equal(shortLeft.anchor, 'left');
+
+  const longRightEdge = computeInlineEditorBox({
+    text: '=SUM(B2:B20)+AVERAGE(C2:C20)',
+    align: 'right',
+    cellWidth: 100,
+    cellHeight: 30,
+    fontSize: 13,
+    scale: 1,
+    containerWidth: 600,
+    viewportWidth: 768,
+    cellLeftInContainer: 480,
+  });
+  assert.equal(longRightEdge.anchor, 'right');
+  assert.deepEqual(longRightEdge.horizontalStyles, { right: 0 });
+  assert.ok(longRightEdge.widthPx <= longRightEdge.maxWidthPx);
+
+  const multilineMobile = computeInlineEditorBox({
+    text: 'Line one\nLine two\nLine three',
+    align: 'center',
+    cellWidth: 100,
+    cellHeight: 30,
+    fontSize: 12,
+    scale: 1,
+    containerWidth: 390,
+    viewportWidth: 390,
+    cellLeftInContainer: 140,
+  });
+  assert.equal(multilineMobile.fontSizePx, 16);
+  assert.ok(multilineMobile.heightPx > 60);
+
+  assert.equal(resolveFormulaBarExternalCommand('grid', 'commit'), 'commit-grid');
+  assert.equal(resolveFormulaBarExternalCommand('grid', 'cancel'), 'cancel-grid');
+  assert.equal(resolveFormulaBarExternalCommand('mobile', 'commit'), 'blocked');
+  assert.equal(resolveFormulaBarExternalCommand(undefined, 'commit'), 'local');
+});
+
 

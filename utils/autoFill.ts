@@ -51,15 +51,30 @@ const tryNumberOrPrefixSeries = (
     const nums = samples.map((s) => parseFloat(s.trim()));
     if (nums.length >= 2) {
       const step = nums[nums.length - 1] - nums[nums.length - 2];
-      // Verify uniform or close-to-uniform step or linear trend
       const base = nums[0];
       const val = base + stepIndex * step;
-      // Avoid floating point noise like 0.30000000000000004
       const rounded = Math.round(val * 1e10) / 1e10;
       return String(rounded);
     }
     if (allowSingleNumericIncrement) {
       return String(Math.round((nums[0] + stepIndex) * 1e10) / 1e10);
+    }
+    return null;
+  }
+
+  // 1b. Currency-prefixed numbers (e.g. "$10, $20" -> "$30, $40")
+  const currencyRegex = /^([$€£¥])(-?\d+(?:\.\d+)?)$/;
+  const currencyParsed = samples.map((s) => s.trim().match(currencyRegex));
+  if (currencyParsed.every((m) => Boolean(m)) && currencyParsed.every((m) => m![1] === currencyParsed[0]![1])) {
+    const sym = currencyParsed[0]![1];
+    const nums = currencyParsed.map((m) => parseFloat(m![2]));
+    if (nums.length >= 2) {
+      const step = nums[nums.length - 1] - nums[nums.length - 2];
+      const rounded = Math.round((nums[0] + stepIndex * step) * 1e10) / 1e10;
+      return `${sym}${rounded}`;
+    }
+    if (allowSingleNumericIncrement) {
+      return `${sym}${Math.round((nums[0] + stepIndex) * 1e10) / 1e10}`;
     }
     return null;
   }
@@ -122,8 +137,10 @@ export const computeAutoFillPatches = (
   const tMaxCol = Math.max(...tgtCoords.map((p) => p.col));
 
   const srcSet = new Set(sourceRange);
-  const verticalFill = tMaxRow > sMaxRow || tMinRow < sMinRow;
-  const horizontalFill = tMaxCol > sMaxCol || tMinCol < sMinCol;
+  const vExt = Math.max(tMaxRow - sMaxRow, sMinRow - tMinRow, 0);
+  const hExt = Math.max(tMaxCol - sMaxCol, sMinCol - tMinCol, 0);
+  const fillAlongVertical = vExt >= hExt && vExt > 0;
+  const fillAlongHorizontal = hExt > vExt && hExt > 0;
 
   const modPos = (n: number, m: number) => ((n % m) + m) % m;
 
@@ -182,14 +199,14 @@ export const computeAutoFillPatches = (
       nextRaw = adjustFormulaReferences(nextRaw, rDelta, cDelta);
     } else if (mode === 'auto' || mode === 'series') {
       const allowSingleNum = mode === 'series';
-      if (verticalFill && !horizontalFill) {
+      if (fillAlongVertical) {
         const samples = getColSeriesSamples(srcColIdx);
         const stepIdx = tPos.row - sMinRow;
         const cycled =
           tryCycleListValue(samples, stepIdx) ??
           tryNumberOrPrefixSeries(samples, stepIdx, allowSingleNum);
         if (cycled !== null) nextRaw = cycled;
-      } else if (horizontalFill && !verticalFill) {
+      } else if (fillAlongHorizontal) {
         const samples = getRowSeriesSamples(srcRowIdx);
         const stepIdx = tPos.col - sMinCol;
         const cycled =

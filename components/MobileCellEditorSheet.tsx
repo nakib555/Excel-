@@ -77,11 +77,12 @@ interface MobileCellEditorSheetProps {
   currentStyle?: CellStyle;
   onToggleStyle?: (key: keyof CellStyle, val?: any) => void;
   onClearFormats?: () => void;
-  onSave: (cellId: string, newValue: string) => void;
+  onSave: (cellId: string, newValue: string) => boolean | void;
   onNavigate?: (direction: 'down' | 'right') => void;
   formulaSession?: FormulaPointSession | null;
   onFormulaSessionChange?: (session: FormulaPointSession | null) => void;
   onLiveEditChange?: (edit: MobileLiveEdit | null) => void;
+  handedOffLiveEdit?: MobileLiveEdit | null;
   guardPulseCount?: number;
 }
 
@@ -107,6 +108,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
   formulaSession,
   onFormulaSessionChange,
   onLiveEditChange,
+  handedOffLiveEdit = null,
   guardPulseCount = 0,
 }) => {
   const [draft, setDraft] = useState(rawValue);
@@ -182,11 +184,15 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     prevOpenCellRef.current = { open: isOpen, cellId };
 
     if (isOpen && cellId && (newlyOpened || switchedCell)) {
-      const initial =
-        formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
-          ? formulaSession.draft
-          : rawValue;
-      setBaselineValue(rawValue);
+      const handoff =
+        handedOffLiveEdit && handedOffLiveEdit.cellId === cellId ? handedOffLiveEdit : null;
+      const initial = handoff
+        ? handoff.draft
+        : formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
+        ? formulaSession.draft
+        : rawValue;
+      const baseline = handoff ? handoff.initialValue : rawValue;
+      setBaselineValue(baseline);
       setDraft(initial);
       setCursorPos(initial.length);
       setPickMode(formulaSession?.pickMode ?? 'replace');
@@ -209,7 +215,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
       setIsPeeking(false);
       onLiveEditChange?.(null);
     }
-  }, [isOpen, cellId, rawValue, formulaSession, initialView, isPickingOnGrid, onLiveEditChange]);
+  }, [isOpen, cellId, rawValue, formulaSession, handedOffLiveEdit, initialView, isPickingOnGrid, onLiveEditChange]);
 
   // Report live edit status to parent orchestrator without redundant emissions
   useEffect(() => {
@@ -579,10 +585,15 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
   const commit = (move?: 'down' | 'right') => {
     const finalVal = draft.startsWith('=') ? autoCloseFormulaParens(draft) : draft;
+    const accepted = onSave(cellId, finalVal);
+    if (accepted === false) {
+      setShowGuardHighlight(true);
+      focusDraftCaret(draft.length);
+      return;
+    }
     setBaselineValue(finalVal);
     setShowGuardHighlight(false);
     setShowLockModes(false);
-    onSave(cellId, finalVal);
     onLiveEditChange?.(null);
     onFormulaSessionChange?.(null);
     setIsPickingOnGrid(false);
@@ -696,9 +707,9 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
     : activeView === 'functions'
     ? 'h-[40dvh] min-h-[220px] max-h-[340px]'
     : isPickingOnGrid
-    ? 'h-auto max-h-[255px]'
+    ? 'h-auto max-h-[265px]'
     : isCompactKeyboardViewport
-    ? 'h-auto max-h-[230px]'
+    ? 'h-auto max-h-[245px]'
     : 'h-auto min-h-[176px] max-h-[300px]';
 
   return (
@@ -1036,7 +1047,7 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
 
           {/* Body */}
           {activeView === 'edit' ? (
-            <div className="flex-1 min-h-0 flex flex-col px-2.5 py-1.5 gap-1.5 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col px-2.5 py-1.5 gap-1.5 overflow-y-auto overflow-x-hidden">
               {/* Contextual Row: Picking Banner (with Edit Ref vs + Multi toggle) / Autocomplete / Syntax Help */}
               {isPickingOnGrid ? (
                 <div
@@ -1273,7 +1284,12 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                       data-formula-quickfix="true"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
-                      className="px-2 py-0.5 rounded bg-white border border-amber-300 text-amber-900 font-semibold text-[11px] flex-shrink-0 active:bg-amber-100 cursor-pointer"
+                      className={cn(
+                        'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 cursor-pointer',
+                        primaryDiagnostic.severity === 'error'
+                          ? 'border-rose-300 text-rose-900 active:bg-rose-100'
+                          : 'border-amber-300 text-amber-900 active:bg-amber-100'
+                      )}
                     >
                       {primaryDiagnostic.quickFixLabel}
                     </button>
@@ -1330,8 +1346,8 @@ export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = ({
                 }}
                 placeholder="Enter value or =formula..."
                 className={cn(
-                  'flex-1 w-full p-2 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none leading-relaxed',
-                  isCompactKeyboardViewport ? 'min-h-[38px]' : 'min-h-[48px]'
+                  'w-full flex-1 flex-shrink-0 p-2 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/15 outline-none resize-none leading-relaxed',
+                  isCompactKeyboardViewport ? 'min-h-[48px]' : 'min-h-[56px]'
                 )}
                 style={{ fontSize: '16px' }}
                 spellCheck={false}

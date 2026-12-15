@@ -313,7 +313,7 @@ export const validateFormulaFormat = (rawInput: string): FormulaDiagnostic[] => 
     }
   }
 
-  // 5b. Detect range typos like A1..B5 instead of A1:B5 outside quotes
+  // 5b. Detect range typos like A1..B5 instead of A1:B5 or dangling colons like A1: / :B4 outside quotes
   const dotRangeRegex = /(\$?[A-Za-z]{1,3}\$?[1-9][0-9]*)\.\.(\$?[A-Za-z]{1,3}\$?[1-9][0-9]*)/g;
   if (dotRangeRegex.test(masked)) {
     const fixed = rawInput.replace(
@@ -326,6 +326,15 @@ export const validateFormulaFormat = (rawInput: string): FormulaDiagnostic[] => 
       message: `Use colon ':' instead of '..' for cell ranges (e.g. A1:B5).`,
       quickFixLabel: `Use ':'`,
       quickFixValue: fixed,
+    });
+  }
+
+  const danglingColonRegex = /(?:^|[^A-Za-z0-9_$\]]):\s*\$?[A-Za-z]{1,3}\$?[1-9][0-9]*|\$?[A-Za-z]{1,3}\$?[1-9][0-9]*\s*:(?!\s*\$?[A-Za-z])/g;
+  if (danglingColonRegex.test(masked)) {
+    diagnostics.push({
+      severity: 'error',
+      code: 'invalid-ref',
+      message: `Incomplete cell range around ':' — provide both start and end cells (e.g. B2:B4).`,
     });
   }
 
@@ -390,4 +399,39 @@ export const explainFormulaError = (displayValue: string | undefined | null): st
     default:
       return upper.endsWith('!') || upper.endsWith('?') ? `Formula evaluation error (${upper}).` : null;
   }
+};
+
+/**
+ * Produces a post-commit diagnostic notice whenever a user finishes editing a cell
+ * with malformed formula syntax, missing leading '=', or an evaluation error (#NAME?, #DIV/0!, etc.).
+ */
+export const getPostCommitFormulaNotice = (
+  rawValue: string,
+  calculatedValue: string | undefined | null,
+  cellId: string
+): { message: string; variant: 'warning' | 'error' } | null => {
+  const trimmed = rawValue.trim();
+  if (!trimmed) return null;
+
+  const diagnostics = validateFormulaFormat(rawValue);
+  const evalExplanation = explainFormulaError(calculatedValue);
+  const primary = diagnostics[0];
+
+  if (evalExplanation) {
+    const code = String(calculatedValue || '').trim().toUpperCase();
+    const detail = primary ? primary.message : evalExplanation;
+    return {
+      variant: 'error',
+      message: `Formula error in ${cellId} (${code}): ${detail}`,
+    };
+  }
+
+  if (primary) {
+    return {
+      variant: primary.severity === 'error' ? 'error' : 'warning',
+      message: `Formula warning in ${cellId}: ${primary.message}`,
+    };
+  }
+
+  return null;
 };

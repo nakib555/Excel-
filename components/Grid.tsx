@@ -38,10 +38,13 @@ import {
   formatAbsolutismLabel,
   validateFormulaFormat,
   explainFormulaError,
+  computeAutoFillPatches,
   AutoFillMode,
   FormulaPointSession,
   FormulaReferenceSpan,
-  useOverlayLayer
+  useOverlayLayer,
+  isGridKeydownBlocked,
+  computeInlineEditorBox
 } from '../utils';
 import { ExternalLink, ChevronDown, Filter as FilterIcon, AlertTriangle, Sparkles, Lock } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -76,7 +79,7 @@ interface GridProps {
   freezeHeaderRow?: boolean;
   onSelectAll?: () => void;
   onCellClick: (id: CellId, isShift: boolean) => void;
-  onCellChange: (id: CellId, val: string) => void;
+  onCellChange: (id: CellId, val: string) => boolean | void;
   onNavigate: (direction: NavigationDirection, isShift: boolean) => void;
   onEnterOrTabNavigate?: (direction: NavigationDirection) => void;
   onJumpToEdge?: (direction: NavigationDirection, isShift: boolean) => void;
@@ -152,9 +155,9 @@ const FillHandle = ({
   size,
   isTouch,
 }: {
-  onFillStart: () => void;
-  onFillMove: (x: number, y: number) => void;
-  onFillEnd: () => void;
+  onFillStart: (ctrlKey?: boolean) => void;
+  onFillMove: (x: number, y: number, ctrlKey?: boolean) => void;
+  onFillEnd: (ctrlKey?: boolean) => void;
   onFillDoubleClick?: () => void;
   size: number;
   isTouch: boolean;
@@ -175,9 +178,14 @@ const FillHandle = ({
         lastTapTimeRef.current = now;
       }
 
-      if (first) onFillStart();
-      if (down) onFillMove(x, y);
-      if (last) onFillEnd();
+      const isCtrl = Boolean(
+        event &&
+          (('ctrlKey' in event && event.ctrlKey) || ('metaKey' in event && event.metaKey))
+      );
+
+      if (first) onFillStart(isCtrl);
+      if (down) onFillMove(x, y, isCtrl);
+      if (last) onFillEnd(isCtrl);
     },
     { pointer: { keys: false }, filterTaps: true }
   );
@@ -285,9 +293,9 @@ interface SelectionOverlayProps {
   showHandles?: boolean;
   canMove?: boolean;
   dimensionBadge?: string | null;
-  onFillStart: () => void;
-  onFillMove: (x: number, y: number) => void;
-  onFillEnd: () => void;
+  onFillStart: (ctrlKey?: boolean) => void;
+  onFillMove: (x: number, y: number, ctrlKey?: boolean) => void;
+  onFillEnd: (ctrlKey?: boolean) => void;
   onFillDoubleClick?: () => void;
   onResizeInit: (e: React.PointerEvent, type: 'tl' | 'tr' | 'bl' | 'br') => void;
   onMoveInit?: (e: React.PointerEvent) => void;
@@ -517,7 +525,7 @@ interface CustomCellRendererExtraProps {
   hasInlineSuggestions?: boolean;
   onInlineAutocompleteKeyDown?: (key: string) => boolean;
   onCellDoubleClick?: (id: CellId) => void;
-  onCellChange: (id: CellId, val: string) => void;
+  onCellChange: (id: CellId, val: string) => boolean | void;
   onNavigate: (dir: NavigationDirection, isShift: boolean) => void;
   onMouseEnter: (id: string) => void;
   onCellClick: (id: string, isShift: boolean) => void;
@@ -528,6 +536,8 @@ interface CustomCellRendererExtraProps {
   onContextMenu?: (e: React.MouseEvent, cellId: string) => void;
   activeFilterCellId: string | null;
   onOpenFilterMenu: (cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => void;
+  viewportWidth: number;
+  containerWidth: number;
 }
 
 const CustomCellRenderer = memo(
@@ -574,7 +584,9 @@ const CustomCellRenderer = memo(
     onIncompleteFormulaBlur,
     onContextMenu,
     activeFilterCellId,
-    onOpenFilterMenu
+    onOpenFilterMenu,
+    viewportWidth,
+    containerWidth
   }: { row: any; column: { key: string } } & CustomCellRendererExtraProps) => {
     const colIdx = parseInt(column.key, 10);
     const cellId = getCellId(colIdx, row.id);
@@ -595,6 +607,7 @@ const CustomCellRenderer = memo(
 
     const isActive = activeCell === cellId;
     const isEditing = editingCellId === cellId;
+    const isRemoteLiveEditing = !isEditing && liveEditCellId === cellId;
     const isInSelection = selectionSet.has(cellId);
     const isInFill = isFilling && fillSet.has(cellId);
 
@@ -602,7 +615,8 @@ const CustomCellRenderer = memo(
     const masterSpan = mergeMap.masters[cellId];
 
     const validationRule = validations[cellId];
-    const hasListValidation = isActive && !isEditing && validationRule?.type === 'list' && Boolean(validationRule.value1);
+    const hasListValidation =
+      isActive && !isEditing && !isRemoteLiveEditing && validationRule?.type === 'list' && Boolean(validationRule.value1);
     const listOptions = useMemo(
       () => (hasListValidation ? validationRule.value1.split(',').map((s) => s.trim()).filter(Boolean) : []),
       [hasListValidation, validationRule]
@@ -695,7 +709,6 @@ const CustomCellRenderer = memo(
     const style = styleId ? styles[styleId] || {} : {};
     const sparklineConfig = sparklines[cellId];
 
-    const isRemoteLiveEditing = !isEditing && liveEditCellId === cellId;
     let displayValue = isRemoteLiveEditing
       ? liveEditDraft
       : formatCellValue(cellData?.value || '', style);
@@ -742,7 +755,7 @@ const CustomCellRenderer = memo(
         ? 'flex-end'
         : 'flex-start';
 
-    const showFilter = Boolean(cellData?.filterButton && !isEditing);
+    const showFilter = Boolean(cellData?.filterButton && !isEditing && !isRemoteLiveEditing);
     const isFilterSet = Boolean(
       columnFilters[colIdx] && (columnFilters[colIdx].selectedValues !== null || columnFilters[colIdx].condition)
     );
@@ -772,7 +785,7 @@ const CustomCellRenderer = memo(
       fontStyle: style.italic ? 'italic' : 'normal',
       textDecoration: style.underline ? 'underline' : 'none',
       backgroundColor: style.bg || (masterSpan ? '#ffffff' : 'transparent'),
-      color: style.color || 'inherit',
+      color: style.color || (cellData?.value && String(cellData.value).startsWith('#') ? '#be123c' : 'inherit'),
       whiteSpace: style.wrapText ? 'pre-wrap' : 'nowrap',
       ...(verticalText
         ? {
@@ -945,7 +958,7 @@ const CustomCellRenderer = memo(
             return;
           }
           if (isTouch) {
-            const now = Date.now();
+            const now = e.timeStamp;
             if (now - lastTapRef.current < 340) {
               lastTapRef.current = 0;
               onCellClick(cellId, false);
@@ -1020,11 +1033,12 @@ const CustomCellRenderer = memo(
         {/* Formula Error Corner Indicator */}
         {cellErrorExplanation && (
           <div
+            data-cell-error="true"
             title={cellErrorExplanation}
-            className="absolute top-0 left-0 w-0 h-0 border-r-transparent border-t-amber-500 z-[20] pointer-events-auto cursor-help"
+            className="absolute top-0 left-0 w-0 h-0 border-r-transparent border-t-rose-600 z-[20] pointer-events-auto cursor-help"
             style={{
-              borderRightWidth: `${6 * scale}px`,
-              borderTopWidth: `${6 * scale}px`,
+              borderRightWidth: `${7 * scale}px`,
+              borderTopWidth: `${7 * scale}px`,
             }}
           />
         )}
@@ -1041,13 +1055,31 @@ const CustomCellRenderer = memo(
         {/* Fill Selection Highlight */}
         <div
           className={cn(
-            'absolute inset-0 bg-slate-400 pointer-events-none z-[5]',
-            isInFill && !isInSelection ? 'opacity-20' : 'opacity-0'
+            'absolute inset-0 bg-blue-500 pointer-events-none z-[5]',
+            isInFill && !isInSelection ? 'opacity-[0.11]' : 'opacity-0'
           )}
-          style={{ transition: 'opacity 0.15s ease-out' }}
+          style={{ transition: 'opacity 0.12s ease-out' }}
         />
 
-        {isEditing ? (
+        {isEditing ? (() => {
+          const cellWidthPx = mergedWidthPx ?? (columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * scale;
+          const cellHeightPx = mergedHeightPx ?? (rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale;
+          const cellLeftRel = cellRef.current
+            ? cellRef.current.getBoundingClientRect().left -
+              (cellRef.current.closest('[role="grid"]')?.getBoundingClientRect().left ?? 0)
+            : undefined;
+          const editorBox = computeInlineEditorBox({
+            text: editingValue,
+            align: style.align,
+            cellWidth: cellWidthPx,
+            cellHeight: cellHeightPx,
+            fontSize,
+            scale,
+            containerWidth,
+            viewportWidth,
+            cellLeftInContainer: cellLeftRel,
+          });
+          return (
           <textarea
             ref={inputRef}
             rows={1}
@@ -1126,37 +1158,52 @@ const CustomCellRenderer = memo(
                 requestAnimationFrame(() => inputRef.current?.focus());
                 return;
               }
-              if (nextTarget?.closest('[data-formulabar-input="true"]') && onHandoffToFormulaBar) {
+              if (
+                nextTarget?.closest(
+                  '[data-formulabar-commit="true"], [data-formulabar-cancel="true"], [data-formulabar-fx="true"], [data-formulabar-multipick="true"], [data-ref-lock-cycle="true"], [data-ref-lock-menu-trigger="true"]'
+                )
+              ) {
+                return;
+              }
+              if (nextTarget?.closest('[data-formulabar-input="true"], [data-formulabar-expand="true"]') && onHandoffToFormulaBar) {
                 skipNextBlurRef.current = true;
                 onHandoffToFormulaBar();
                 return;
               }
               if (isIncompleteFormula(editingValue)) {
+                const hasBlockingOverlay = Boolean(
+                  document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="menu"], [role="listbox"], [data-dropdown-portal="true"]')
+                );
                 onIncompleteFormulaBlur?.(cellId);
-                requestAnimationFrame(() => {
-                  inputRef.current?.focus();
-                });
+                if (!hasBlockingOverlay) {
+                  requestAnimationFrame(() => {
+                    inputRef.current?.focus();
+                  });
+                }
                 return;
               }
               onCommitInlineEdit(cellId, editingValue);
             }}
             className={cn(
-              'absolute top-0 left-0 min-w-full z-[80] bg-white text-slate-900 px-1.5 py-0.5 outline-none ring-2 shadow-md rounded-[2px] resize-none leading-tight overflow-hidden',
+              'absolute top-0 min-w-full z-[80] bg-white text-slate-900 px-1.5 py-0.5 outline-none ring-2 shadow-md rounded-[2px] resize-none leading-tight overflow-auto whitespace-pre-wrap break-words',
               guardHighlight ? 'ring-amber-500' : 'ring-blue-600'
             )}
             style={{
               fontFamily: style.fontFamily || '"DM Sans", "Plus Jakarta Sans", system-ui, sans-serif',
-              fontSize: `${fontSize}px`,
+              fontSize: `${editorBox.fontSizePx}px`,
               fontWeight: style.bold ? '700' : '400',
               fontStyle: style.italic ? 'italic' : 'normal',
               textAlign: style.align === 'center' || style.align === 'centerAcross' ? 'center' : style.align === 'right' ? 'right' : 'left',
               fontVariantNumeric: 'tabular-nums',
               minHeight: '100%',
-              height: editingValue.includes('\n') ? `${Math.min(140, (editingValue.split('\n').length) * (fontSize * 1.45) + 10)}px` : '100%',
-              width: editingValue.length > 10 ? `${Math.min(360, Math.max(editingValue.split('\n').reduce((m, l) => Math.max(m, l.length), 0) * 8.5 + 28, 120))}px` : '100%'
+              height: `${editorBox.heightPx}px`,
+              width: `${editorBox.widthPx}px`,
+              maxWidth: `${editorBox.maxWidthPx}px`,
+              ...editorBox.horizontalStyles,
             }}
           />
-        ) : sparklineConfig ? (
+          );
+        })() : sparklineConfig ? (
           <div className="relative z-0 w-full h-full flex items-center justify-center">
             <SparklineCell config={sparklineConfig} cells={cells} />
           </div>
@@ -1176,7 +1223,7 @@ const CustomCellRenderer = memo(
           <div
             className={cn(
               'relative z-0 w-full flex',
-              style.wrapText || isRemoteLiveEditing ? 'whitespace-pre-wrap break-words' : 'h-full items-center truncate',
+              style.wrapText || isRemoteLiveEditing ? 'min-h-full whitespace-pre-wrap break-words' : 'h-full items-center truncate',
               isRemoteLiveEditing && 'bg-blue-50/75 text-blue-900 rounded-[2px] px-0.5 ring-1 ring-blue-300/80'
             )}
             style={{
@@ -1266,6 +1313,8 @@ const CustomCellRenderer = memo(
               createPortal(
                 <div
                   ref={validationMenuRef}
+                  role="listbox"
+                  data-dropdown-portal="true"
                   onMouseDown={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
                   className={cn(
@@ -1373,6 +1422,9 @@ const CustomCellRenderer = memo(
     if (prev.isTouch !== next.isTouch) return false;
     if (prev.isFormulaPointingEnabled !== next.isFormulaPointingEnabled) return false;
     if (isEditing && prev.guardHighlight !== next.guardHighlight) return false;
+    if (isEditing && prev.hasInlineSuggestions !== next.hasInlineSuggestions) return false;
+    if (isEditing && (prev.viewportWidth !== next.viewportWidth || prev.containerWidth !== next.containerWidth)) return false;
+    if (isEditing && (prev.columnWidths !== next.columnWidths || prev.rowHeights !== next.rowHeights)) return false;
 
     const leftId = colKey > 0 ? getCellId(colKey - 1, rowId) : null;
     const topId = rowId > 0 ? getCellId(colKey, rowId - 1) : null;
@@ -1459,6 +1511,7 @@ const Grid: React.FC<GridProps> = ({
   const [editingCellId, setEditingCellId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState<string>('');
   const inlineInitialValueRef = useRef<string>('');
+  const observedGridLiveEditForCellRef = useRef<string | null>(null);
   const [showGridGuardHighlight, setShowGridGuardHighlight] = useState(false);
   const inlineCursorRef = useRef<number>(0);
   const [inlineCursorPos, setInlineCursorPos] = useState<number>(0);
@@ -1471,6 +1524,12 @@ const Grid: React.FC<GridProps> = ({
   const [isFilling, setIsFilling] = useState(false);
   const [fillStartRange, setFillStartRange] = useState<string[] | null>(null);
   const [fillTargetRange, setFillTargetRange] = useState<string[] | null>(null);
+  const [fillPreviewRect, setFillPreviewRect] = useState<DomSelectionRect | null>(null);
+  const [fillSeriesKeyActive, setFillSeriesKeyActive] = useState(false);
+  const isFillingRef = useRef(false);
+  const fillStartRangeRef = useRef<string[] | null>(null);
+  const fillTargetRangeRef = useRef<string[] | null>(null);
+  const fillSeriesKeyRef = useRef(false);
   const [lastFillAction, setLastFillAction] = useState<{
     source: CellId[];
     target: CellId[];
@@ -1533,9 +1592,20 @@ const Grid: React.FC<GridProps> = ({
   const hiddenRowSet = useMemo(() => new Set(hiddenRows), [hiddenRows]);
 
   // Synchronize external updates back to inline grid editor (when formula pointing updates draft)
-  // Also closes grid inline editor smoothly if ownership transferred to FormulaBar or Mobile
-  useEffect(() => {
-    if (editingCellId && liveEdit && liveEdit.source !== 'grid') {
+  // Also closes grid inline editor smoothly if committed/cancelled externally or handed off
+  useLayoutEffect(() => {
+    if (!editingCellId) {
+      observedGridLiveEditForCellRef.current = null;
+      return;
+    }
+
+    if (liveEdit && liveEdit.source === 'grid' && liveEdit.cellId === editingCellId) {
+      observedGridLiveEditForCellRef.current = editingCellId;
+    } else if (
+      (liveEdit && liveEdit.source !== 'grid') ||
+      (observedGridLiveEditForCellRef.current === editingCellId && !liveEdit)
+    ) {
+      observedGridLiveEditForCellRef.current = null;
       setEditingCellId(null);
       setShowGridGuardHighlight(false);
       setInlineSuggestions([]);
@@ -1543,7 +1613,8 @@ const Grid: React.FC<GridProps> = ({
       setInlineEditorRect(null);
       return;
     }
-    if (!editingCellId || !formulaSession || formulaSession.source !== 'grid' || formulaSession.cellId !== editingCellId) {
+
+    if (!formulaSession || formulaSession.source !== 'grid' || formulaSession.cellId !== editingCellId) {
       return;
     }
     if (formulaSession.draft === editingValue) {
@@ -1558,6 +1629,7 @@ const Grid: React.FC<GridProps> = ({
       isDirty: formulaSession.draft !== inlineInitialValueRef.current
     });
     inlineCursorRef.current = formulaSession.cursor;
+    setInlineCursorPos(formulaSession.cursor);
     requestAnimationFrame(() => {
       const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
       if (inputEl) {
@@ -1623,16 +1695,16 @@ const Grid: React.FC<GridProps> = ({
   }, [guardPulseCount, editingCellId, scrollCellIntoView]);
 
   const refreshInlineAssist = useCallback((val: string, cursor: number) => {
+    const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLElement | null;
+    if (inputEl) {
+      const rect = inputEl.getBoundingClientRect();
+      setInlineEditorRect({ top: rect.top, left: rect.left, bottom: rect.bottom, width: rect.width });
+    }
+
     if (!val || !val.startsWith('=')) {
       setInlineSuggestions([]);
       setInlineTriggerToken(null);
       return;
-    }
-
-    const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLInputElement | null;
-    if (inputEl) {
-      const rect = inputEl.getBoundingClientRect();
-      setInlineEditorRect({ top: rect.top, left: rect.left, bottom: rect.bottom, width: rect.width });
     }
 
     const tokenCtx = getFunctionAutocompleteToken(val, cursor);
@@ -1653,6 +1725,32 @@ const Grid: React.FC<GridProps> = ({
     setInlineTriggerToken(null);
   }, []);
 
+  // Keep inline portal anchors synced to viewport changes, scroll, zoom, and multiline expansion
+  useLayoutEffect(() => {
+    if (!editingCellId) return;
+    const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLElement | null;
+    if (!inputEl) {
+      setInlineEditorRect(null);
+      return;
+    }
+    const rect = inputEl.getBoundingClientRect();
+    setInlineEditorRect((prev) => {
+      if (
+        prev &&
+        Math.abs(prev.top - rect.top) < 0.5 &&
+        Math.abs(prev.left - rect.left) < 0.5 &&
+        Math.abs(prev.bottom - rect.bottom) < 0.5 &&
+        Math.abs(prev.width - rect.width) < 0.5
+      ) {
+        return prev;
+      }
+      return { top: rect.top, left: rect.left, bottom: rect.bottom, width: rect.width };
+    });
+    if (inlineSuggestionsCountRef.current > 0) {
+      setInlineAcPosition({ top: rect.bottom + 4, left: rect.left });
+    }
+  }, [editingCellId, editingValue, scrollPos, scale, columnWidths, rowHeights, viewportWidth]);
+
   const handleStartInlineEdit = useCallback(
     (id: string, initialValue?: string) => {
       if (isExternalEditBlocking) {
@@ -1665,6 +1763,7 @@ const Grid: React.FC<GridProps> = ({
       const baseline = cells[id]?.raw || '';
       const val = initialValue !== undefined ? initialValue : baseline;
       inlineInitialValueRef.current = baseline;
+      observedGridLiveEditForCellRef.current = null;
       setEditingCellId(id);
       setEditingValue(val);
       setShowGridGuardHighlight(false);
@@ -1754,6 +1853,14 @@ const Grid: React.FC<GridProps> = ({
       setInlineSuggestions([]);
       setInlineTriggerToken(null);
 
+      onLiveEditChange?.({
+        cellId: editingCellId,
+        source: 'grid',
+        draft: nextVal,
+        initialValue: inlineInitialValueRef.current,
+        isDirty: nextVal !== inlineInitialValueRef.current,
+      });
+
       onFormulaSessionChange?.({
         cellId: editingCellId,
         draft: nextVal,
@@ -1762,7 +1869,7 @@ const Grid: React.FC<GridProps> = ({
       });
 
       requestAnimationFrame(() => {
-        const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLInputElement | null;
+        const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
         if (inputEl) {
           inputEl.focus();
           try {
@@ -1775,7 +1882,7 @@ const Grid: React.FC<GridProps> = ({
         }
       });
     },
-    [inlineTriggerToken, editingCellId, editingValue, onFormulaSessionChange]
+    [inlineTriggerToken, editingCellId, editingValue, onLiveEditChange, onFormulaSessionChange]
   );
 
   const handleInlineAutocompleteKeyDown = useCallback(
@@ -1806,7 +1913,23 @@ const Grid: React.FC<GridProps> = ({
   const handleCommitInlineEdit = useCallback(
     (id: string, value: string, nextDir?: NavigationDirection) => {
       const finalValue = value.startsWith('=') ? autoCloseFormulaParens(value) : value;
-      onCellChange(id, finalValue);
+      const accepted = onCellChange(id, finalValue);
+      if (accepted === false) {
+        setShowGridGuardHighlight(true);
+        requestAnimationFrame(() => {
+          const inputEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
+          if (inputEl) {
+            inputEl.focus();
+            try {
+              inputEl.setSelectionRange(value.length, value.length);
+            } catch {
+              // ignore
+            }
+          }
+        });
+        return;
+      }
+      observedGridLiveEditForCellRef.current = null;
       setEditingCellId(null);
       setShowGridGuardHighlight(false);
       setInlineSuggestions([]);
@@ -1826,6 +1949,7 @@ const Grid: React.FC<GridProps> = ({
   );
 
   const handleCancelInlineEdit = useCallback(() => {
+    observedGridLiveEditForCellRef.current = null;
     setEditingCellId(null);
     setShowGridGuardHighlight(false);
     setInlineSuggestions([]);
@@ -1836,6 +1960,7 @@ const Grid: React.FC<GridProps> = ({
   }, [onLiveEditChange, onFormulaSessionChange]);
 
   const handleHandoff = useCallback(() => {
+    observedGridLiveEditForCellRef.current = null;
     setEditingCellId(null);
     setShowGridGuardHighlight(false);
     setInlineSuggestions([]);
@@ -1877,7 +2002,7 @@ const Grid: React.FC<GridProps> = ({
 
   // Determine whether clicking/dragging grid cells should point cell/range references into active formula
   const activeFormulaDraft = editingCellId ? editingValue : formulaSession?.draft || '';
-  const activeFormulaCursor = editingCellId ? inlineCursorRef.current : formulaSession?.cursor ?? 0;
+  const activeFormulaCursor = editingCellId ? inlineCursorPos : formulaSession?.cursor ?? 0;
 
   const isFormulaPointingEnabled = useMemo(() => {
     if (editingCellId) {
@@ -1897,34 +2022,92 @@ const Grid: React.FC<GridProps> = ({
     [activeFormulaDraft]
   );
 
-  // Desktop F2 and type-to-edit support on active cell
+  // Desktop F2, type-to-edit, and detached-virtualized inline-editor fallback
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (editingCellId || !activeCell || isExternalEditBlocking) return;
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+      const targetTag = target?.tagName;
+      const isTargetFormEl =
+        Boolean(target?.isContentEditable) ||
+        targetTag === 'INPUT' ||
+        targetTag === 'TEXTAREA' ||
+        targetTag === 'SELECT';
+
+      if (editingCellId) {
+        const inlineEl = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
+        if (!inlineEl && !isTargetFormEl) {
+          if (e.key === 'Enter' && !e.altKey) {
+            e.preventDefault();
+            handleCommitInlineEdit(editingCellId, editingValue, e.shiftKey ? 'up' : 'down');
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            handleCommitInlineEdit(editingCellId, editingValue, e.shiftKey ? 'left' : 'right');
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            handleCancelInlineEdit();
+          } else if (e.key === 'F2') {
+            e.preventDefault();
+            scrollCellIntoView(editingCellId);
+            requestAnimationFrame(() => {
+              const recovered = containerRef.current?.querySelector('[data-grid-inline-editor="true"]') as HTMLTextAreaElement | null;
+              recovered?.focus();
+            });
+          }
+        }
         return;
       }
+
+      if (!activeCell) return;
+
+      const hasOpenOverlayPortal = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], [role="menu"], [role="listbox"], [data-dropdown-portal="true"]'
+        )
+      );
+      const targetInInteractiveAncestor = Boolean(
+        target?.closest(
+          'button, a, [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-dropdown-portal="true"]'
+        )
+      );
+
+      const blocked = isGridKeydownBlocked({
+        isEditingCell: Boolean(editingCellId),
+        isExternalEditBlocking,
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        targetTagName: targetTag,
+        targetIsContentEditable: Boolean(target?.isContentEditable),
+        targetInInteractiveAncestor,
+        hasOpenOverlayPortal,
+        activeCellIsCheckbox: Boolean(cells[activeCell]?.isCheckbox),
+      });
+      if (blocked) return;
+
       if (e.key === 'F2') {
         e.preventDefault();
         handleStartInlineEdit(activeCell);
         return;
       }
       if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === '?') return;
         e.preventDefault();
         handleStartInlineEdit(activeCell, e.key);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeCell, editingCellId, isExternalEditBlocking, handleStartInlineEdit]);
+  }, [
+    activeCell,
+    cells,
+    editingCellId,
+    editingValue,
+    isExternalEditBlocking,
+    handleStartInlineEdit,
+    handleCommitInlineEdit,
+    handleCancelInlineEdit,
+    scrollCellIntoView,
+  ]);
 
   const handleScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
@@ -2451,7 +2634,9 @@ const Grid: React.FC<GridProps> = ({
           onIncompleteFormulaBlur: onIncompleteFormulaBlur ? stableIncompleteFormulaBlur : undefined,
           onContextMenu: onContextMenu ? stableContextMenu : undefined,
           activeFilterCellId: activeFilterMenu?.cellId ?? null,
-          onOpenFilterMenu: stableOpenFilterMenu
+          onOpenFilterMenu: stableOpenFilterMenu,
+          viewportWidth,
+          containerWidth: containerRef.current?.clientWidth || viewportWidth,
         };
         return {
           key: i.toString(),
@@ -2579,6 +2764,7 @@ const Grid: React.FC<GridProps> = ({
     stableInlineAutocompleteKeyDown,
     stableMouseEnter,
     stableOpenFilterMenu,
+    viewportWidth,
     onCellDoubleClick,
     onContextMenu,
     onSelectAll
@@ -2788,63 +2974,149 @@ const Grid: React.FC<GridProps> = ({
   ]);
 
   // --- FILL GESTURE LOGIC ---
-  const handleFillStart = useCallback(() => {
-    if (selectionRange && selectionRange.length > 0) {
-      setIsFilling(true);
-      setFillStartRange(selectionRange);
-      setFillTargetRange(selectionRange);
+  const updateFillPreviewOverlay = useCallback((range: string[] | null, startRange: string[] | null) => {
+    if (!range || !startRange || range.length <= startRange.length || !containerRef.current) {
+      setFillPreviewRect(null);
+      return;
     }
-  }, [selectionRange]);
+    const cRect = containerRef.current.getBoundingClientRect();
+    const sDiv = containerRef.current.querySelector(`[data-cell-id="${range[0]}"]`);
+    const eDiv = containerRef.current.querySelector(`[data-cell-id="${range[range.length - 1]}"]`);
+    const sCell = sDiv?.closest('.rdg-cell') || sDiv;
+    const eCell = eDiv?.closest('.rdg-cell') || eDiv;
+    if (sCell) {
+      const sR = sCell.getBoundingClientRect();
+      const eR = eCell ? eCell.getBoundingClientRect() : sR;
+      setFillPreviewRect({
+        top: sR.top - cRect.top - 1,
+        left: sR.left - cRect.left - 1,
+        width: Math.max(2, eR.right - sR.left + 2),
+        height: Math.max(2, eR.bottom - sR.top + 2),
+      });
+    } else {
+      setFillPreviewRect(null);
+    }
+  }, []);
 
-  const handleFillMove = useCallback(
-    (x: number, y: number) => {
-      scrollNearEdge(x, y);
-      if (fillStartRange && selectionBounds) {
-        const el = document.elementFromPoint(x, y);
-        const cellEl = el?.closest('[data-cell-id]');
-
-        if (cellEl) {
-          const id = cellEl.getAttribute('data-cell-id');
-          if (!id) return;
-
-          const hoverCoords = parseCellId(id);
-          if (!hoverCoords) return;
-
-          const { row: hRow, col: hCol } = hoverCoords;
-          const { minRow, maxRow, minCol, maxCol } = selectionBounds;
-
-          let tMinR = minRow,
-            tMaxR = maxRow,
-            tMinC = minCol,
-            tMaxC = maxCol;
-
-          if (hRow > maxRow) tMaxR = hRow;
-          else if (hRow < minRow) tMinR = hRow;
-
-          if (hCol > maxCol) tMaxC = hCol;
-          else if (hCol < minCol) tMinC = hCol;
-
-          const startId = getCellId(tMinC, tMinR);
-          const endId = getCellId(tMaxC, tMaxR);
-          setFillTargetRange(getRange(startId, endId));
-        }
-      }
-    },
-    [fillStartRange, selectionBounds, scrollNearEdge]
-  );
-
-  const handleFillEnd = useCallback(() => {
-    if (isFilling && fillStartRange && fillTargetRange && onFill) {
-      if (fillTargetRange.length > fillStartRange.length) {
-        onFill(fillStartRange, fillTargetRange, 'auto');
-        setLastFillAction({ source: fillStartRange, target: fillTargetRange, mode: 'auto' });
+  const handleFillStart = useCallback(
+    (ctrlKey = false) => {
+      if (selectionRange && selectionRange.length > 0) {
+        isFillingRef.current = true;
+        fillStartRangeRef.current = selectionRange;
+        fillTargetRangeRef.current = selectionRange;
+        fillSeriesKeyRef.current = ctrlKey;
+        setFillSeriesKeyActive(ctrlKey);
+        setIsFilling(true);
+        setFillStartRange(selectionRange);
+        setFillTargetRange(selectionRange);
+        setFillPreviewRect(null);
         setShowFillOptionsMenu(false);
       }
-    }
-    setIsFilling(false);
-    setFillStartRange(null);
-    setFillTargetRange(null);
-  }, [isFilling, fillStartRange, fillTargetRange, onFill]);
+    },
+    [selectionRange]
+  );
+
+  const handleFillMove = useCallback(
+    (x: number, y: number, ctrlKey = false) => {
+      scrollNearEdge(x, y);
+      fillSeriesKeyRef.current = ctrlKey;
+      setFillSeriesKeyActive(ctrlKey);
+
+      const activeStart = fillStartRangeRef.current;
+      if (!activeStart || !selectionBounds) return;
+
+      const elements = document.elementsFromPoint(x, y);
+      let cellEl: Element | null = null;
+      for (const node of elements) {
+        if (node.hasAttribute('data-cell-id')) {
+          cellEl = node;
+          break;
+        }
+        const closest = node.closest('[data-cell-id]');
+        if (closest) {
+          cellEl = closest;
+          break;
+        }
+      }
+      if (!cellEl) return;
+
+      const id = cellEl.getAttribute('data-cell-id');
+      if (!id) return;
+
+      const hoverCoords = parseCellId(id);
+      if (!hoverCoords) return;
+
+      const { row: hRow, col: hCol } = hoverCoords;
+      const { minRow, maxRow, minCol, maxCol } = selectionBounds;
+
+      const cRect = containerRef.current?.getBoundingClientRect();
+      let vExcursion = 0;
+      let hExcursion = 0;
+      if (cRect && domSelectionRect) {
+        const selTop = cRect.top + domSelectionRect.top;
+        const selBottom = selTop + domSelectionRect.height;
+        const selLeft = cRect.left + domSelectionRect.left;
+        const selRight = selLeft + domSelectionRect.width;
+        vExcursion = y > selBottom ? y - selBottom : y < selTop ? selTop - y : 0;
+        hExcursion = x > selRight ? x - selRight : x < selLeft ? selLeft - x : 0;
+      }
+
+      const vCells = hRow > maxRow ? hRow - maxRow : hRow < minRow ? minRow - hRow : 0;
+      const hCells = hCol > maxCol ? hCol - maxCol : hCol < minCol ? minCol - hCol : 0;
+
+      let tMinR = minRow;
+      let tMaxR = maxRow;
+      let tMinC = minCol;
+      let tMaxC = maxCol;
+
+      if (vCells > 0 || hCells > 0) {
+        // Excel locks AutoFill drag to a single dominant axis (vertical OR horizontal), preventing
+        // accidental adjacent-column bleed from grabbing the bottom-right corner Fill Handle.
+        const chooseVertical = vCells > 0 && (hCells === 0 || vExcursion >= hExcursion);
+        if (chooseVertical) {
+          if (hRow > maxRow) tMaxR = hRow;
+          else if (hRow < minRow) tMinR = hRow;
+        } else if (hCells > 0) {
+          if (hCol > maxCol) tMaxC = hCol;
+          else if (hCol < minCol) tMinC = hCol;
+        }
+      }
+
+      const startId = getCellId(tMinC, tMinR);
+      const endId = getCellId(tMaxC, tMaxR);
+      const nextTarget = getRange(startId, endId);
+      fillTargetRangeRef.current = nextTarget;
+      setFillTargetRange(nextTarget);
+      updateFillPreviewOverlay(nextTarget, activeStart);
+    },
+    [selectionBounds, domSelectionRect, scrollNearEdge, updateFillPreviewOverlay]
+  );
+
+  const handleFillEnd = useCallback(
+    (ctrlKey = false) => {
+      const wasFilling = isFillingRef.current;
+      const activeStart = fillStartRangeRef.current;
+      const activeTarget = fillTargetRangeRef.current;
+      const fillMode: AutoFillMode = ctrlKey || fillSeriesKeyRef.current ? 'series' : 'auto';
+
+      if (wasFilling && activeStart && activeTarget && onFill && activeTarget.length > activeStart.length) {
+        onFill(activeStart, activeTarget, fillMode);
+        setLastFillAction({ source: activeStart, target: activeTarget, mode: fillMode });
+        setShowFillOptionsMenu(false);
+      }
+
+      isFillingRef.current = false;
+      fillStartRangeRef.current = null;
+      fillTargetRangeRef.current = null;
+      fillSeriesKeyRef.current = false;
+      setFillSeriesKeyActive(false);
+      setIsFilling(false);
+      setFillStartRange(null);
+      setFillTargetRange(null);
+      setFillPreviewRect(null);
+    },
+    [onFill]
+  );
 
   // Excel Double-Click / Double-Tap Fill Handle: fill down matching adjacent populated column extent
   const handleFillDoubleClick = useCallback(() => {
@@ -3067,13 +3339,22 @@ const Grid: React.FC<GridProps> = ({
         ? `Move → ${movingState.targetStartId}`
         : `Move → ${movingState.targetStartId}:${movingState.targetEndId}`;
     }
-    if (isFilling && fillTargetRange && fillTargetRange.length > 1) {
+    if (isFilling && fillStartRange && fillTargetRange && fillTargetRange.length > fillStartRange.length) {
       const p1 = parseCellId(fillTargetRange[0]);
       const p2 = parseCellId(fillTargetRange[fillTargetRange.length - 1]);
       if (p1 && p2) {
         const rows = Math.abs(p2.row - p1.row) + 1;
         const cols = Math.abs(p2.col - p1.col) + 1;
-        return `Fill ${rows}R × ${cols}C`;
+        const previewPatches = computeAutoFillPatches(
+          fillStartRange,
+          fillTargetRange,
+          cells,
+          fillSeriesKeyActive ? 'series' : 'auto'
+        );
+        const tailVal = previewPatches[previewPatches.length - 1]?.nextRaw;
+        const shortTail = tailVal && tailVal.length > 14 ? `${tailVal.slice(0, 12)}…` : tailVal;
+        const prefix = fillSeriesKeyActive ? 'Series' : 'Fill';
+        return shortTail ? `${prefix} ${rows}R × ${cols}C → ${shortTail}` : `${prefix} ${rows}R × ${cols}C`;
       }
     }
     if ((isMouseDragging || resizingHandle || headerDrag) && effectiveSelectionBounds) {
@@ -3084,7 +3365,7 @@ const Grid: React.FC<GridProps> = ({
       }
     }
     return null;
-  }, [movingState, isFilling, fillTargetRange, isMouseDragging, resizingHandle, headerDrag, effectiveSelectionBounds]);
+  }, [movingState, isFilling, fillStartRange, fillTargetRange, fillSeriesKeyActive, cells, isMouseDragging, resizingHandle, headerDrag, effectiveSelectionBounds]);
 
   const showTouchSelectionBar = Boolean(
     (isTouch || viewportWidth < 768) &&
@@ -3220,6 +3501,20 @@ const Grid: React.FC<GridProps> = ({
         />
       )}
 
+      {/* AutoFill Destination Preview Rectangle */}
+      {isFilling && fillPreviewRect && (
+        <div
+          data-autofill-preview="true"
+          className="absolute border-2 border-dashed border-blue-600 bg-blue-500/[0.06] pointer-events-none z-[63] box-border"
+          style={{
+            top: fillPreviewRect.top,
+            left: fillPreviewRect.left,
+            width: fillPreviewRect.width,
+            height: fillPreviewRect.height,
+          }}
+        />
+      )}
+
       {/* Selection Overlay (suppressed while inline-editing so the inline focus ring never doubles with SelectionOverlay) */}
       <SelectionOverlay
         rect={editingCellId ? null : selectionRect}
@@ -3246,31 +3541,42 @@ const Grid: React.FC<GridProps> = ({
       />
 
       {/* Excel Auto Fill Options Floating Button & Popover */}
-      {lastFillAction && domSelectionRect && !isFilling && !editingCellId && onFill && (
-        <div
-          data-autofill-options="true"
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          className="absolute z-[115] pointer-events-auto"
-          style={{
-            top: Math.max(36, Math.min((containerRef.current?.clientHeight ?? 600) - 36, domSelectionRect.top + domSelectionRect.height + 4)),
-            left: Math.max(50, Math.min((containerRef.current?.clientWidth ?? 800) - 36, domSelectionRect.left + domSelectionRect.width - 2)),
-          }}
-        >
-          <button
-            type="button"
-            title="Auto Fill Options"
-            aria-label="Auto Fill Options"
-            onClick={() => setShowFillOptionsMenu((prev) => !prev)}
-            className="h-6 px-1.5 rounded-md bg-white border border-slate-300 shadow-md text-slate-700 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-700 inline-flex items-center gap-0.5 text-[11px] font-semibold cursor-pointer"
+      {lastFillAction && domSelectionRect && !isFilling && !editingCellId && onFill && (() => {
+        const containerH = containerRef.current?.clientHeight ?? 600;
+        const containerW = containerRef.current?.clientWidth ?? 800;
+        const anchorTop = Math.max(36, Math.min(containerH - 36, domSelectionRect.top + domSelectionRect.height + 4));
+        const anchorLeft = Math.max(52, Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2));
+        const openUpward = anchorTop > containerH - 180;
+        return (
+          <div
+            data-autofill-options="true"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute z-[115] pointer-events-auto"
+            style={{
+              top: anchorTop,
+              left: anchorLeft,
+            }}
           >
-            <Sparkles size={11} className="text-blue-600" />
-            <ChevronDown size={11} />
-          </button>
+            <button
+              type="button"
+              title="Auto Fill Options"
+              aria-label="Auto Fill Options"
+              onClick={() => setShowFillOptionsMenu((prev) => !prev)}
+              className="h-6 px-1.5 rounded-md bg-white border border-slate-300 shadow-md text-slate-700 hover:bg-blue-50 hover:border-blue-400 hover:text-blue-700 inline-flex items-center gap-0.5 text-[11px] font-semibold cursor-pointer"
+            >
+              <Sparkles size={11} className="text-blue-600" />
+              <ChevronDown size={11} />
+            </button>
 
-          {showFillOptionsMenu && (
-            <div className="absolute right-0 mt-1 w-48 bg-white border border-slate-200 rounded-xl shadow-2xl py-1 text-xs text-slate-700 z-[130]">
+            {showFillOptionsMenu && (
+              <div
+                className={cn(
+                  'absolute right-0 w-48 bg-white border border-slate-200 rounded-xl shadow-2xl py-1 text-xs text-slate-700 z-[130]',
+                  openUpward ? 'bottom-full mb-1' : 'mt-1'
+                )}
+              >
               {(
                 [
                   { id: 'copy', label: 'Copy Cells' },
@@ -3297,9 +3603,10 @@ const Grid: React.FC<GridProps> = ({
                 </button>
               ))}
             </div>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        );
+      })()}
 
       {/* Mobile & Tablet Quick Selection Action Bar */}
       {showTouchSelectionBar && (
