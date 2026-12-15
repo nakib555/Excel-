@@ -1,6 +1,6 @@
 import { FUNCTION_DEFINITIONS, FUNCTION_NAMES } from '../app/constants/functionDefinitions';
 import { charToNum } from './helpers';
-import { autoCloseFormulaParens } from './formulaSelection';
+import { autoCloseFormulaParens, isIncompleteFormula } from './formulaSelection';
 
 export interface FormulaDiagnostic {
   severity: 'error' | 'warning';
@@ -435,3 +435,48 @@ export const getPostCommitFormulaNotice = (
 
   return null;
 };
+
+/**
+ * Filters noisy mid-typing diagnostics while user is actively typing or picking cells on the grid,
+ * preserving genuine structural typos (unknown function, invalid ref, extra closing paren).
+ */
+export const filterLiveFormulaDiagnostics = (
+  rawInput: string,
+  options: { isEditing?: boolean; isPicking?: boolean } = {}
+): FormulaDiagnostic[] => {
+  const diagnostics = validateFormulaFormat(rawInput);
+  if (!options.isEditing && !options.isPicking) {
+    return diagnostics;
+  }
+
+  const trimmedEnd = rawInput.trimEnd();
+  const isMidToken = /[=(,+\-*/^&<>:]$/.test(trimmedEnd);
+
+  return diagnostics.filter((diag) => {
+    if (diag.code === 'empty-equals' || diag.code === 'trailing-operator') {
+      return false;
+    }
+    if (diag.code === 'unbalanced-parens' && (options.isPicking || isMidToken)) {
+      return false;
+    }
+    if (diag.code === 'empty-arg' && options.isPicking) {
+      return false;
+    }
+    return true;
+  });
+};
+
+/**
+ * Suppresses alarming red evaluation errors (#ERROR!, #VALUE!, #NAME?) while a user is
+ * still typing an incomplete formula (e.g. "=SUM(" or "=A1+").
+ */
+export const shouldSuppressLiveFormulaError = (
+  rawInput: string,
+  isEditing: boolean,
+  previewIsError: boolean
+): boolean => {
+  if (!isEditing || !previewIsError) return false;
+  if (!rawInput.startsWith('=')) return false;
+  return isIncompleteFormula(rawInput);
+};
+

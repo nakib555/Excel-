@@ -21,7 +21,8 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     hiddenRows = [],
     columnFilters = {},
     sparklines = {},
-    charts = []
+    charts = [],
+    isProtected = false
   } = activeSheet;
 
   const activeStyle: CellStyle = useMemo(() => {
@@ -62,6 +63,7 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     columnFilters,
     sparklines,
     charts,
+    isProtected: Boolean(isProtected),
     activeStyle,
     activeTable
   };

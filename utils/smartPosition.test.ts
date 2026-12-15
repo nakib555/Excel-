@@ -56,3 +56,18 @@ test('calculatePointPosition clamps context menu near bottom-right corner', () =
   assert.ok((pos.top ?? 0) >= 8);
   assert.ok((pos.top ?? 0) + pos.maxHeight <= 844 - 8);
 });
+
+test('calculatePosition preserves full availableAbove maxHeight for tall upward popovers instead of clamping to initial height', () => {
+  const trigger = { top: 780, bottom: 816, left: 600, right: 720, width: 120, height: 36 };
+  const initialCompactContent = { width: 320, height: 220 };
+
+  const pos = calculatePosition(trigger, initialCompactContent, 1440, 900, 8, 'vertical', {
+    fixedWidth: 320,
+    maxHeightCap: 760,
+  });
+
+  assert.equal(pos.placement, 'top');
+  assert.equal(pos.bottom, 900 - 780 + 8);
+  assert.ok(pos.maxHeight >= 760, `Expected maxHeight >= 760 so tall popover opens completely, got ${pos.maxHeight}`);
+});
+

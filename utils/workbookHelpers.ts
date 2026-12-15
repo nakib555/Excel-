@@ -115,7 +115,8 @@ export const hasWorkbookContentChanged = (
       a.hiddenRows !== b.hiddenRows ||
       a.columnFilters !== b.columnFilters ||
       a.sparklines !== b.sparklines ||
-      a.charts !== b.charts
+      a.charts !== b.charts ||
+      Boolean(a.isProtected) !== Boolean(b.isProtected)
     ) {
       return true;
     }
@@ -172,6 +173,7 @@ export const sanitizeRestoredSheets = (rawSheets: unknown): Sheet[] => {
       columnFilters: raw.columnFilters && typeof raw.columnFilters === 'object' ? { ...raw.columnFilters } : undefined,
       sparklines: raw.sparklines ? sanitizePlainRecord(raw.sparklines) : undefined,
       charts: Array.isArray(raw.charts) ? raw.charts : undefined,
+      isProtected: Boolean(raw.isProtected),
     });
   }
 

@@ -194,6 +194,10 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                     aria-label="All sheets"
                     aria-expanded={showAllSheets}
                     onClick={() => {
+                        if (isLiveEditing) {
+                            onBlockedWhileEditing?.();
+                            return;
+                        }
                         handleCloseMenu();
                         setShowAllSheets((prev) => !prev);
                     }}
@@ -342,6 +346,11 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                     key={s.id}
                     type="button"
                     onClick={() => {
+                      if (isLiveEditing) {
+                        setShowAllSheets(false);
+                        onBlockedWhileEditing?.();
+                        return;
+                      }
                       onSwitch(s.id);
                       setShowAllSheets(false);
                     }}

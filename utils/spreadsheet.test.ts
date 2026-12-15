@@ -8,14 +8,25 @@ import {
   getRange,
   getNextCellId,
   formatCellValue,
+  formatCellValueWithMeta,
+  getFillPatternCss,
+  isCellLockedOnProtectedSheet,
+  isFormulaHiddenOnProtectedSheet,
   getStyleId,
   resolveMergeMasterId,
   expandBoundsWithMerges,
   getNextCellInSelection
 } from './helpers';
-import { validateFormulaFormat, explainFormulaError, getPostCommitFormulaNotice } from './formulaValidation';
+import {
+  validateFormulaFormat,
+  filterLiveFormulaDiagnostics,
+  shouldSuppressLiveFormulaError,
+  explainFormulaError,
+  getPostCommitFormulaNotice,
+} from './formulaValidation';
 import { toggleRefAbsolutismAtCursor } from './formulaSelection';
 import { computeAutoFillPatches } from './autoFill';
+import { countDiscardableMergeCells, applyMergeToSheet } from './mergeHelpers';
 import { generateCsv, sanitizeCsvCell } from './csv';
 import {
   isSafeObjectKey,
@@ -838,5 +849,160 @@ test('computeInlineEditorBox handles right/center/left anchoring, viewport clamp
   assert.equal(resolveFormulaBarExternalCommand('mobile', 'commit'), 'blocked');
   assert.equal(resolveFormulaBarExternalCommand(undefined, 'commit'), 'local');
 });
+
+test('filterLiveFormulaDiagnostics and shouldSuppressLiveFormulaError suppress mid-typing #ERROR! flashes without hiding real typos', () => {
+  assert.equal(filterLiveFormulaDiagnostics('=', { isEditing: true }).length, 0);
+  assert.equal(filterLiveFormulaDiagnostics('=SUM(', { isEditing: true }).length, 0);
+  assert.equal(filterLiveFormulaDiagnostics('=A1+', { isEditing: true }).length, 0);
+  assert.equal(filterLiveFormulaDiagnostics('=SUM(B2:B4', { isEditing: true, isPicking: true }).length, 0);
+
+  // Genuine function typo still surfaces cleanly during editing
+  const typo = filterLiveFormulaDiagnostics('=SUMM(A1)', { isEditing: true });
+  assert.equal(typo[0]?.code, 'unknown-function');
+
+  // Incomplete formulas suppress transient HF #ERROR! preview while complete formulas keep errors visible
+  assert.equal(shouldSuppressLiveFormulaError('=SUM(', true, true), true);
+  assert.equal(shouldSuppressLiveFormulaError('=A1+', true, true), true);
+  assert.equal(shouldSuppressLiveFormulaError('=SUM(A1:A5)', true, true), false);
+  assert.equal(shouldSuppressLiveFormulaError('=SUM(', false, true), false);
+});
+
+test('mergeHelpers clear discarded covered cells, preserve master formulas, join values on demand, and keep unmerge non-destructive', () => {
+  const baseSheet: Sheet = {
+    id: 'merge_sheet',
+    name: 'MergeTest',
+    cells: {
+      A1: { id: 'A1', raw: '=10+20', value: '30', styleId: 's_bold' },
+      B1: { id: 'B1', raw: '40', value: '40' },
+      A2: { id: 'A2', raw: '50', value: '50' },
+      B2: { id: 'B2', raw: '60', value: '60' },
+    },
+    styles: { s_bold: { bold: true } },
+    merges: [],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1', 'B1', 'A2', 'B2'],
+    columnWidths: {},
+    rowHeights: {},
+  };
+
+  // Detect 3 covered non-empty cells for block merge, 2 for row-by-row Merge Across, and 0 for unmerge
+  assert.equal(countDiscardableMergeCells(baseSheet, 'center').count, 3);
+  assert.equal(countDiscardableMergeCells(baseSheet, 'across').count, 2);
+  assert.equal(countDiscardableMergeCells(baseSheet, 'unmerge').count, 0);
+
+  // Merge & Center without keepAllValues keeps master formula intact AND deletes covered cells so no phantom values remain
+  const mergedDiscard = applyMergeToSheet(baseSheet, 'center', { align: 'center', verticalAlign: 'middle' });
+  assert.deepEqual(mergedDiscard.sheet.merges, ['A1:B2']);
+  assert.equal(mergedDiscard.sheet.cells.A1?.raw, '=10+20');
+  assert.equal(mergedDiscard.sheet.cells.B1, undefined);
+  assert.equal(mergedDiscard.sheet.cells.A2, undefined);
+  assert.equal(mergedDiscard.sheet.cells.B2, undefined);
+  assert.deepEqual(mergedDiscard.clearedIds.sort(), ['A2', 'B1', 'B2']);
+
+  // Merge Across merges each row independently and clears covered right-hand cells
+  const mergedAcross = applyMergeToSheet(baseSheet, 'across', { keepAllValues: true });
+  assert.deepEqual(mergedAcross.sheet.merges, ['A1:B1', 'A2:B2']);
+  assert.equal(mergedAcross.sheet.cells.A1?.raw, '30 40');
+  assert.equal(mergedAcross.sheet.cells.A2?.raw, '50 60');
+  assert.equal(mergedAcross.sheet.cells.B1, undefined);
+  assert.equal(mergedAcross.sheet.cells.B2, undefined);
+
+  // Unmerge removes merge entry without clearing master cell value/formula
+  const unmerged = applyMergeToSheet(mergedDiscard.sheet, 'unmerge');
+  assert.deepEqual(unmerged.sheet.merges, []);
+  assert.equal(unmerged.sheet.cells.A1?.raw, '=10+20');
+});
+
+test('formatCellValueWithMeta handles negative formats, locales, empty currency, dates/times, fractions, and custom strings', () => {
+  // Grouping distinction between number and comma
+  assert.equal(formatCellValueWithMeta('1234.5', { format: 'number', decimalPlaces: 2 }).text, '1234.50');
+  assert.equal(formatCellValueWithMeta('1234.5', { format: 'comma', decimalPlaces: 2 }).text, '1,234.50');
+
+  // Negative number styles & red flag
+  assert.deepEqual(
+    formatCellValueWithMeta('-1234.5', { format: 'comma', decimalPlaces: 2, negativeFormat: 'red' }),
+    { text: '1,234.50', isNegativeRed: true }
+  );
+  assert.deepEqual(
+    formatCellValueWithMeta('-1234.5', { format: 'comma', decimalPlaces: 2, negativeFormat: 'parens' }),
+    { text: '(1,234.50)', isNegativeRed: false }
+  );
+  assert.deepEqual(
+    formatCellValueWithMeta('-1234.5', { format: 'currency', decimalPlaces: 2, negativeFormat: 'redParens' }),
+    { text: '($1,234.50)', isNegativeRed: true }
+  );
+
+  // Explicit empty currency symbol omits currency prefix while keeping grouping
+  assert.equal(
+    formatCellValueWithMeta('1234.5', { format: 'currency', currencySymbol: '', decimalPlaces: 2 }).text,
+    '1,234.50'
+  );
+
+  // Locale formatting
+  const deFormatted = formatCellValueWithMeta('1234.5', { format: 'comma', decimalPlaces: 2, locale: 'de-DE' }).text;
+  assert.equal(deFormatted, '1.234,50');
+
+  // ISO date & fractional 24h time from serial 46095.5625 (2026-03-14 13:30:00)
+  assert.equal(formatCellValueWithMeta('46095.5625', { format: 'isoDate' }).text, '2026-03-14');
+  assert.equal(formatCellValueWithMeta('46095.5625', { format: 'time24' }).text, '13:30');
+
+  // Fractions: fixed denominator vs max digits
+  assert.equal(formatCellValueWithMeta('2.375', { format: 'fraction', fractionDigits: 8 }).text, '2 3/8');
+  assert.equal(formatCellValueWithMeta('0.25', { format: 'fraction', fractionDigits: 4 }).text, '1/4');
+
+  // Custom patterns with [Red] negative section and @ text passthrough
+  assert.deepEqual(
+    formatCellValueWithMeta('-42.5', { format: 'custom', formatString: '#,##0.00;[Red](#,##0.00)' }),
+    { text: '(42.50)', isNegativeRed: true }
+  );
+  assert.deepEqual(
+    formatCellValueWithMeta('Hello', { format: 'custom', formatString: '@!' }),
+    { text: 'Hello!', isNegativeRed: false }
+  );
+});
+
+test('getFillPatternCss and sheet/cell protection helpers work deterministically and persist isProtected', () => {
+  assert.deepEqual(getFillPatternCss('none', '#ff0000'), {});
+  assert.deepEqual(getFillPatternCss('solid', '#2563eb'), { backgroundColor: '#2563eb' });
+  const striped = getFillPatternCss('diag_stripe', 'automatic');
+  assert.ok(striped.backgroundImage?.includes('#0f172a'));
+
+  // Protection defaults: cells are locked by default when sheet is protected unless locked === false
+  assert.equal(isCellLockedOnProtectedSheet(false, undefined), false);
+  assert.equal(isCellLockedOnProtectedSheet(true, undefined), true);
+  assert.equal(isCellLockedOnProtectedSheet(true, { protection: { locked: true } }), true);
+  assert.equal(isCellLockedOnProtectedSheet(true, { protection: { locked: false } }), false);
+
+  assert.equal(isFormulaHiddenOnProtectedSheet(false, { protection: { hidden: true } }), false);
+  assert.equal(isFormulaHiddenOnProtectedSheet(true, { protection: { hidden: true } }), true);
+  assert.equal(isFormulaHiddenOnProtectedSheet(true, { protection: { hidden: false } }), false);
+
+  const baseSheet: Sheet = {
+    id: 'prot_sheet',
+    name: 'Protected',
+    cells: {},
+    styles: {},
+    merges: [],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1'],
+    columnWidths: {},
+    rowHeights: {},
+    isProtected: false,
+  };
+  assert.equal(hasWorkbookContentChanged([baseSheet], [{ ...baseSheet, isProtected: true }]), true);
+
+  const restored = sanitizeRestoredSheets([{ ...baseSheet, isProtected: true }]);
+  assert.equal(restored[0].isProtected, true);
+});
+
+
 
 

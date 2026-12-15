@@ -1,147 +1,200 @@
-
-import React, { useState } from 'react';
-import { Lock, EyeOff, Shield, FileKey } from 'lucide-react';
+import React from 'react';
+import { Lock, EyeOff, Shield, ShieldCheck, FileKey } from 'lucide-react';
 import { CellStyle } from '../../../types';
 import { cn } from '../../../utils';
 import GroupBox from './GroupBox';
 
 interface ProtectionTabProps {
-    style: CellStyle;
-    onChange: (key: keyof CellStyle, val: any) => void;
-    isMobile: boolean;
+  style: CellStyle;
+  onChange: (key: keyof CellStyle, val: any) => void;
+  isMobile: boolean;
+  selectionRef?: string;
+  isSheetProtected?: boolean;
+  onToggleSheetProtection?: () => void;
+  isWorkbookProtected?: boolean;
+  onToggleWorkbookProtection?: () => void;
 }
 
-const ProtectionTab: React.FC<ProtectionTabProps> = ({ style, onChange, isMobile }) => {
-    // Local state for sheet/workbook toggles since they typically reside in global sheet state
-    // For this dialog UI, we simulate the controls as requested.
-    const [sheetProtected, setSheetProtected] = useState(false);
-    const [workbookProtected, setWorkbookProtected] = useState(false);
+const ProtectionTab: React.FC<ProtectionTabProps> = ({
+  style,
+  onChange,
+  isMobile,
+  selectionRef = 'A1',
+  isSheetProtected = false,
+  onToggleSheetProtection,
+  isWorkbookProtected = false,
+  onToggleWorkbookProtection,
+}) => {
+  const protection = style.protection || {};
+  const isLocked = protection.locked !== false;
+  const isHidden = Boolean(protection.hidden);
 
-    const protection = style.protection || {};
+  const handleProtectionChange = (key: 'locked' | 'hidden', checked: boolean) => {
+    onChange('protection', {
+      locked: key === 'locked' ? checked : isLocked,
+      hidden: key === 'hidden' ? checked : isHidden,
+    });
+  };
 
-    const handleProtectionChange = (key: 'locked' | 'hidden', checked: boolean) => {
-        onChange('protection', { ...protection, [key]: checked });
-    };
+  return (
+    <div className={cn('grid h-full gap-4 min-h-0', isMobile ? 'grid-cols-1' : 'grid-cols-2')}>
+      <GroupBox label="Cell Protection" rightSlot={<span className="text-[11px] font-mono text-slate-500">{selectionRef}</span>}>
+        <div className="flex flex-col gap-3.5 h-full">
+          <p className="text-[12px] text-slate-600 leading-relaxed">
+            Locking cells or hiding formulas takes effect whenever the active worksheet is protected.
+          </p>
 
-    return (
-        <div className={cn("grid h-full gap-6", isMobile ? "grid-cols-1 pb-20" : "grid-cols-2")}>
-            <div className="flex flex-col gap-6">
-                <GroupBox label="Cell Protection">
-                    <div className="flex flex-col gap-4">
-                        <p className="text-[11px] text-slate-500 leading-relaxed italic mb-2">
-                            Locking cells or hiding formulas has no effect until you protect the worksheet.
-                        </p>
-                        
-                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all focus-within:ring-2 focus-within:ring-primary-300">
-                            <div className={cn(
-                                "w-5 h-5 rounded border flex items-center justify-center mt-0.5 transition-colors",
-                                protection.locked !== false ? "bg-primary-600 border-primary-600" : "bg-white border-slate-300 group-hover:border-primary-400"
-                            )}>
-                                {protection.locked !== false && <Lock size={12} className="text-white" />}
-                                <input 
-                                    type="checkbox" 
-                                    className="sr-only"
-                                    checked={protection.locked !== false} 
-                                    onChange={(e) => handleProtectionChange('locked', e.target.checked)} 
-                                />
-                            </div>
-                            <div className="flex flex-col">
-                                <span className="text-[13px] font-bold text-slate-700">Locked</span>
-                                <span className="text-[11px] text-slate-400 font-medium">Prevent editing contents</span>
-                            </div>
-                        </label>
+          <label className="flex items-start gap-3 p-3 rounded-lg bg-slate-50/70 border border-slate-200 cursor-pointer hover:bg-white transition-colors">
+            <span
+              className={cn(
+                'w-4 h-4 rounded border flex items-center justify-center mt-0.5 flex-shrink-0 transition-colors',
+                isLocked ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300'
+              )}
+            >
+              {isLocked && <Lock size={10} strokeWidth={2.5} />}
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={isLocked}
+                onChange={(e) => handleProtectionChange('locked', e.target.checked)}
+              />
+            </span>
+            <span className="flex flex-col">
+              <span className="text-[12.5px] font-semibold text-slate-800">Locked</span>
+              <span className="text-[11.5px] text-slate-500">
+                Prevent editing, formatting, or clearing contents when protected
+              </span>
+            </span>
+          </label>
 
-                        <label className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100 cursor-pointer group hover:bg-white hover:shadow-md transition-all focus-within:ring-2 focus-within:ring-primary-300">
-                            <div className={cn(
-                                "w-5 h-5 rounded border flex items-center justify-center mt-0.5 transition-colors",
-                                protection.hidden ? "bg-primary-600 border-primary-600" : "bg-white border-slate-300 group-hover:border-primary-400"
-                            )}>
-                                {protection.hidden && <EyeOff size={12} className="text-white" />}
-                                <input 
-                                    type="checkbox" 
-                                    className="sr-only"
-                                    checked={!!protection.hidden} 
-                                    onChange={(e) => handleProtectionChange('hidden', e.target.checked)} 
-                                />
-                            </div>
-                            <div className="flex flex-col">
-                                <span className="text-[13px] font-bold text-slate-700">Hidden</span>
-                                <span className="text-[11px] text-slate-400 font-medium">Hide formulas from formula bar</span>
-                            </div>
-                        </label>
-                    </div>
-                </GroupBox>
-            </div>
+          <label className="flex items-start gap-3 p-3 rounded-lg bg-slate-50/70 border border-slate-200 cursor-pointer hover:bg-white transition-colors">
+            <span
+              className={cn(
+                'w-4 h-4 rounded border flex items-center justify-center mt-0.5 flex-shrink-0 transition-colors',
+                isHidden ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300'
+              )}
+            >
+              {isHidden && <EyeOff size={10} strokeWidth={2.5} />}
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={isHidden}
+                onChange={(e) => handleProtectionChange('hidden', e.target.checked)}
+              />
+            </span>
+            <span className="flex flex-col">
+              <span className="text-[12.5px] font-semibold text-slate-800">Hidden</span>
+              <span className="text-[11.5px] text-slate-500">
+                Hide underlying formulas from the formula bar and Formula Auditing
+              </span>
+            </span>
+          </label>
 
-            <div className="flex flex-col gap-6">
-                <GroupBox label="Sheet & Workbook">
-                    <div className="flex flex-col gap-4">
-                        <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-slate-200 shadow-sm">
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-                                    <Shield size={16} />
-                                </div>
-                                <div className="flex flex-col">
-                                    <span className="text-[13px] font-bold text-slate-800">Protect Sheet</span>
-                                    <span className="text-[10px] text-slate-400">Prevent unwanted changes</span>
-                                </div>
-                            </div>
-                            <button 
-                                type="button"
-                                role="switch"
-                                aria-checked={sheetProtected}
-                                aria-label="Protect Sheet"
-                                onClick={() => setSheetProtected(!sheetProtected)}
-                                className={cn(
-                                    "relative w-10 h-5 rounded-full transition-colors duration-200 ease-in-out",
-                                    sheetProtected ? "bg-emerald-500" : "bg-slate-200"
-                                )}
-                            >
-                                <span className={cn(
-                                    "absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm transform transition-transform duration-200",
-                                    sheetProtected ? "translate-x-5" : "translate-x-0"
-                                )} />
-                            </button>
-                        </div>
-
-                        <div className="flex items-center justify-between p-3 rounded-xl bg-white border border-slate-200 shadow-sm">
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
-                                    <FileKey size={16} />
-                                </div>
-                                <div className="flex flex-col">
-                                    <span className="text-[13px] font-bold text-slate-800">Protect Workbook</span>
-                                    <span className="text-[10px] text-slate-400">Lock structure & windows</span>
-                                </div>
-                            </div>
-                            <button 
-                                type="button"
-                                role="switch"
-                                aria-checked={workbookProtected}
-                                aria-label="Protect Workbook"
-                                onClick={() => setWorkbookProtected(!workbookProtected)}
-                                className={cn(
-                                    "relative w-10 h-5 rounded-full transition-colors duration-200 ease-in-out",
-                                    workbookProtected ? "bg-blue-500" : "bg-slate-200"
-                                )}
-                            >
-                                <span className={cn(
-                                    "absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm transform transition-transform duration-200",
-                                    workbookProtected ? "translate-x-5" : "translate-x-0"
-                                )} />
-                            </button>
-                        </div>
-                        
-                        <div className="mt-2 p-3 bg-amber-50 border border-amber-100 rounded-lg">
-                            <p className="text-[10px] text-amber-800 leading-tight">
-                                <strong>Note:</strong> Without a password, anyone can unprotect this sheet.
-                            </p>
-                        </div>
-                    </div>
-                </GroupBox>
-            </div>
+          <div
+            className={cn(
+              'mt-auto p-3 rounded-lg border text-[11.5px] leading-snug flex items-start gap-2',
+              isSheetProtected
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-amber-50 border-amber-200 text-amber-800'
+            )}
+          >
+            {isSheetProtected ? (
+              <ShieldCheck size={15} className="text-emerald-600 flex-shrink-0 mt-0.5" />
+            ) : (
+              <Shield size={15} className="text-amber-600 flex-shrink-0 mt-0.5" />
+            )}
+            <span>
+              {isSheetProtected
+                ? isLocked
+                  ? `${selectionRef} is currently locked and read-only on this protected sheet.`
+                  : `${selectionRef} is unlocked and remains editable on this protected sheet.`
+                : 'Worksheet protection is off. Turn on Protect Sheet to enforce Locked and Hidden settings.'}
+            </span>
+          </div>
         </div>
-    );
+      </GroupBox>
+
+      <GroupBox label="Sheet & Workbook">
+        <div className="flex flex-col gap-3.5 h-full">
+          <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-white border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div
+                className={cn(
+                  'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0',
+                  isSheetProtected ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'
+                )}
+              >
+                <Shield size={16} />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[12.5px] font-semibold text-slate-800">Protect Sheet</span>
+                <span className="text-[11px] text-slate-500">Enforce Locked & Hidden cell rules</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isSheetProtected}
+              aria-label="Protect Sheet"
+              onClick={() => onToggleSheetProtection?.()}
+              className={cn(
+                'relative w-10 h-5 rounded-full transition-colors duration-150 flex-shrink-0',
+                isSheetProtected ? 'bg-emerald-600' : 'bg-slate-300'
+              )}
+            >
+              <span
+                className={cn(
+                  'absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-150',
+                  isSheetProtected ? 'translate-x-5' : 'translate-x-0'
+                )}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-white border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div
+                className={cn(
+                  'w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0',
+                  isWorkbookProtected ? 'bg-blue-50 text-blue-600' : 'bg-slate-100 text-slate-500'
+                )}
+              >
+                <FileKey size={16} />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-[12.5px] font-semibold text-slate-800">Protect Workbook</span>
+                <span className="text-[11px] text-slate-500">
+                  Lock sheet tabs from add, rename, move, or delete
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isWorkbookProtected}
+              aria-label="Protect Workbook"
+              onClick={() => onToggleWorkbookProtection?.()}
+              className={cn(
+                'relative w-10 h-5 rounded-full transition-colors duration-150 flex-shrink-0',
+                isWorkbookProtected ? 'bg-blue-600' : 'bg-slate-300'
+              )}
+            >
+              <span
+                className={cn(
+                  'absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow-sm transition-transform duration-150',
+                  isWorkbookProtected ? 'translate-x-5' : 'translate-x-0'
+                )}
+              />
+            </button>
+          </div>
+
+          <p className="text-[11.5px] text-slate-500 leading-relaxed mt-auto border-t border-slate-100 pt-3">
+            Sheet and workbook protection toggles apply immediately and synchronize with the Review and Home ribbon controls.
+          </p>
+        </div>
+      </GroupBox>
+    </div>
+  );
 };
 
 export default ProtectionTab;

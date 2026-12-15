@@ -1,278 +1,490 @@
-
-import React, { useState, useEffect } from 'react';
-import { ChevronDown, Check, Hash, Coins, Calendar, Clock, Percent, FlaskConical, Type, Settings2, CalendarRange, Calculator } from 'lucide-react';
-import { CellStyle } from '../../../types';
+import React, { useMemo } from 'react';
+import { ChevronUp, ChevronDown, Check } from 'lucide-react';
+import { CellStyle, NumberFormatType } from '../../../types';
+import { cn, formatCellValueWithMeta } from '../../../utils';
 import ModernSelect from './ModernSelect';
-import { formatCellValue } from '../../../utils';
+import ScrollableList from './ScrollableList';
+import GroupBox from './GroupBox';
+import {
+  CURRENCY_OPTIONS,
+  CUSTOM_FORMAT_PRESETS,
+  DATE_FORMAT_OPTIONS,
+  FRACTION_PRECISION_LIST,
+  LOCALE_OPTIONS,
+  NEGATIVE_FORMAT_OPTIONS,
+  TIME_FORMAT_OPTIONS,
+} from './constants';
 
 interface NumberTabProps {
-    style: CellStyle;
-    onChange: (key: keyof CellStyle, val: any) => void;
-    isMobile: boolean;
+  style: CellStyle;
+  onChange: (key: keyof CellStyle, val: any) => void;
+  isMobile: boolean;
+  sampleRawValue?: string;
+  sampleValue?: string;
 }
 
-const NumberTab: React.FC<NumberTabProps> = ({ style, onChange, isMobile }) => {
-    // Determine category from style
-    const getCategory = () => {
-        const f = style.format || 'general';
-        if (f === 'shortDate' || f === 'longDate') return 'Date';
-        if (f === 'comma') return 'Number';
-        const map: Record<string, string> = {
-            general: 'General', number: 'Number', currency: 'Currency', accounting: 'Accounting',
-            time: 'Time', percent: 'Percentage', fraction: 'Fraction', scientific: 'Scientific',
-            text: 'Text', custom: 'Custom'
-        };
-        return map[f] || 'Custom';
-    };
+const CATEGORIES = [
+  'General',
+  'Number',
+  'Currency',
+  'Accounting',
+  'Date',
+  'Time',
+  'Percentage',
+  'Fraction',
+  'Scientific',
+  'Text',
+  'Custom',
+] as const;
 
-    const [category, setCategory] = useState(getCategory());
-    
-    // Constants for categories with colorful icons
-    const CATEGORY_OPTIONS = [
-        { value: 'General', label: 'General', icon: <Hash size={14} className="text-cyan-500" /> },
-        { value: 'Number', label: 'Number', icon: <div className="font-mono text-[10px] font-bold text-blue-500 bg-blue-50 w-5 h-5 flex items-center justify-center rounded">123</div> },
-        { value: 'Currency', label: 'Currency', icon: <div className="font-mono text-[10px] font-bold text-emerald-600 bg-emerald-50 w-5 h-5 flex items-center justify-center rounded">$</div> },
-        { value: 'Accounting', label: 'Accounting', icon: <Coins size={14} className="text-amber-500" /> },
-        { value: 'Date', label: 'Date', icon: <Calendar size={14} className="text-rose-500" /> },
-        { value: 'Time', label: 'Time', icon: <Clock size={14} className="text-orange-500" /> },
-        { value: 'Percentage', label: 'Percentage', icon: <Percent size={14} className="text-violet-500" /> },
-        { value: 'Fraction', label: 'Fraction', icon: <div className="font-mono text-[10px] font-bold text-indigo-500 bg-indigo-50 w-5 h-5 flex items-center justify-center rounded">½</div> },
-        { value: 'Scientific', label: 'Scientific', icon: <FlaskConical size={14} className="text-pink-500" /> },
-        { value: 'Text', label: 'Text', icon: <Type size={14} className="text-slate-500" /> },
-        { value: 'Custom', label: 'Custom', icon: <Settings2 size={14} className="text-teal-500" /> }
-    ];
+type CategoryName = (typeof CATEGORIES)[number];
 
-    // Helper to find current category icon
-    const getCurrentCategoryIcon = () => CATEGORY_OPTIONS.find(c => c.value === category)?.icon;
+const CATEGORY_DESCRIPTIONS: Record<CategoryName, string> = {
+  General: 'General format cells have no specific number format.',
+  Number: 'Used for general display of numbers with configurable decimals, separators, and negative style.',
+  Currency: 'Used for general monetary values with symbol, locale, and negative style.',
+  Accounting: 'Aligns currency symbols and decimal points cleanly in columns.',
+  Date: 'Displays numeric date serials as localized calendar dates.',
+  Time: 'Displays fractional serial numbers as 12-hour or 24-hour times.',
+  Percentage: 'Multiplies the cell value by 100 and displays the result with a percent symbol.',
+  Fraction: 'Displays decimal values as approximated fractions.',
+  Scientific: 'Displays numbers in exponential scientific notation.',
+  Text: 'Treats cell values strictly as literal text, even when numbers are entered.',
+  Custom: 'Create or select an Excel-compatible custom format string.',
+};
 
-    // Update local state if external style changes
-    useEffect(() => {
-        const newCat = getCategory();
-        if (newCat !== category && newCat !== 'Custom') { // Prevent loop if custom
-             setCategory(newCat);
-        }
-    }, [style.format]);
+const getCategoryFromFormat = (fmt?: NumberFormatType): CategoryName => {
+  switch (fmt) {
+    case 'number':
+    case 'comma':
+      return 'Number';
+    case 'currency':
+      return 'Currency';
+    case 'accounting':
+      return 'Accounting';
+    case 'shortDate':
+    case 'longDate':
+    case 'monthDay':
+    case 'isoDate':
+    case 'dateTime':
+      return 'Date';
+    case 'time':
+    case 'time24':
+      return 'Time';
+    case 'percent':
+      return 'Percentage';
+    case 'fraction':
+      return 'Fraction';
+    case 'scientific':
+      return 'Scientific';
+    case 'text':
+      return 'Text';
+    case 'custom':
+      return 'Custom';
+    case 'general':
+    default:
+      return 'General';
+  }
+};
 
-    const handleCategorySelect = (newCat: string) => {
-        setCategory(newCat);
-        // Set defaults
-        switch(newCat) {
-            case 'General': onChange('format', 'general'); break;
-            case 'Number': onChange('format', 'number'); break;
-            case 'Currency': onChange('format', 'currency'); onChange('currencySymbol', 'USD'); break;
-            case 'Accounting': onChange('format', 'accounting'); onChange('currencySymbol', 'USD'); break;
-            case 'Date': onChange('format', 'shortDate'); break;
-            case 'Time': onChange('format', 'time'); break;
-            case 'Percentage': onChange('format', 'percent'); break;
-            case 'Fraction': onChange('format', 'fraction'); break;
-            case 'Scientific': onChange('format', 'scientific'); break;
-            case 'Text': onChange('format', 'text'); break;
-            default: onChange('format', 'custom'); break;
-        }
-    };
+const NumberTab: React.FC<NumberTabProps> = ({
+  style,
+  onChange,
+  isMobile,
+  sampleRawValue = '',
+  sampleValue = '',
+}) => {
+  const category = getCategoryFromFormat(style.format);
+  const decimals = style.decimalPlaces ?? 2;
 
-    const renderOptionWithIcon = (option: any) => (
-        <div className="flex items-center gap-3">
-            <div className="w-6 flex justify-center items-center">{option.icon}</div>
-            <span>{option.label}</span>
-        </div>
-    );
-
-    // Format options for Date/Time specific lists
-    const DATE_OPTIONS = [
-        { label: '3/14/2012', value: 'shortDate', icon: <Calendar size={14} className="text-rose-400" /> },
-        { label: 'Wednesday, March 14, 2012', value: 'longDate', icon: <CalendarRange size={14} className="text-rose-600" /> },
-        { label: '3/14', value: 'shortDate', icon: <Calendar size={14} className="text-rose-300" /> },
-        { label: '3/14/12 1:30 PM', value: 'custom', icon: <Clock size={14} className="text-orange-400" /> },
-        { label: '13:30', value: 'time', icon: <Clock size={14} className="text-orange-500" /> },
-        { label: '1:30:55 PM', value: 'time', icon: <Clock size={14} className="text-orange-600" /> },
-    ];
-
-    const getSampleValue = () => {
-        if (style.format === 'percent') return '0.1234';
-        if (['shortDate', 'longDate', 'time'].includes(style.format || '')) return '45380.567'; // ~ mid 2024
-        return '1234.5678';
-    };
-
-    const formattedSample = formatCellValue(getSampleValue(), style);
-
-    const renderRightPane = () => {
-        switch (category) {
-            case 'General':
-                return (
-                    <div className="bg-slate-50 p-6 rounded-xl border border-slate-100 flex flex-col gap-2">
-                        <span className="text-[13px] text-slate-700 leading-relaxed">
-                            General format cells have no specific number format.
-                        </span>
-                    </div>
-                );
-            case 'Number':
-                return (
-                    <div className="flex flex-col gap-5">
-                        <div className="flex items-center justify-between md:justify-start md:gap-8">
-                            <span className="text-[13px] text-slate-600">Decimal places:</span>
-                            <div className="flex items-center w-24 bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                <input 
-                                    type="number" 
-                                    value={style.decimalPlaces ?? 2} 
-                                    onChange={(e) => onChange('decimalPlaces', Math.max(0, parseInt(e.target.value) || 0))}
-                                    className="w-full h-8 px-3 text-[13px] bg-transparent outline-none text-slate-800 font-mono"
-                                />
-                                <div className="flex flex-col border-l border-slate-200">
-                                    <button type="button" aria-label="Increase decimal places" onClick={() => onChange('decimalPlaces', (style.decimalPlaces ?? 2) + 1)} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
-                                        <ChevronDown size={10} className="rotate-180" />
-                                    </button>
-                                    <button type="button" aria-label="Decrease decimal places" onClick={() => onChange('decimalPlaces', Math.max(0, (style.decimalPlaces ?? 2) - 1))} className="h-4 w-6 flex items-center justify-center hover:bg-slate-200 text-slate-500">
-                                        <ChevronDown size={10} />
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                        
-                        <label className="flex items-center gap-3 cursor-pointer select-none">
-                            <div className="relative flex items-center">
-                                <input
-                                    type="checkbox"
-                                    checked={style.format === 'comma'}
-                                    onChange={(e) => onChange('format', e.target.checked ? 'comma' : 'number')}
-                                    className="peer w-4 h-4 appearance-none rounded border border-slate-300 bg-white checked:bg-primary-600 checked:border-primary-600 focus:ring-2 focus:ring-primary-100 transition-all"
-                                />
-                                <Check size={10} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-white opacity-0 peer-checked:opacity-100 pointer-events-none" strokeWidth={4} />
-                            </div>
-                            <span className="text-[13px] text-slate-700">Use 1000 Separator (,)</span>
-                        </label>
-
-                        <div className="flex flex-col gap-2">
-                            <span className="text-[13px] text-slate-600">Negative numbers:</span>
-                            <ModernSelect
-                                value="default"
-                                onChange={() => {}}
-                                options={[
-                                    { value: 'default', label: '-1,234.10' },
-                                    { value: 'red', label: <span className="text-red-600 font-medium">1,234.10</span> },
-                                    { value: 'parens', label: '(-1,234.10)' },
-                                    { value: 'redParens', label: <span className="text-red-600 font-medium">(-1,234.10)</span> },
-                                ]}
-                            />
-                        </div>
-                    </div>
-                );
-            case 'Currency':
-            case 'Accounting':
-                return (
-                    <div className="flex flex-col gap-5">
-                        <div className="flex items-center justify-between md:justify-start md:gap-8">
-                            <span className="text-[13px] text-slate-600 w-24">Decimal places:</span>
-                            <div className="flex items-center w-20 bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
-                                <input 
-                                    type="number" 
-                                    value={style.decimalPlaces ?? 2} 
-                                    onChange={(e) => onChange('decimalPlaces', Math.max(0, parseInt(e.target.value) || 0))}
-                                    className="w-full h-8 px-2 text-[13px] bg-transparent outline-none text-slate-800 font-mono"
-                                />
-                            </div>
-                        </div>
-                        
-                        <div className="flex items-center justify-between md:justify-start md:gap-8">
-                            <span className="text-[13px] text-slate-600 w-24">Symbol:</span>
-                            <div className="w-48">
-                                <ModernSelect 
-                                    value={style.currencySymbol || 'USD'}
-                                    options={[
-                                        { value: 'None', label: 'None' },
-                                        { value: 'USD', label: <div className="flex items-center gap-2"><span className="text-green-600 font-bold">$</span> English (USA)</div> },
-                                        { value: 'GBP', label: <div className="flex items-center gap-2"><span className="text-blue-600 font-bold">£</span> English (UK)</div> },
-                                        { value: 'EUR', label: <div className="flex items-center gap-2"><span className="text-indigo-600 font-bold">€</span> Euro</div> },
-                                        { value: 'CNY', label: <div className="flex items-center gap-2"><span className="text-red-600 font-bold">¥</span> Chinese (PRC)</div> },
-                                        { value: 'JPY', label: <div className="flex items-center gap-2"><span className="text-red-600 font-bold">¥</span> Japanese</div> },
-                                        { value: 'CHF', label: <div className="flex items-center gap-2"><span className="text-slate-600 font-bold">fr.</span> Swiss</div> },
-                                    ]}
-                                    onChange={(val) => onChange('currencySymbol', val === 'None' ? '' : val)}
-                                />
-                            </div>
-                        </div>
-
-                        {category === 'Currency' && (
-                            <div className="flex flex-col gap-2 mt-2">
-                                <span className="text-[13px] text-slate-600">Negative numbers:</span>
-                                <ModernSelect
-                                    value="default"
-                                    onChange={() => {}}
-                                    options={[
-                                        { value: 'default', label: '-1,234.10' },
-                                        { value: 'red', label: <span className="text-red-600 font-medium">1,234.10</span> },
-                                        { value: 'parens', label: '(-1,234.10)' },
-                                        { value: 'redParens', label: <span className="text-red-600 font-medium">(-1,234.10)</span> },
-                                    ]}
-                                />
-                            </div>
-                        )}
-                    </div>
-                );
-            case 'Date':
-            case 'Time':
-                return (
-                    <div className="flex flex-col gap-4">
-                        <div className="flex flex-col gap-2">
-                            <span className="text-[13px] text-slate-600">Type:</span>
-                            <ModernSelect 
-                                value={style.format || 'shortDate'}
-                                onChange={(val) => onChange('format', val)}
-                                options={DATE_OPTIONS}
-                                renderOption={renderOptionWithIcon}
-                            />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                            <span className="text-[13px] text-slate-600">Locale (location):</span>
-                            <ModernSelect 
-                                value="en-US" 
-                                options={[{value: 'en-US', label: 'English (United States)'}, {value: 'en-UK', label: 'English (United Kingdom)'}]} 
-                                onChange={() => {}} 
-                            />
-                        </div>
-                    </div>
-                );
-            default:
-                return (
-                    <div className="bg-slate-50 p-6 rounded-xl border border-slate-100 flex flex-col gap-2">
-                        <span className="text-[13px] text-slate-700 leading-relaxed">
-                            No additional settings for this format.
-                        </span>
-                    </div>
-                );
-        }
+  const handleCategorySelect = (nextCategory: CategoryName) => {
+    switch (nextCategory) {
+      case 'General':
+        onChange('format', 'general');
+        break;
+      case 'Number':
+        onChange('format', style.format === 'comma' ? 'comma' : 'number');
+        break;
+      case 'Currency':
+        onChange('format', 'currency');
+        if (style.currencySymbol === undefined) onChange('currencySymbol', 'USD');
+        break;
+      case 'Accounting':
+        onChange('format', 'accounting');
+        if (style.currencySymbol === undefined) onChange('currencySymbol', 'USD');
+        break;
+      case 'Date':
+        onChange(
+          'format',
+          ['shortDate', 'longDate', 'monthDay', 'isoDate', 'dateTime'].includes(style.format || '')
+            ? style.format
+            : 'shortDate'
+        );
+        break;
+      case 'Time':
+        onChange(
+          'format',
+          ['time', 'time24', 'dateTime'].includes(style.format || '') ? style.format : 'time'
+        );
+        break;
+      case 'Percentage':
+        onChange('format', 'percent');
+        break;
+      case 'Fraction':
+        onChange('format', 'fraction');
+        if (style.fractionDigits === undefined) onChange('fractionDigits', 2);
+        break;
+      case 'Scientific':
+        onChange('format', 'scientific');
+        break;
+      case 'Text':
+        onChange('format', 'text');
+        break;
+      case 'Custom':
+        onChange('format', 'custom');
+        if (!style.formatString) onChange('formatString', '#,##0.00');
+        break;
     }
+  };
 
-    return (
-        <div className={`flex h-full ${isMobile ? "flex-col gap-4" : "gap-6"}`}>
-            {/* Category List - Converted to Dropdown */}
-            <div className={`flex flex-col gap-2 ${isMobile ? "w-full" : "w-[160px]"}`}>
-                <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-1">Category</span>
-                <ModernSelect
-                    value={category}
-                    onChange={handleCategorySelect}
-                    options={CATEGORY_OPTIONS}
-                    renderOption={renderOptionWithIcon}
-                />
-            </div>
+  const effectiveSampleInput = useMemo(() => {
+    const trimmed = sampleValue.trim();
+    if (trimmed) return trimmed;
+    if (category === 'Percentage') return '0.1234';
+    if (category === 'Date' || category === 'Time') return '46095.5631';
+    if (category === 'Fraction') return '12.375';
+    if (style.negativeFormat && style.negativeFormat !== 'minus') return '-1234.56';
+    return '1234.5678';
+  }, [sampleValue, category, style.negativeFormat]);
 
-            {/* Content Pane */}
-            <div className="flex-1 flex flex-col gap-6 overflow-y-auto pr-1 pb-4">
-                {/* Sample Preview */}
-                <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-inner relative overflow-hidden flex flex-col items-center justify-center min-h-[100px]">
-                    <div className="absolute left-3 top-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Sample</div>
-                    <div className="text-[24px] font-mono text-slate-800 font-medium tracking-tight">
-                        {formattedSample}
-                    </div>
-                </div>
+  const sampleMeta = useMemo(
+    () => formatCellValueWithMeta(effectiveSampleInput, style),
+    [effectiveSampleInput, style]
+  );
 
-                {/* Dynamic Settings */}
-                <div className="flex-1">
-                    {renderRightPane()}
-                </div>
-            </div>
+  const negativePreviewMeta = useMemo(() => {
+    if (category !== 'Number' && category !== 'Currency') return null;
+    const negVal = sampleValue.trim().startsWith('-') ? sampleValue.trim() : '-1234.56';
+    return formatCellValueWithMeta(negVal, style);
+  }, [category, sampleValue, style]);
+
+  const currencySelectValue = style.currencySymbol === '' ? '__NONE__' : style.currencySymbol || 'USD';
+
+  const selectedFractionItem = useMemo(() => {
+    const cur = style.fractionDigits ?? 2;
+    return FRACTION_PRECISION_LIST.find((f) => f.digits === cur)?.id || 'd2';
+  }, [style.fractionDigits]);
+
+  const renderDecimalStepper = () => (
+    <div className="flex items-center justify-between gap-4">
+      <label htmlFor="num-decimal-places" className="text-[12.5px] font-medium text-slate-700">
+        Decimal places:
+      </label>
+      <div className="flex items-center w-24 h-9 bg-white border border-slate-200 rounded-lg overflow-hidden focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15">
+        <input
+          id="num-decimal-places"
+          type="number"
+          min={0}
+          max={10}
+          value={decimals}
+          onChange={(e) => {
+            const parsed = parseInt(e.target.value, 10);
+            onChange('decimalPlaces', Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(10, parsed)));
+          }}
+          className="w-full h-full px-2.5 text-[13px] font-mono tabular-nums text-slate-800 bg-transparent outline-none"
+        />
+        <div className="flex flex-col border-l border-slate-200 h-full">
+          <button
+            type="button"
+            aria-label="Increase decimal places"
+            onClick={() => onChange('decimalPlaces', Math.min(10, decimals + 1))}
+            className="flex-1 w-6 flex items-center justify-center hover:bg-slate-100 text-slate-500 border-b border-slate-200"
+          >
+            <ChevronUp size={11} />
+          </button>
+          <button
+            type="button"
+            aria-label="Decrease decimal places"
+            onClick={() => onChange('decimalPlaces', Math.max(0, decimals - 1))}
+            className="flex-1 w-6 flex items-center justify-center hover:bg-slate-100 text-slate-500"
+          >
+            <ChevronDown size={11} />
+          </button>
         </div>
-    );
+      </div>
+    </div>
+  );
+
+  const renderNegativeList = () => (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] font-medium text-slate-600">Negative numbers:</span>
+      <div className="border border-slate-200 rounded-lg bg-white p-1 flex flex-col gap-0.5 tabular-nums">
+        {NEGATIVE_FORMAT_OPTIONS.map((opt) => {
+          const active = (style.negativeFormat || 'minus') === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => onChange('negativeFormat', opt.value)}
+              className={cn(
+                'w-full px-3 py-1.5 rounded-md text-left text-[12.5px] font-mono transition-colors duration-150 flex items-center justify-between',
+                active
+                  ? 'bg-blue-600 text-white font-semibold'
+                  : 'hover:bg-slate-100',
+                !active && opt.isRed && 'text-red-600',
+                !active && !opt.isRed && 'text-slate-700'
+              )}
+            >
+              <span>{opt.label}</span>
+              {opt.isRed && (
+                <span className={cn('text-[10px] uppercase tracking-wider', active ? 'text-blue-100' : 'text-red-500')}>
+                  Red
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  const renderSettingsPane = () => {
+    switch (category) {
+      case 'Number':
+        return (
+          <div className="flex flex-col gap-4">
+            {renderDecimalStepper()}
+            <label className="flex items-center gap-2.5 cursor-pointer select-none py-1">
+              <span
+                className={cn(
+                  'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                  style.format === 'comma'
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-slate-300'
+                )}
+              >
+                {style.format === 'comma' && <Check size={11} strokeWidth={3} />}
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={style.format === 'comma'}
+                  onChange={(e) => onChange('format', e.target.checked ? 'comma' : 'number')}
+                />
+              </span>
+              <span className="text-[12.5px] font-medium text-slate-700">Use 1000 Separator (,)</span>
+            </label>
+            {renderNegativeList()}
+          </div>
+        );
+
+      case 'Currency':
+      case 'Accounting':
+        return (
+          <div className="flex flex-col gap-4">
+            {renderDecimalStepper()}
+
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12.5px] font-medium text-slate-700">Symbol:</span>
+              <div className="w-56">
+                <ModernSelect
+                  value={currencySelectValue}
+                  options={CURRENCY_OPTIONS.map((c) => ({ value: c.value, label: c.label }))}
+                  onChange={(val) => onChange('currencySymbol', val === '__NONE__' ? '' : val)}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[12.5px] font-medium text-slate-700">Locale:</span>
+              <div className="w-56">
+                <ModernSelect
+                  value={style.locale || 'en-US'}
+                  options={LOCALE_OPTIONS}
+                  onChange={(val) => onChange('locale', val)}
+                />
+              </div>
+            </div>
+
+            {category === 'Currency' && renderNegativeList()}
+          </div>
+        );
+
+      case 'Date':
+      case 'Time': {
+        const typeOptions = category === 'Date' ? DATE_FORMAT_OPTIONS : TIME_FORMAT_OPTIONS;
+        const selectedVal = typeOptions.some((o) => o.value === style.format)
+          ? (style.format as string)
+          : typeOptions[0].value;
+        return (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-slate-600">Type:</span>
+              <ScrollableList
+                ariaLabel={`${category} formats`}
+                items={typeOptions.map((o) => ({ value: o.value, label: o.label }))}
+                selected={selectedVal}
+                onSelect={(val) => onChange('format', val)}
+                className="max-h-[168px]"
+                tabular
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium text-slate-600">Locale (location):</span>
+              <ModernSelect
+                value={style.locale || 'en-US'}
+                options={LOCALE_OPTIONS}
+                onChange={(val) => onChange('locale', val)}
+              />
+            </div>
+          </div>
+        );
+      }
+
+      case 'Percentage':
+      case 'Scientific':
+        return <div className="flex flex-col gap-4">{renderDecimalStepper()}</div>;
+
+      case 'Fraction':
+        return (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[12px] font-medium text-slate-600">Type:</span>
+            <ScrollableList
+              ariaLabel="Fraction precision"
+              items={FRACTION_PRECISION_LIST.map((f) => ({ value: f.id, label: f.label }))}
+              selected={selectedFractionItem}
+              onSelect={(id) => {
+                const match = FRACTION_PRECISION_LIST.find((f) => f.id === id);
+                if (match) onChange('fractionDigits', match.digits);
+              }}
+              className="max-h-[215px]"
+              tabular
+            />
+          </div>
+        );
+
+      case 'Custom':
+        return (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="custom-format-input" className="text-[12px] font-medium text-slate-600">
+                Type:
+              </label>
+              <input
+                id="custom-format-input"
+                type="text"
+                value={style.formatString || ''}
+                onChange={(e) => {
+                  onChange('format', 'custom');
+                  onChange('formatString', e.target.value);
+                }}
+                placeholder="e.g. #,##0.00;[Red](#,##0.00)"
+                className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-[12.5px] font-mono text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+              />
+            </div>
+
+            <ScrollableList
+              ariaLabel="Custom format presets"
+              items={CUSTOM_FORMAT_PRESETS.map((p) => ({
+                value: p.code,
+                label: <span className="font-mono">{p.code}</span>,
+                secondary: p.desc,
+              }))}
+              selected={style.formatString || ''}
+              onSelect={(code) => {
+                onChange('format', 'custom');
+                onChange('formatString', code);
+              }}
+              className="max-h-[175px]"
+            />
+          </div>
+        );
+
+      case 'General':
+      case 'Text':
+      default:
+        return (
+          <p className="text-[12.5px] text-slate-600 leading-relaxed">
+            {CATEGORY_DESCRIPTIONS[category]}
+          </p>
+        );
+    }
+  };
+
+  return (
+    <div className={cn('grid h-full min-h-0', isMobile ? 'grid-cols-1 gap-4' : 'grid-cols-[190px_1fr] gap-4')}>
+      {/* Category List */}
+      <div className="flex flex-col gap-1.5 min-h-0">
+        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-0.5">
+          Category
+        </span>
+        {isMobile ? (
+          <ModernSelect
+            value={category}
+            options={CATEGORIES.map((c) => ({ value: c, label: c }))}
+            onChange={(val) => handleCategorySelect(val as CategoryName)}
+          />
+        ) : (
+          <ScrollableList
+            ariaLabel="Number format category"
+            items={[...CATEGORIES]}
+            selected={category}
+            onSelect={(val) => handleCategorySelect(val as CategoryName)}
+            className="flex-1 min-h-[340px]"
+          />
+        )}
+      </div>
+
+      {/* Right Settings & Sample Pane */}
+      <div className="flex flex-col gap-3.5 min-h-0">
+        <GroupBox
+          label="Sample"
+          rightSlot={
+            sampleRawValue && sampleRawValue !== sampleValue ? (
+              <span className="text-[11px] font-mono text-slate-400 truncate max-w-[200px]">
+                {sampleRawValue}
+              </span>
+            ) : undefined
+          }
+        >
+          <div className="flex items-center justify-between gap-4 min-h-[36px]">
+            <span
+              className={cn(
+                'text-[18px] font-mono font-medium tabular-nums truncate',
+                sampleMeta.isNegativeRed ? 'text-red-600' : 'text-slate-900'
+              )}
+            >
+              {sampleMeta.text || '—'}
+            </span>
+            {negativePreviewMeta && (
+              <div className="text-right flex-shrink-0 border-l border-slate-200 pl-3">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Negative</div>
+                <div
+                  className={cn(
+                    'text-[13px] font-mono tabular-nums',
+                    negativePreviewMeta.isNegativeRed ? 'text-red-600 font-semibold' : 'text-slate-600'
+                  )}
+                >
+                  {negativePreviewMeta.text}
+                </div>
+              </div>
+            )}
+          </div>
+        </GroupBox>
+
+        <GroupBox label={`${category} Options`} className="flex-1 min-h-0">
+          <div className="flex flex-col justify-between h-full gap-4">
+            <div>{renderSettingsPane()}</div>
+            {category !== 'General' && category !== 'Text' && (
+              <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-2.5 mt-auto">
+                {CATEGORY_DESCRIPTIONS[category]}
+              </p>
+            )}
+          </div>
+        </GroupBox>
+      </div>
+    </div>
+  );
 };
 
 export default NumberTab;

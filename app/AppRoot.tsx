@@ -21,10 +21,12 @@ import {
   autoCloseFormulaParens,
   checkIntersect,
   parseMergeRangeBounds,
+  isCellLockedOnProtectedSheet,
+  isFormulaHiddenOnProtectedSheet,
   cn,
   FormulaPointSession
 } from '../utils';
-import { CellData, CellStyle, Revision, Sheet } from '../types';
+import { ApplyStyleOptions, CellData, CellStyle, Revision, Sheet } from '../types';
 
 // State Management
 import { useSheetStore, WORKBOOK_STORAGE_KEY } from './store/useSheetStore';
@@ -75,6 +77,18 @@ import CSVImportDialog from '../components/dialogs/CSVImportDialog';
 
 const REVISIONS_STORAGE_KEY = 'lattice_revisions_v1';
 const AUTOSAVE_STORAGE_KEY = 'lattice_autosave_v1';
+const WORKBOOK_PROTECTED_STORAGE_KEY = 'lattice_workbook_protected_v1';
+
+const loadWorkbookProtectedSetting = (): boolean => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(WORKBOOK_PROTECTED_STORAGE_KEY) === 'true';
+    }
+  } catch {
+    return false;
+  }
+  return false;
+};
 
 const loadStoredRevisions = (): Revision[] => {
   try {
@@ -165,6 +179,7 @@ export const AppRoot: React.FC = () => {
   const [showFormulas, setShowFormulas] = useState(false);
   const [freezeHeaderRow, setFreezeHeaderRow] = useState(false);
   const [isAutoSave, setIsAutoSave] = useState<boolean>(loadAutoSaveSetting);
+  const [isWorkbookProtected, setIsWorkbookProtected] = useState<boolean>(loadWorkbookProtectedSetting);
   const [saveStatusText, setSaveStatusText] = useState<string>('Saved');
   const [revisions, setRevisions] = useState<Revision[]>(loadStoredRevisions);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
@@ -236,7 +251,8 @@ export const AppRoot: React.FC = () => {
     sparklines,
     charts,
     activeStyle,
-    activeTable
+    activeTable,
+    isProtected
   } = useActiveSheet(displayedSheets, activeSheetId);
 
   // 3. UI/Dialog State
@@ -254,12 +270,13 @@ export const AppRoot: React.FC = () => {
     cells,
     setActiveSheetId,
     gridSize,
+    isWorkbookProtected,
     onNotify: notify,
     onConfirm: confirmAsync,
     onPrompt: promptAsync
   });
 
-  const styleHandlers = useStyleHandlers({ setSheets, activeSheetId });
+  const styleHandlers = useStyleHandlers({ setSheets, activeSheetId, onNotify: notify });
 
   const tableHandlers = useTableHandlers({
     setSheets,
@@ -276,7 +293,8 @@ export const AppRoot: React.FC = () => {
     activeCell,
     selectionRange,
     cells,
-    gridSize
+    gridSize,
+    onNotify: notify
   });
 
   const navigationHandlers = useNavigationHandlers({
@@ -364,7 +382,7 @@ export const AppRoot: React.FC = () => {
     <T extends any[]>(fn: (...args: T) => void) =>
       (...args: T) => {
         const live = activeLiveEditRef.current;
-        if (live) {
+        if (live || formulaSessionRef.current?.isPickingOnGrid) {
           triggerLiveEditWarning(live);
           return;
         }
@@ -377,7 +395,7 @@ export const AppRoot: React.FC = () => {
     <T extends any[]>(fn: (...args: T) => void, actionLabel = 'modify the workbook') =>
       (...args: T) => {
         const live = activeLiveEditRef.current;
-        if (live) {
+        if (live || formulaSessionRef.current?.isPickingOnGrid) {
           triggerLiveEditWarning(live);
           return;
         }
@@ -633,12 +651,8 @@ export const AppRoot: React.FC = () => {
         };
       }
       setFormulaSession(nextSession);
-
-      if (isFinal && session.source === 'formulabar' && !previewRevisionId) {
-        updateCell(session.cellId, applied.nextFormula);
-      }
     },
-    [previewRevisionId, updateCell]
+    []
   );
 
   // Clear stale formula session when activeCell changes
@@ -798,6 +812,7 @@ export const AppRoot: React.FC = () => {
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
     const vv = window.visualViewport;
+    let rafId = 0;
     const updateHeight = () => {
       const isNarrow = window.innerWidth < 1024;
       const heightDiff = window.innerHeight - vv.height;
@@ -807,15 +822,35 @@ export const AppRoot: React.FC = () => {
       } else {
         setVisualViewportHeight(null);
       }
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'));
+      });
     };
     updateHeight();
     vv.addEventListener('resize', updateHeight);
     vv.addEventListener('scroll', updateHeight);
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
       vv.removeEventListener('resize', updateHeight);
       vv.removeEventListener('scroll', updateHeight);
     };
   }, []);
+
+  // Re-sync grid dimensions whenever mobile panels or virtual keyboard resize the workspace
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rafId = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    const timerId = setTimeout(() => {
+      window.dispatchEvent(new Event('resize'));
+    }, 240);
+    return () => {
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+    };
+  }, [showMobileEditor, mobileDrawerState.open, dialogs.showMobileResize, visualViewportHeight]);
 
   const openMobileEditorPanel = useCallback(
     (view: 'edit' | 'functions' = 'edit') => {
@@ -1002,6 +1037,9 @@ export const AppRoot: React.FC = () => {
         ? matchingIds
         : [activeCell && matchingIds.includes(activeCell) ? activeCell : matchingIds[0]];
 
+      let replacedCount = 0;
+      let skippedLocked = 0;
+
       setSheets((prev) =>
         prev.map((sheet) => {
           if (sheet.id !== activeSheetId) return sheet;
@@ -1009,11 +1047,17 @@ export const AppRoot: React.FC = () => {
           targetIds.forEach((id) => {
             const cell = nextCells[id];
             if (!cell) return;
+            const cellStyle = cell.styleId ? sheet.styles[cell.styleId] : undefined;
+            if (isCellLockedOnProtectedSheet(sheet.isProtected, cellStyle)) {
+              skippedLocked++;
+              return;
+            }
             const sourceText = String(cell.raw ?? cell.value ?? '');
             const nextRaw = matchEntire ? replaceWith : sourceText.replace(regex, replaceWith);
             updateCellInHF(id, nextRaw, sheet.name);
             const nextVal = nextRaw.startsWith('=') ? getCellValueFromHF(id, sheet.name) : nextRaw;
             nextCells[id] = { ...cell, raw: nextRaw, value: nextVal };
+            replacedCount++;
           });
           Object.keys(nextCells).forEach((cid) => {
             if (nextCells[cid].raw?.startsWith('=')) {
@@ -1024,10 +1068,14 @@ export const AppRoot: React.FC = () => {
         })
       );
 
-      notify(
-        `Replaced ${targetIds.length} occurrence${targetIds.length === 1 ? '' : 's'}.`,
-        'success'
-      );
+      if (skippedLocked > 0 && replacedCount === 0) {
+        notify('Target cell is locked on a protected sheet.', 'warning');
+      } else {
+        notify(
+          `Replaced ${replacedCount} occurrence${replacedCount === 1 ? '' : 's'}${skippedLocked > 0 ? ` (${skippedLocked} locked skipped)` : ''}.`,
+          'success'
+        );
+      }
     },
     [cells, activeCell, activeSheetId, previewRevisionId, setSheets, notify]
   );
@@ -1187,6 +1235,60 @@ export const AppRoot: React.FC = () => {
     notify('Reset zoom, gridlines, and active cell dimensions.', 'info');
   }, [resizeHandlers, setZoom, notify]);
 
+  const activeCellLocked = isCellLockedOnProtectedSheet(isProtected, activeStyle);
+  const activeFormulaHidden = isFormulaHiddenOnProtectedSheet(isProtected, activeStyle);
+
+  const handleBlockedProtectedCell = useCallback(() => {
+    notify('This cell is locked on a protected sheet. Unprotect the sheet or unlock the cell to edit.', 'warning');
+  }, [notify]);
+
+  const handleToggleSheetProtection = useCallback(() => {
+    setSheets((prev) =>
+      prev.map((sheet) => (sheet.id === activeSheetId ? { ...sheet, isProtected: !sheet.isProtected } : sheet))
+    );
+    notify(
+      isProtected ? `Sheet "${activeSheet.name}" unprotected.` : `Sheet "${activeSheet.name}" protected. Locked cells are read-only.`,
+      'info'
+    );
+  }, [setSheets, activeSheetId, isProtected, activeSheet.name, notify]);
+
+  const handleToggleWorkbookProtection = useCallback(() => {
+    setIsWorkbookProtected((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(WORKBOOK_PROTECTED_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      notify(
+        next ? 'Workbook structure protected (sheets cannot be added, deleted, renamed, or moved).' : 'Workbook structure unprotected.',
+        'info'
+      );
+      return next;
+    });
+  }, [notify]);
+
+  const handleToggleLockCell = useCallback(() => {
+    const currentlyLocked = activeStyle?.protection?.locked !== false;
+    styleHandlers.handleStyleChange('protection', {
+      ...activeStyle?.protection,
+      locked: !currentlyLocked,
+    });
+    notify(currentlyLocked ? 'Selected cells unlocked.' : 'Selected cells marked as locked.', 'info');
+  }, [activeStyle?.protection, styleHandlers, notify]);
+
+  const handleFormatCellsApply = useCallback(
+    (patch: Partial<CellStyle>, options?: ApplyStyleOptions) => {
+      styleHandlers.handleApplyFullStyle(patch, options);
+      if (options?.mergeAction === 'merge') {
+        cellHandlers.handleMerge('cells', { confirmDiscard: false });
+      } else if (options?.mergeAction === 'unmerge') {
+        cellHandlers.handleMerge('unmerge', { confirmDiscard: false });
+      }
+    },
+    [styleHandlers, cellHandlers]
+  );
+
   return (
     <MotionConfig reducedMotion="user">
     <div
@@ -1326,6 +1428,11 @@ export const AppRoot: React.FC = () => {
             onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
             onInsertChart={guardMutation(cellHandlers.handleInsertChart, 'insert charts')}
             onInsertSparkline={guardMutation(cellHandlers.handleInsertSparkline, 'insert sparklines')}
+            onProtectSheet={guardMutation(handleToggleSheetProtection, 'change sheet protection')}
+            onProtectWorkbook={guardMutation(handleToggleWorkbookProtection, 'change workbook protection')}
+            onLockCell={guardMutation(handleToggleLockCell, 'lock or unlock cells')}
+            isSheetProtected={isProtected}
+            isWorkbookProtected={isWorkbookProtected}
             chartsCount={charts.length}
             isLiveEditing={Boolean(activeLiveEdit)}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
@@ -1389,6 +1496,9 @@ export const AppRoot: React.FC = () => {
             onCancelExternalEdit={handleCancelExternalGridEdit}
             guardPulseCount={guardPulseCount}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
+            isCellLocked={activeCellLocked}
+            isFormulaHidden={activeFormulaHidden}
+            onBlockedProtectedCell={handleBlockedProtectedCell}
           />
         </Suspense>
       </div>
@@ -1469,6 +1579,8 @@ export const AppRoot: React.FC = () => {
               (placement: 'outside' | 'none') => styleHandlers.handleApplyBorder(placement, 'thin', '#94a3b8'),
               'apply borders'
             )}
+            isSheetProtected={isProtected}
+            onBlockedProtectedCell={handleBlockedProtectedCell}
           />
         </Suspense>
       </main>
@@ -1497,6 +1609,9 @@ export const AppRoot: React.FC = () => {
         guardPulseCount={guardPulseCount}
         onSave={(cid, newValue) => commitCellWithDiagnostics(cid, newValue)}
         onNavigate={(dir) => navigationHandlers.handleNavigate(dir, false)}
+        isCellLocked={activeCellLocked}
+        isFormulaHidden={activeFormulaHidden}
+        onBlockedProtectedCell={handleBlockedProtectedCell}
       />
 
       <MobileToolsDrawer
@@ -1679,8 +1794,17 @@ export const AppRoot: React.FC = () => {
           isOpen={dialogs.showFormatCells}
           onClose={() => dialogs.setShowFormatCells(false)}
           initialStyle={activeStyle}
-          onApply={guardMutation(styleHandlers.handleApplyFullStyle, 'apply formatting')}
+          onApply={guardMutation(handleFormatCellsApply, 'apply formatting')}
           initialTab={dialogs.formatDialogTab}
+          selectionRef={activeSelectionRef}
+          selectionCount={selectionMergeMeta.count}
+          isSelectionMerged={selectionMergeMeta.hasMerged}
+          sampleRawValue={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+          sampleValue={activeCell && cells[activeCell] ? String(cells[activeCell].value ?? '') : ''}
+          isSheetProtected={isProtected}
+          onToggleSheetProtection={guardMutation(handleToggleSheetProtection, 'change sheet protection')}
+          isWorkbookProtected={isWorkbookProtected}
+          onToggleWorkbookProtection={guardMutation(handleToggleWorkbookProtection, 'change workbook protection')}
         />
       </Suspense>
       <Suspense fallback={null}>

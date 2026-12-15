@@ -77,6 +77,9 @@ import {
   Database,
   LayoutGrid,
   FolderOpen,
+  Lock,
+  Unlock,
+  ShieldAlert,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
 import { cn } from '../utils';
@@ -215,6 +218,11 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onNewWorkbook,
     onOpenShortcuts,
     onResetSize,
+    onProtectSheet,
+    onProtectWorkbook,
+    onLockCell,
+    isSheetProtected = false,
+    isWorkbookProtected = false,
     isLiveEditing = false,
     onBlockedWhileEditing,
   } = props;
@@ -988,6 +996,42 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                 <Eye size={14} />
                 <span>Unhide</span>
               </ToolIconBtn>
+
+              <StripDivider />
+
+              <ToolIconBtn
+                onClick={onProtectSheet}
+                active={isSheetProtected}
+                title={isSheetProtected ? 'Unprotect Active Sheet' : 'Protect Active Sheet'}
+              >
+                {isSheetProtected ? <Lock size={14} className="text-amber-600" /> : <Unlock size={14} />}
+                <span>{isSheetProtected ? 'Protected' : 'Protect Sheet'}</span>
+              </ToolIconBtn>
+              <ToolIconBtn
+                onClick={onLockCell}
+                active={currentStyle.protection?.locked !== false}
+                title="Toggle Locked Flag on Selected Cells"
+              >
+                <ShieldCheck size={14} className={currentStyle.protection?.locked !== false ? 'text-blue-600' : undefined} />
+                <span>{currentStyle.protection?.locked !== false ? 'Locked' : 'Unlocked'}</span>
+              </ToolIconBtn>
+              <ToolIconBtn
+                onClick={() => onOpenFormatDialog?.('Protection')}
+                title="Open Format Cells Protection Settings"
+              >
+                <ShieldAlert size={14} />
+                <span>Protection...</span>
+              </ToolIconBtn>
+              {onProtectWorkbook && (
+                <ToolIconBtn
+                  onClick={onProtectWorkbook}
+                  active={isWorkbookProtected}
+                  title={isWorkbookProtected ? 'Unprotect Workbook Structure' : 'Protect Workbook Structure'}
+                >
+                  <Lock size={14} className={isWorkbookProtected ? 'text-amber-600' : undefined} />
+                  <span>{isWorkbookProtected ? 'Workbook Locked' : 'Protect Book'}</span>
+                </ToolIconBtn>
+              )}
 
               <StripDivider />
 

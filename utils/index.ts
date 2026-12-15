@@ -15,3 +15,4 @@ export * from './useOverlayLayer';
 export * from './workbookHelpers';
 export * from './resizeHelpers';
 export * from './editingHelpers';
+export * from './mergeHelpers';

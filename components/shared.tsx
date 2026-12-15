@@ -56,7 +56,10 @@ export interface TabProps {
   onRenameSheet?: () => void;
   onMoveCopySheet?: () => void;
   onProtectSheet?: () => void;
+  onProtectWorkbook?: () => void;
   onLockCell?: () => void;
+  isSheetProtected?: boolean;
+  isWorkbookProtected?: boolean;
   onResetSize?: () => void;
 
   // Insert Tab Features

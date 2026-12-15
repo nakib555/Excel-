@@ -12,6 +12,7 @@ export interface MergeExecutionOptions {
   wrapText?: boolean;
   keepAllValues?: boolean;
   addBorder?: boolean;
+  confirmDiscard?: boolean;
 }
 
 export interface CellBorder {
@@ -19,27 +20,94 @@ export interface CellBorder {
   color: string;
 }
 
+export type FillPatternType =
+  | 'none'
+  | 'solid'
+  | '75_gray'
+  | '50_gray'
+  | '25_gray'
+  | 'horiz_stripe'
+  | 'vert_stripe'
+  | 'rev_diag_stripe'
+  | 'diag_stripe'
+  | 'diag_cross'
+  | 'thick_diag_cross'
+  | 'thin_horiz_stripe'
+  | 'thin_vert_stripe'
+  | 'thin_rev_diag_stripe'
+  | 'thin_diag_stripe'
+  | 'thin_horiz_cross'
+  | 'thin_diag_cross';
+
+export type NegativeNumberFormat = 'minus' | 'red' | 'parens' | 'redParens';
+export type UnderlineStyle = 'none' | 'single' | 'double' | 'singleAccounting' | 'doubleAccounting';
+export type FontScript = 'normal' | 'superscript' | 'subscript';
+
+export type NumberFormatType =
+  | 'general'
+  | 'number'
+  | 'currency'
+  | 'accounting'
+  | 'shortDate'
+  | 'longDate'
+  | 'monthDay'
+  | 'isoDate'
+  | 'dateTime'
+  | 'time'
+  | 'time24'
+  | 'percent'
+  | 'fraction'
+  | 'scientific'
+  | 'text'
+  | 'comma'
+  | 'custom';
+
+export interface BorderRangeConfig {
+  top?: CellBorder | null;
+  bottom?: CellBorder | null;
+  left?: CellBorder | null;
+  right?: CellBorder | null;
+  insideHorizontal?: CellBorder | null;
+  insideVertical?: CellBorder | null;
+  diagonalUp?: CellBorder | null;
+  diagonalDown?: CellBorder | null;
+  clearAll?: boolean;
+}
+
+export interface ApplyStyleOptions {
+  borderRangeConfig?: BorderRangeConfig;
+  mergeAction?: 'merge' | 'unmerge';
+  resetAll?: boolean;
+}
+
 export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  underlineStyle?: UnderlineStyle;
   strikethrough?: boolean;
+  script?: FontScript;
   align?: 'general' | 'left' | 'center' | 'right' | 'justify' | 'fill' | 'centerAcross' | 'distributed';
   verticalAlign?: 'top' | 'middle' | 'bottom' | 'justify' | 'distributed';
   indent?: number; // Indentation level (0, 1, 2...)
   color?: string;
   bg?: string;
+  fillPattern?: FillPatternType;
+  fillPatternColor?: string;
   fontFamily?: string;
   fontSize?: number;
   wrapText?: boolean;
   shrinkToFit?: boolean; // Scales text down to fit cell width
   mergeCells?: boolean;
   textDirection?: 'context' | 'ltr' | 'rtl';
-  format?: 'general' | 'number' | 'currency' | 'accounting' | 'shortDate' | 'longDate' | 'time' | 'percent' | 'fraction' | 'scientific' | 'text' | 'comma' | 'custom';
+  format?: NumberFormatType;
   formatString?: string; // For custom formats
-  currencySymbol?: string; // 'USD', 'EUR', 'GBP', 'CNY', etc.
+  currencySymbol?: string; // 'USD', 'EUR', 'GBP', 'CNY', '' (none), etc.
   decimalPlaces?: number;
-  textRotation?: number; // 0 to 180 (or -90 to 90). Excel usually uses -90 to 90.
+  negativeFormat?: NegativeNumberFormat;
+  locale?: string;
+  fractionDigits?: number; // 1, 2, 3, or fixed denominator (2, 4, 8, 16, 10, 100)
+  textRotation?: number; // -90 to 90
   verticalText?: boolean;
   borders?: {
     top?: CellBorder;
@@ -161,6 +229,7 @@ export interface Sheet {
   sparklines?: Record<CellId, SparklineConfig>;
   charts?: SheetChart[];
   tabColor?: string;
+  isProtected?: boolean;
 }
 
 export interface Revision {

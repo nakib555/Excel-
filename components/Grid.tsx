@@ -20,7 +20,10 @@ import {
 import {
   numToChar,
   getCellId,
-  formatCellValue,
+  formatCellValueWithMeta,
+  getFillPatternCss,
+  isCellLockedOnProtectedSheet,
+  isFormulaHiddenOnProtectedSheet,
   parseCellId,
   cn,
   getRange,
@@ -40,6 +43,8 @@ import {
   setRefAbsolutismModeAtCursor,
   formatAbsolutismLabel,
   validateFormulaFormat,
+  filterLiveFormulaDiagnostics,
+  shouldSuppressLiveFormulaError,
   explainFormulaError,
   computeAutoFillPatches,
   AutoFillMode,
@@ -125,6 +130,8 @@ interface GridProps {
   onMerge?: (type: MergeType, options?: MergeExecutionOptions) => void;
   onToggleStyle?: (key: keyof CellStyle, value?: any) => void;
   onApplyBorder?: (type: 'outside' | 'none') => void;
+  isSheetProtected?: boolean;
+  onBlockedProtectedCell?: (cellId: string) => void;
 }
 
 const CommentTooltip = ({ isOpen, text, rect }: { isOpen: boolean; text: string; rect: DOMRect | null }) => {
@@ -211,7 +218,7 @@ const FillHandle = ({
     { pointer: { keys: false }, filterTaps: true }
   );
 
-  const hitPad = isTouch ? 22 : 14;
+  const hitPad = isTouch ? 38 : 14;
 
   return (
     <div
@@ -254,7 +261,7 @@ const SelectionHandle = ({
   size: number;
   onResizeInit: (e: React.PointerEvent, type: 'tl' | 'tr' | 'bl' | 'br') => void;
 }) => {
-  const hitSize = Math.max(size + 12, 30);
+  const hitSize = Math.max(size + 22, 42);
   const cursorClass = type === 'tl' || type === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize';
   return (
     <div
@@ -388,10 +395,12 @@ const SelectionOverlay = memo(
     const placeBadgeBelow = top < headerHeight + 26;
 
     const fillHandleSize = isTouch
-      ? Math.max(10, Math.min(13, Math.round(11 * Math.sqrt(scale))))
+      ? Math.max(11, Math.min(13, Math.round(12 * Math.sqrt(scale))))
       : Math.max(7, Math.min(10, Math.round(8 * Math.sqrt(scale))));
-    const selectionHandleSize = Math.max(13, Math.min(20, Math.round(15 * Math.sqrt(scale))));
-    const cornerInset = Math.min(10, Math.max(3, Math.floor(Math.min(width, height) / 4)));
+    const selectionHandleSize = Math.max(14, Math.min(20, Math.round(16 * Math.sqrt(scale))));
+    const cornerInset = isTouch
+      ? Math.min(20, Math.max(8, Math.floor(Math.min(width, height) / 3)))
+      : Math.min(10, Math.max(3, Math.floor(Math.min(width, height) / 4)));
 
     return (
       <div
@@ -407,9 +416,9 @@ const SelectionOverlay = memo(
             : 'top 100ms cubic-bezier(0.22, 1, 0.36, 1), left 100ms cubic-bezier(0.22, 1, 0.36, 1), width 100ms cubic-bezier(0.22, 1, 0.36, 1), height 100ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
-        {/* Interactive Excel Border Strips for Drag-to-Move & Double-Click Jump-to-Edge */}
-        {canMove && !showHandles && onMoveInit && (() => {
-          const stripThickness = isTouch ? 12 : 8;
+        {/* Interactive Excel Border Strips for Drag-to-Move & Double-Click Jump-to-Edge (desktop pointer only so touch scrolls cleanly) */}
+        {canMove && !showHandles && !isTouch && onMoveInit && (() => {
+          const stripThickness = 8;
           const stripOffset = -(stripThickness / 2);
           return (
             <>
@@ -569,6 +578,8 @@ interface CustomCellRendererExtraProps {
   onOpenFilterMenu: (cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => void;
   viewportWidth: number;
   containerWidth: number;
+  isSheetProtected: boolean;
+  onBlockedProtectedCell?: (cellId: string) => void;
 }
 
 const CustomCellRenderer = memo(
@@ -617,7 +628,9 @@ const CustomCellRenderer = memo(
     activeFilterCellId,
     onOpenFilterMenu,
     viewportWidth,
-    containerWidth
+    containerWidth,
+    isSheetProtected,
+    onBlockedProtectedCell,
   }: { row: any; column: { key: string } } & CustomCellRendererExtraProps) => {
     const colIdx = parseInt(column.key, 10);
     const cellId = getCellId(colIdx, row.id);
@@ -739,11 +752,15 @@ const CustomCellRenderer = memo(
     const styleId = cellData?.styleId;
     const style = styleId ? styles[styleId] || {} : {};
     const sparklineConfig = sparklines[cellId];
+    const formulaHidden = isFormulaHiddenOnProtectedSheet(isSheetProtected, style);
+    const isCellLocked = isCellLockedOnProtectedSheet(isSheetProtected, style);
+    const formattedMeta = formatCellValueWithMeta(cellData?.value || '', style);
+    const fillPatternCss = getFillPatternCss(style.fillPattern, style.fillPatternColor);
 
     let displayValue = isRemoteLiveEditing
       ? liveEditDraft
-      : formatCellValue(cellData?.value || '', style);
-    if (!isRemoteLiveEditing && showFormulas && cellData?.raw?.startsWith('=')) {
+      : formattedMeta.text;
+    if (!isRemoteLiveEditing && showFormulas && !formulaHidden && cellData?.raw?.startsWith('=')) {
       displayValue = cellData.raw;
     }
 
@@ -777,6 +794,13 @@ const CustomCellRenderer = memo(
       mergedHeightPx = Math.max((rowHeights[masterSpan.minRow] || DEFAULT_ROW_HEIGHT) * scale, hSum);
     }
 
+    const effectiveCellWidth = mergedWidthPx ?? (columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * scale;
+    if (!isEditing && !isRemoteLiveEditing && style.align === 'fill' && displayValue) {
+      const approxCharW = Math.max(4, fontSize * 0.54);
+      const repeatCount = Math.max(1, Math.min(48, Math.ceil(effectiveCellWidth / Math.max(6, displayValue.length * approxCharW)) + 1));
+      displayValue = displayValue.repeat(repeatCount);
+    }
+
     const resolvedAlignItems =
       style.verticalAlign === 'top' ? 'flex-start' : style.verticalAlign === 'bottom' ? 'flex-end' : 'center';
     const resolvedJustify =
@@ -784,6 +808,8 @@ const CustomCellRenderer = memo(
         ? 'center'
         : style.align === 'right'
         ? 'flex-end'
+        : style.align === 'distributed'
+        ? 'space-between'
         : 'flex-start';
 
     const showFilter = Boolean(cellData?.filterButton && !isEditing && !isRemoteLiveEditing);
@@ -791,6 +817,23 @@ const CustomCellRenderer = memo(
       columnFilters[colIdx] && (columnFilters[colIdx].selectedValues !== null || columnFilters[colIdx].condition)
     );
     const rightActionInset = showFilter || hasListValidation ? 22 * scale : 0;
+
+    const effectiveUnderline = style.underlineStyle || (style.underline ? 'single' : 'none');
+    const isAccountingUnderline = effectiveUnderline === 'singleAccounting' || effectiveUnderline === 'doubleAccounting';
+    const decorationLines: string[] = [];
+    if (effectiveUnderline === 'single' || effectiveUnderline === 'double') {
+      decorationLines.push('underline');
+    }
+    if (style.strikethrough) {
+      decorationLines.push('line-through');
+    }
+
+    const hasErrorVal = Boolean(cellData?.value && String(cellData.value).startsWith('#'));
+    const resolvedColor = hasErrorVal
+      ? '#be123c'
+      : formattedMeta.isNegativeRed
+      ? '#dc2626'
+      : style.color || 'inherit';
 
     const baseStyle: React.CSSProperties = {
       width: mergedWidthPx ? `${mergedWidthPx}px` : '100%',
@@ -807,16 +850,17 @@ const CustomCellRenderer = memo(
       top: masterSpan ? 0 : undefined,
       left: masterSpan ? 0 : undefined,
       zIndex: masterSpan ? 15 : undefined,
-      cursor: isEditing ? 'text' : 'cell',
+      cursor: isEditing ? 'text' : isCellLocked ? 'default' : 'cell',
       fontFamily: style.fontFamily || '"DM Sans", "Plus Jakarta Sans", system-ui, sans-serif',
       fontVariantNumeric: 'tabular-nums',
       fontSize: `${fontSize}px`,
       lineHeight: 1.25,
       fontWeight: style.bold ? '700' : '400',
       fontStyle: style.italic ? 'italic' : 'normal',
-      textDecoration: style.underline ? 'underline' : 'none',
+      textDecorationLine: decorationLines.length > 0 ? decorationLines.join(' ') : 'none',
+      textDecorationStyle: effectiveUnderline === 'double' ? 'double' : 'solid',
       backgroundColor: style.bg || (masterSpan ? '#ffffff' : 'transparent'),
-      color: style.color || (cellData?.value && String(cellData.value).startsWith('#') ? '#be123c' : 'inherit'),
+      color: resolvedColor,
       whiteSpace: style.wrapText ? 'pre-wrap' : 'nowrap',
       ...(verticalText
         ? {
@@ -834,10 +878,6 @@ const CustomCellRenderer = memo(
           }
         : {})
     };
-
-    if (style.strikethrough) {
-      baseStyle.textDecoration = `${baseStyle.textDecoration} line-through`;
-    }
 
     const getBorderWeight = (b?: CellBorder): number => {
       if (!b || b.style === 'none') return 0;
@@ -1029,6 +1069,15 @@ const CustomCellRenderer = memo(
         data-suppress-grid-right={suppressRightGrid ? 'true' : undefined}
         data-suppress-grid-bottom={suppressBottomGrid ? 'true' : undefined}
       >
+        {/* Fill Pattern Layer */}
+        {Object.keys(fillPatternCss).length > 0 && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 pointer-events-none z-[2]"
+            style={fillPatternCss}
+          />
+        )}
+
         {/* Diagonal Borders (if applied) */}
         {(diagUp || diagDown) && (
           <svg
@@ -1037,26 +1086,40 @@ const CustomCellRenderer = memo(
             preserveAspectRatio="none"
           >
             {diagUp && (
-              <line
-                x1="0"
-                y1="100%"
-                x2="100%"
-                y2="0"
-                stroke={diagUp.color || '#0f172a'}
-                strokeWidth={diagUp.style === 'thick' ? 2.5 : diagUp.style === 'medium' ? 1.8 : 1}
-                strokeDasharray={diagUp.style === 'dashed' ? '4 2' : diagUp.style === 'dotted' ? '1.5 2' : undefined}
-              />
+              diagUp.style === 'double' ? (
+                <>
+                  <line x1="0" y1="96%" x2="96%" y2="0" stroke={diagUp.color || '#0f172a'} strokeWidth={1} />
+                  <line x1="4%" y1="100%" x2="100%" y2="4%" stroke={diagUp.color || '#0f172a'} strokeWidth={1} />
+                </>
+              ) : (
+                <line
+                  x1="0"
+                  y1="100%"
+                  x2="100%"
+                  y2="0"
+                  stroke={diagUp.color || '#0f172a'}
+                  strokeWidth={diagUp.style === 'thick' ? 2.5 : diagUp.style === 'medium' ? 1.8 : 1}
+                  strokeDasharray={diagUp.style === 'dashed' ? '4 2' : diagUp.style === 'dotted' ? '1.5 2' : undefined}
+                />
+              )
             )}
             {diagDown && (
-              <line
-                x1="0"
-                y1="0"
-                x2="100%"
-                y2="100%"
-                stroke={diagDown.color || '#0f172a'}
-                strokeWidth={diagDown.style === 'thick' ? 2.5 : diagDown.style === 'medium' ? 1.8 : 1}
-                strokeDasharray={diagDown.style === 'dashed' ? '4 2' : diagDown.style === 'dotted' ? '1.5 2' : undefined}
-              />
+              diagDown.style === 'double' ? (
+                <>
+                  <line x1="0" y1="4%" x2="96%" y2="100%" stroke={diagDown.color || '#0f172a'} strokeWidth={1} />
+                  <line x1="4%" y1="0" x2="100%" y2="96%" stroke={diagDown.color || '#0f172a'} strokeWidth={1} />
+                </>
+              ) : (
+                <line
+                  x1="0"
+                  y1="0"
+                  x2="100%"
+                  y2="100%"
+                  stroke={diagDown.color || '#0f172a'}
+                  strokeWidth={diagDown.style === 'thick' ? 2.5 : diagDown.style === 'medium' ? 1.8 : 1}
+                  strokeDasharray={diagDown.style === 'dashed' ? '4 2' : diagDown.style === 'dotted' ? '1.5 2' : undefined}
+                />
+              )
             )}
           </svg>
         )}
@@ -1245,22 +1308,36 @@ const CustomCellRenderer = memo(
               checked={String(cellData.value).toUpperCase() === 'TRUE'}
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              onChange={(e) => onCellChange(cellId, e.target.checked ? 'TRUE' : 'FALSE')}
+              onChange={(e) => {
+                if (isCellLocked) {
+                  onBlockedProtectedCell?.(cellId);
+                  return;
+                }
+                onCellChange(cellId, e.target.checked ? 'TRUE' : 'FALSE');
+              }}
               aria-label={`Checkbox ${cellId}`}
               className="w-4 h-4 accent-blue-600 rounded border-slate-300 cursor-pointer"
             />
           </div>
         ) : (
           <div
+            dir={style.textDirection === 'rtl' ? 'rtl' : style.textDirection === 'ltr' ? 'ltr' : undefined}
             className={cn(
-              'relative z-0 w-full flex',
+              'relative z-[6] w-full flex',
               style.wrapText || isRemoteLiveEditing ? 'min-h-full whitespace-pre-wrap break-words' : 'h-full items-center truncate',
               isRemoteLiveEditing && 'bg-blue-50/75 text-blue-900 rounded-[2px] px-0.5 ring-1 ring-blue-300/80'
             )}
             style={{
               alignItems: resolvedAlignItems,
               justifyContent: resolvedJustify,
-              textAlign: style.align === 'center' || style.align === 'centerAcross' ? 'center' : style.align === 'right' ? 'right' : 'left'
+              textAlign:
+                style.align === 'center' || style.align === 'centerAcross'
+                  ? 'center'
+                  : style.align === 'right'
+                  ? 'right'
+                  : style.align === 'justify' || style.align === 'distributed'
+                  ? 'justify'
+                  : 'left'
             }}
           >
             {safeHref && !isRemoteLiveEditing ? (
@@ -1274,7 +1351,29 @@ const CustomCellRenderer = memo(
                 <span>{displayValue || cellData?.link}</span>
               </a>
             ) : (
-              displayValue
+              <span
+                className={cn(
+                  isAccountingUnderline && 'w-full pb-[1px]',
+                  style.align === 'fill' && 'block w-full overflow-hidden'
+                )}
+                style={{
+                  ...(isAccountingUnderline
+                    ? {
+                        borderBottom:
+                          effectiveUnderline === 'doubleAccounting'
+                            ? '3px double currentColor'
+                            : '1px solid currentColor',
+                      }
+                    : {}),
+                  ...(style.script === 'superscript'
+                    ? { fontSize: '0.72em', transform: 'translateY(-0.32em)', display: 'inline-block' }
+                    : style.script === 'subscript'
+                    ? { fontSize: '0.72em', transform: 'translateY(0.24em)', display: 'inline-block' }
+                    : {}),
+                }}
+              >
+                {displayValue}
+              </span>
             )}
           </div>
         )}
@@ -1428,6 +1527,7 @@ const CustomCellRenderer = memo(
     if (prev.columnFilters[colKey] !== next.columnFilters[colKey]) return false;
     if (prev.showGridlines !== next.showGridlines) return false;
     if (prev.showFormulas !== next.showFormulas) return false;
+    if (prev.isSheetProtected !== next.isSheetProtected) return false;
     if (prev.activeFilterCellId !== next.activeFilterCellId) return false;
     if (prev.mergeMap.masters[cellId] && (prev.columnWidths !== next.columnWidths || prev.rowHeights !== next.rowHeights)) {
       return false;
@@ -1535,13 +1635,30 @@ const Grid: React.FC<GridProps> = ({
   guardPulseCount = 0,
   onMerge,
   onToggleStyle,
-  onApplyBorder
+  onApplyBorder,
+  isSheetProtected = false,
+  onBlockedProtectedCell,
+}: GridProps & {
+  onFormulaSessionChange?: any;
+  onFormulaPointRange?: any;
+  activeSheetName?: string;
+  isExternalEditBlocking?: boolean;
+  liveEdit?: any;
+  onLiveEditChange?: any;
+  onHandoffToFormulaBar?: any;
+  onIncompleteFormulaBlur?: any;
+  guardPulseCount?: number;
+  onMerge?: any;
+  onToggleStyle?: any;
+  onApplyBorder?: any;
 }) => {
   const [isTouch, setIsTouch] = useState(false);
   const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
+  const [containerHeight, setContainerHeight] = useState<number>(600);
+  const lastAutoExpandRowsRef = useRef<number>(-1);
   const gridRef = useRef<DataGridHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [domSelectionRect, setDomSelectionRect] = useState<DomSelectionRect | null>(null);
@@ -1801,6 +1918,11 @@ const Grid: React.FC<GridProps> = ({
         onIncompleteFormulaBlur?.(id);
         return;
       }
+      const targetStyle = cells[id]?.styleId ? styles[cells[id].styleId!] : undefined;
+      if (isCellLockedOnProtectedSheet(isSheetProtected, targetStyle)) {
+        onBlockedProtectedCell?.(id);
+        return;
+      }
       if (!containerRef.current?.querySelector(`[data-cell-id="${id}"]`)) {
         scrollCellIntoView(id);
       }
@@ -1832,7 +1954,7 @@ const Grid: React.FC<GridProps> = ({
         });
       }
     },
-    [isExternalEditBlocking, onIncompleteFormulaBlur, scrollCellIntoView, cells, onLiveEditChange, onFormulaSessionChange, refreshInlineAssist]
+    [isExternalEditBlocking, onIncompleteFormulaBlur, isSheetProtected, cells, styles, onBlockedProtectedCell, scrollCellIntoView, onLiveEditChange, onFormulaSessionChange, refreshInlineAssist]
   );
 
   const handleInlineValueChange = useCallback(
@@ -2036,12 +2158,16 @@ const Grid: React.FC<GridProps> = ({
 
   const inlineLivePreview = useMemo(() => {
     if (!editingCellId || !editingValue.startsWith('=')) return null;
-    return previewFormulaInHF(editingValue, activeSheetName);
+    const preview = previewFormulaInHF(editingValue, activeSheetName);
+    if (preview && shouldSuppressLiveFormulaError(editingValue, true, preview.isError)) {
+      return null;
+    }
+    return preview;
   }, [editingCellId, editingValue, activeSheetName]);
 
   const inlineDiagnostics = useMemo(() => {
     if (!editingCellId || !editingValue) return [];
-    return validateFormulaFormat(editingValue);
+    return filterLiveFormulaDiagnostics(editingValue, { isEditing: true });
   }, [editingCellId, editingValue]);
 
   // Determine whether clicking/dragging grid cells should point cell/range references into active formula
@@ -2337,7 +2463,34 @@ const Grid: React.FC<GridProps> = ({
     checkViewport();
     window.addEventListener('resize', checkViewport);
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    let rafId = 0;
+    const el = containerRef.current;
+    if (el) {
+      setContainerHeight(el.clientHeight || window.innerHeight);
+      if (typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver((entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          const nextH = Math.round(entry.contentRect.height);
+          const nextW = Math.round(entry.contentRect.width);
+          setContainerHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+          if (nextW > 0) {
+            setViewportWidth((prev) => (Math.abs(prev - nextW) >= 1 ? nextW : prev));
+          }
+          if (rafId) cancelAnimationFrame(rafId);
+          rafId = requestAnimationFrame(() => {
+            window.dispatchEvent(new Event('resize'));
+          });
+        });
+        ro.observe(el);
+      }
+    }
+
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      ro?.disconnect();
       window.removeEventListener('resize', checkViewport);
       window.removeEventListener('pointerdown', onPointerDown);
     };
@@ -2498,6 +2651,7 @@ const Grid: React.FC<GridProps> = ({
     onMouseEnter: handleMouseEnter,
     onPointCellClick: handlePointCellFallback,
     onOpenFilterMenu: handleOpenFilterMenu,
+    onBlockedProtectedCell,
   });
   useLayoutEffect(() => {
     cellCallbacksRef.current = {
@@ -2521,6 +2675,7 @@ const Grid: React.FC<GridProps> = ({
       onMouseEnter: handleMouseEnter,
       onPointCellClick: handlePointCellFallback,
       onOpenFilterMenu: handleOpenFilterMenu,
+      onBlockedProtectedCell,
     };
   });
 
@@ -2540,6 +2695,7 @@ const Grid: React.FC<GridProps> = ({
   const stableMouseEnter = useCallback((id: string) => cellCallbacksRef.current.onMouseEnter(id), []);
   const stablePointCellClick = useCallback((id: string, opts: { shift: boolean; multi: boolean }) => cellCallbacksRef.current.onPointCellClick(id, opts), []);
   const stableOpenFilterMenu = useCallback((cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => cellCallbacksRef.current.onOpenFilterMenu(cellId, colIdx, rowIdx, anchorEl), []);
+  const stableBlockedProtectedCell = useCallback((id: string) => cellCallbacksRef.current.onBlockedProtectedCell?.(id), []);
 
   const renderRowHeaderCell = useCallback(
     (rowId: number) => {
@@ -2681,6 +2837,8 @@ const Grid: React.FC<GridProps> = ({
           onOpenFilterMenu: stableOpenFilterMenu,
           viewportWidth,
           containerWidth: containerRef.current?.clientWidth || viewportWidth,
+          isSheetProtected,
+          onBlockedProtectedCell: stableBlockedProtectedCell,
         };
         return {
           key: i.toString(),
@@ -2809,6 +2967,8 @@ const Grid: React.FC<GridProps> = ({
     stableMouseEnter,
     stableOpenFilterMenu,
     viewportWidth,
+    isSheetProtected,
+    stableBlockedProtectedCell,
     onCellDoubleClick,
     onContextMenu,
     onSelectAll
@@ -2827,6 +2987,20 @@ const Grid: React.FC<GridProps> = ({
   }, [size.rows, hiddenRowSet, freezeHeaderRow]);
 
   rowsListRef.current = rows;
+
+  // Ensure grid rows always cover the full viewport height (e.g. when zoomed out or rows filtered/hidden)
+  useEffect(() => {
+    if (!onExpandGrid || containerHeight <= 0) return;
+    let totalHeight = 32 * scale;
+    for (let i = 0; i < rows.length; i++) {
+      totalHeight += (rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale;
+      if (totalHeight >= containerHeight + 120) return;
+    }
+    if (lastAutoExpandRowsRef.current !== size.rows && size.rows < 50000) {
+      lastAutoExpandRowsRef.current = size.rows;
+      onExpandGrid('row');
+    }
+  }, [rows, rowHeights, scale, containerHeight, size.rows, onExpandGrid]);
 
   useEffect(() => {
     if (centerActiveCell && activeCell && gridRef.current) {
@@ -3663,7 +3837,11 @@ const Grid: React.FC<GridProps> = ({
         {lastFillAction && domSelectionRect && !isFilling && !editingCellId && onFill && (() => {
           const containerH = containerRef.current?.clientHeight ?? 600;
           const containerW = containerRef.current?.clientWidth ?? 800;
-          const anchorTop = Math.max(36, Math.min(containerH - 36, domSelectionRect.top + domSelectionRect.height + 4));
+          const bottomReserve = showSelectionQuickBar ? 92 : 36;
+          const anchorTop = Math.max(
+            36,
+            Math.min(containerH - bottomReserve, domSelectionRect.top + domSelectionRect.height + 4)
+          );
           const anchorLeft = Math.max(52, Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2));
           const openUpward = anchorTop > containerH - 180;
           return (

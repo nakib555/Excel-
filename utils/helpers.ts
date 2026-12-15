@@ -1,5 +1,5 @@
 
-import { CellId, CellStyle, NavigationDirection } from '../types';
+import { CellId, CellStyle, FillPatternType, NavigationDirection } from '../types';
 
 /**
  * Converts a 0-based column index to Excel letter format (0 -> A, 25 -> Z, 26 -> AA)
@@ -194,137 +194,483 @@ export const getNextCellInSelection = (
 const formatterCache = new Map<string, Intl.NumberFormat>();
 const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
-const getFormatter = (type: string, decimals: number, currency: string = 'USD'): Intl.NumberFormat => {
-    const key = `${type}:${decimals}:${currency}`;
-    if (!formatterCache.has(key)) {
-        const options: Intl.NumberFormatOptions = {
-            minimumFractionDigits: decimals,
-            maximumFractionDigits: decimals
-        };
-        
-        if (type === 'currency' || type === 'accounting') {
-            options.style = 'currency';
-            options.currency = currency;
-            if (type === 'accounting') {
-                options.currencySign = 'accounting';
-            }
-        } else if (type === 'percent') {
-            options.style = 'percent';
-        } else if (type === 'scientific') {
-            options.notation = 'scientific';
-        }
-        // 'comma' uses default decimal formatting
+export const normalizeFormatLocale = (locale?: string): string => {
+  if (!locale || locale === 'en-US') return 'en-US';
+  if (locale === 'en-UK') return 'en-GB';
+  return locale;
+};
 
+const getFormatter = (
+  type: string,
+  decimals: number,
+  currency: string = 'USD',
+  locale: string = 'en-US',
+  useGrouping: boolean = true
+): Intl.NumberFormat => {
+  const safeLocale = normalizeFormatLocale(locale);
+  const key = `${type}:${decimals}:${currency}:${safeLocale}:${useGrouping}`;
+  if (!formatterCache.has(key)) {
+    const options: Intl.NumberFormatOptions = {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+      useGrouping,
+    };
+
+    if ((type === 'currency' || type === 'accounting') && currency) {
+      options.style = 'currency';
+      options.currency = currency;
+      if (type === 'accounting') {
+        options.currencySign = 'accounting';
+      }
+    } else if (type === 'percent') {
+      options.style = 'percent';
+    } else if (type === 'scientific') {
+      options.notation = 'scientific';
+    }
+
+    try {
+      formatterCache.set(key, new Intl.NumberFormat(safeLocale, options));
+    } catch {
+      if (options.style === 'currency') {
+        options.currency = 'USD';
         try {
-            formatterCache.set(key, new Intl.NumberFormat('en-US', options));
-        } catch (e) {
-            console.warn(`Formatting error for key "${key}":`, e);
-            // Fallback for invalid currency codes
-            if (options.style === 'currency') {
-                options.currency = 'USD';
-                try {
-                    formatterCache.set(key, new Intl.NumberFormat('en-US', options));
-                } catch {
-                    // Total fallback if even USD fails (unlikely)
-                    formatterCache.set(key, new Intl.NumberFormat('en-US'));
-                }
-            } else {
-                formatterCache.set(key, new Intl.NumberFormat('en-US'));
-            }
+          formatterCache.set(key, new Intl.NumberFormat('en-US', options));
+        } catch {
+          formatterCache.set(key, new Intl.NumberFormat('en-US'));
         }
+      } else {
+        formatterCache.set(key, new Intl.NumberFormat('en-US'));
+      }
     }
-    return formatterCache.get(key)!;
+  }
+  return formatterCache.get(key)!;
 };
 
-const getDateFormatter = (type: 'shortDate' | 'longDate' | 'time'): Intl.DateTimeFormat => {
-    const key = type;
-    if (!dateTimeFormatterCache.has(key)) {
-        const options: Intl.DateTimeFormatOptions = {};
-        if (type === 'shortDate') {
-            options.month = 'numeric';
-            options.day = 'numeric';
-            options.year = 'numeric';
-        } else if (type === 'longDate') {
-            options.weekday = 'long';
-            options.month = 'long';
-            options.day = 'numeric';
-            options.year = 'numeric';
-        } else if (type === 'time') {
-            options.hour = 'numeric';
-            options.minute = 'numeric';
-            options.second = 'numeric';
-        }
-        dateTimeFormatterCache.set(key, new Intl.DateTimeFormat('en-US', options));
+const getDateFormatter = (
+  type: 'shortDate' | 'longDate' | 'monthDay' | 'dateTime' | 'time' | 'time24',
+  locale: string = 'en-US'
+): Intl.DateTimeFormat => {
+  const safeLocale = normalizeFormatLocale(locale);
+  const key = `${type}:${safeLocale}`;
+  if (!dateTimeFormatterCache.has(key)) {
+    const options: Intl.DateTimeFormatOptions = {};
+    if (type === 'shortDate') {
+      options.month = 'numeric';
+      options.day = 'numeric';
+      options.year = 'numeric';
+    } else if (type === 'longDate') {
+      options.weekday = 'long';
+      options.month = 'long';
+      options.day = 'numeric';
+      options.year = 'numeric';
+    } else if (type === 'monthDay') {
+      options.month = 'numeric';
+      options.day = 'numeric';
+    } else if (type === 'dateTime') {
+      options.month = 'numeric';
+      options.day = 'numeric';
+      options.year = '2-digit';
+      options.hour = 'numeric';
+      options.minute = '2-digit';
+      options.hour12 = true;
+    } else if (type === 'time') {
+      options.hour = 'numeric';
+      options.minute = '2-digit';
+      options.second = '2-digit';
+      options.hour12 = true;
+    } else if (type === 'time24') {
+      options.hour = '2-digit';
+      options.minute = '2-digit';
+      options.hour12 = false;
     }
-    return dateTimeFormatterCache.get(key)!;
+    try {
+      dateTimeFormatterCache.set(key, new Intl.DateTimeFormat(safeLocale, options));
+    } catch {
+      dateTimeFormatterCache.set(key, new Intl.DateTimeFormat('en-US', options));
+    }
+  }
+  return dateTimeFormatterCache.get(key)!;
 };
 
-// Excel Serial Date Conversion (1 = 1900-01-01)
-// JS uses 1970-01-01. The diff is roughly 25569 days.
-const excelDateToJSDate = (serial: number) => {
-   // Adjust for Excel leap year bug and timezone (simplistic approach for visual parity)
-   const utc_days  = Math.floor(serial - 25569);
-   const utc_value = utc_days * 86400;
-   const date_info = new Date(utc_value * 1000);
-   // Adding timezone offset to force "local" appearance matching input usually
-   return new Date(date_info.getTime() + date_info.getTimezoneOffset() * 60 * 1000);
+// Excel Serial Date Conversion preserving fractional time (1 = 1900-01-01)
+const excelDateToJSDate = (serial: number): Date => {
+  const wholeDays = Math.floor(serial);
+  const fracDay = serial - wholeDays;
+  const totalSeconds = Math.round(fracDay * 86400);
+  const utcMs = (wholeDays - 25569) * 86400 * 1000 + totalSeconds * 1000;
+  const dateInfo = new Date(utcMs);
+  return new Date(dateInfo.getTime() + dateInfo.getTimezoneOffset() * 60 * 1000);
+};
+
+const formatFractionValue = (num: number, precision: number = 2): string => {
+  if (!Number.isFinite(num)) return String(num);
+  const sign = num < 0 ? '-' : '';
+  const abs = Math.abs(num);
+  const whole = Math.floor(abs);
+  const frac = abs - whole;
+  if (frac < 1e-6) return `${sign}${whole}`;
+
+  // Fixed denominators (e.g. 2, 4, 8, 16, 10, 100) vs max-digit mode (1, 2, 3)
+  if ([2, 4, 8, 16, 10, 100].includes(precision)) {
+    const den = precision;
+    const numer = Math.round(frac * den);
+    if (numer === 0) return `${sign}${whole}`;
+    if (numer === den) return `${sign}${whole + 1}`;
+    const prefix = whole > 0 ? `${whole} ` : '';
+    return `${sign}${prefix}${numer}/${den}`;
+  }
+
+  const maxDen = precision === 1 ? 9 : precision === 3 ? 999 : 99;
+  let bestNumer = 1;
+  let bestDenom = 1;
+  let minErr = Math.abs(frac - 1);
+
+  for (let d = 1; d <= maxDen; d++) {
+    const n = Math.round(frac * d);
+    const err = Math.abs(frac - n / d);
+    if (err < minErr - 1e-10) {
+      minErr = err;
+      bestNumer = n;
+      bestDenom = d;
+      if (err < 1e-7) break;
+    }
+  }
+
+  if (bestNumer === 0) return `${sign}${whole}`;
+  if (bestNumer === bestDenom) return `${sign}${whole + 1}`;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const div = gcd(bestNumer, bestDenom);
+  const n = bestNumer / div;
+  const d = bestDenom / div;
+  const prefix = whole > 0 ? `${whole} ` : '';
+  return `${sign}${prefix}${n}/${d}`;
+};
+
+const splitCustomSections = (formatStr: string): string[] => {
+  const sections: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < formatStr.length; i++) {
+    const ch = formatStr[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      cur += ch;
+    } else if (ch === ';' && !inQuotes) {
+      sections.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  sections.push(cur);
+  return sections;
+};
+
+const formatCustomPattern = (
+  rawValue: string,
+  num: number | null,
+  formatStr: string,
+  locale: string
+): { text: string; isNegativeRed: boolean } => {
+  const sections = splitCustomSections(formatStr);
+  if (num === null) {
+    const textSec = sections[3] || sections[0] || '@';
+    const isRed = /\[red\]/i.test(textSec);
+    const cleaned = textSec.replace(/\[[^\]]+\]/g, '').replace(/"([^"]*)"/g, '$1');
+    return {
+      text: cleaned.includes('@') ? cleaned.replace(/@/g, rawValue) : rawValue,
+      isNegativeRed: isRed,
+    };
+  }
+
+  const isNeg = num < 0;
+  const isZero = num === 0;
+  let sec = sections[0] || 'General';
+  if (isNeg && sections[1]) sec = sections[1];
+  else if (isZero && sections[2]) sec = sections[2];
+
+  const isNegativeRed = /\[red\]/i.test(sec);
+  // Strip color/condition brackets like [Red], [Blue], [$-409]
+  let pattern = sec.replace(/\[[^\]]+\]/g, '').trim();
+  if (!pattern || /^general$/i.test(pattern)) {
+    return { text: String(num), isNegativeRed };
+  }
+  if (pattern === '@') {
+    return { text: rawValue, isNegativeRed };
+  }
+
+  // Date/time token check
+  if (/(yyyy|yy|mm|dd|hh|ss|am\/pm|h:mm)/i.test(pattern)) {
+    const d = excelDateToJSDate(num);
+    if (!Number.isNaN(d.getTime())) {
+      const pad2 = (n: number) => String(n).padStart(2, '0');
+      const yyyy = String(d.getFullYear());
+      const yy = yyyy.slice(-2);
+      const m = d.getMonth() + 1;
+      const mm = pad2(m);
+      const dd = pad2(d.getDate());
+      const day = String(d.getDate());
+      const h24 = d.getHours();
+      const use12h = /am\/pm/i.test(pattern);
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      const hh = pad2(use12h ? h12 : h24);
+      const h = String(use12h ? h12 : h24);
+      const min = pad2(d.getMinutes());
+      const ss = pad2(d.getSeconds());
+      const ampm = h24 >= 12 ? 'PM' : 'AM';
+
+      let out = pattern.replace(/"([^"]*)"/g, '$1');
+      out = out.replace(/AM\/PM/gi, ampm);
+      out = out.replace(/yyyy/gi, yyyy).replace(/yy/gi, yy);
+      out = out.replace(/mmmm/gi, d.toLocaleString(normalizeFormatLocale(locale), { month: 'long' }));
+      out = out.replace(/mmm/gi, d.toLocaleString(normalizeFormatLocale(locale), { month: 'short' }));
+      // Disambiguate mm (minutes after : vs month)
+      out = out.replace(/:mm/gi, `:${min}`).replace(/mm:/gi, `${min}:`);
+      out = out.replace(/\bmm\b/gi, mm).replace(/\bm\b/gi, String(m));
+      out = out.replace(/\bdd\b/gi, dd).replace(/\bd\b/gi, day);
+      out = out.replace(/\bhh\b/gi, hh).replace(/\bh\b/gi, h);
+      out = out.replace(/\bss\b/gi, ss);
+      return { text: out, isNegativeRed };
+    }
+  }
+
+  // Numeric pattern
+  const hasExplicitNegSection = Boolean(isNeg && sections[1]);
+  const workNum = hasExplicitNegSection ? Math.abs(num) : num;
+  const hasPercent = pattern.includes('%');
+  const scaled = hasPercent ? workNum * 100 : workNum;
+  const isSci = /E[+-]0+/i.test(pattern);
+
+  // Extract literals from pattern outside numeric placeholders
+  const unquoted = pattern.replace(/"([^"]*)"/g, '$1');
+  const decMatch = unquoted.match(/\.([0#]+)/);
+  const decimals = decMatch ? decMatch[1].length : 0;
+  const useGrouping = /[#0],[#0]/.test(unquoted);
+
+  let coreFormatted: string;
+  if (isSci) {
+    coreFormatted = Math.abs(scaled).toExponential(decimals).replace('e', 'E');
+    if (scaled < 0 && !hasExplicitNegSection) coreFormatted = `-${coreFormatted}`;
+  } else {
+    coreFormatted = getFormatter('number', decimals, 'USD', locale, useGrouping).format(
+      hasExplicitNegSection ? Math.abs(scaled) : scaled
+    );
+  }
+
+  // Replace the numeric placeholder block with formatted digits while preserving prefix/suffix currency/parens
+  const numTokenRe = /[#0,]+(?:\.[0#]+)?(?:E[+-]0+)?/i;
+  if (numTokenRe.test(unquoted)) {
+    // Handle leading minus if negative is not handled by parens or explicit negative section
+    const hasParens = /\([^)]*[#0]/.test(unquoted);
+    if (hasParens) {
+      coreFormatted = getFormatter('number', decimals, 'USD', locale, useGrouping).format(Math.abs(scaled));
+    }
+    const text = unquoted.replace(numTokenRe, coreFormatted);
+    return { text, isNegativeRed };
+  }
+
+  return { text: coreFormatted, isNegativeRed };
+};
+
+export interface FormattedCellResult {
+  text: string;
+  isNegativeRed: boolean;
+}
+
+const STRICT_NUMERIC_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+/**
+ * Formats a cell value and returns styling metadata (e.g. red negative formatting).
+ */
+export const formatCellValueWithMeta = (value: string, style: CellStyle = {}): FormattedCellResult => {
+  if (!value || value === '#ERR' || value.startsWith('#')) {
+    return { text: value, isNegativeRed: false };
+  }
+
+  if (style.format === 'text') {
+    return { text: value, isNegativeRed: false };
+  }
+
+  const trimmed = value.trim();
+  const locale = normalizeFormatLocale(style.locale);
+  const isNumeric = STRICT_NUMERIC_RE.test(trimmed);
+  const num = isNumeric ? Number(trimmed) : NaN;
+
+  if (style.format === 'custom' && style.formatString) {
+    return formatCustomPattern(value, isNumeric && !Number.isNaN(num) ? num : null, style.formatString, locale);
+  }
+
+  if ((!style.format || style.format === 'general') && /^[a-zA-Z\s]+$/.test(value)) {
+    return { text: value, isNegativeRed: false };
+  }
+
+  if (!isNumeric || Number.isNaN(num)) {
+    return { text: value, isNegativeRed: false };
+  }
+
+  const decimals = style.decimalPlaces ?? 2;
+  const hasExplicitEmptyCurrency = style.currencySymbol === '';
+  const currency = style.currencySymbol || 'USD';
+  const negFmt = style.negativeFormat || 'minus';
+
+  const applyNegativeRule = (formattedAbs: string): FormattedCellResult => {
+    if (num >= 0) return { text: formattedAbs, isNegativeRed: false };
+    switch (negFmt) {
+      case 'red':
+        return { text: formattedAbs, isNegativeRed: true };
+      case 'parens':
+        return { text: `(${formattedAbs})`, isNegativeRed: false };
+      case 'redParens':
+        return { text: `(${formattedAbs})`, isNegativeRed: true };
+      case 'minus':
+      default:
+        return { text: `-${formattedAbs}`, isNegativeRed: false };
+    }
+  };
+
+  switch (style.format) {
+    case 'currency': {
+      const absFormatted = hasExplicitEmptyCurrency
+        ? getFormatter('comma', decimals, '', locale, true).format(Math.abs(num))
+        : getFormatter('currency', decimals, currency, locale, true).format(Math.abs(num));
+      return applyNegativeRule(absFormatted);
+    }
+    case 'accounting': {
+      const text = hasExplicitEmptyCurrency
+        ? getFormatter('comma', decimals, '', locale, true).format(num)
+        : getFormatter('accounting', decimals, currency, locale, true).format(num);
+      return { text, isNegativeRed: false };
+    }
+    case 'comma':
+    case 'number': {
+      const useGrouping = style.format === 'comma';
+      const absFormatted = getFormatter('number', decimals, '', locale, useGrouping).format(Math.abs(num));
+      return applyNegativeRule(absFormatted);
+    }
+    case 'percent':
+      return {
+        text: getFormatter('percent', decimals, '', locale, true).format(num),
+        isNegativeRed: false,
+      };
+    case 'scientific':
+      return {
+        text: getFormatter('scientific', decimals, '', locale, false).format(num),
+        isNegativeRed: false,
+      };
+    case 'isoDate': {
+      const date = excelDateToJSDate(num);
+      if (Number.isNaN(date.getTime())) return { text: value, isNegativeRed: false };
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return { text: `${y}-${m}-${d}`, isNegativeRed: false };
+    }
+    case 'shortDate':
+    case 'longDate':
+    case 'monthDay':
+    case 'dateTime':
+    case 'time':
+    case 'time24': {
+      const date = excelDateToJSDate(num);
+      if (Number.isNaN(date.getTime())) return { text: value, isNegativeRed: false };
+      return { text: getDateFormatter(style.format, locale).format(date), isNegativeRed: false };
+    }
+    case 'fraction':
+      return {
+        text: formatFractionValue(num, style.fractionDigits ?? 2),
+        isNegativeRed: false,
+      };
+    default:
+      return { text: value, isNegativeRed: false };
+  }
 };
 
 /**
  * Formats a cell value based on its style configuration
  */
 export const formatCellValue = (value: string, style: CellStyle = {}): string => {
-  if (!value || value === '#ERR') return value;
-  
-  if (style.format === 'text') return value;
-  
-  // Quick check for simple text to avoid parseFloat overhead unless we are doing numeric formatting
-  if (!style.format && /^[a-zA-Z\s]+$/.test(value)) return value;
+  return formatCellValueWithMeta(value, style).text;
+};
 
-  const num = parseFloat(value);
-  if (isNaN(num)) return value;
-
-  const decimals = style.decimalPlaces ?? 2;
-  const currency = style.currencySymbol || 'USD';
-
-  switch (style.format) {
-    case 'currency':
-      return getFormatter('currency', decimals, currency).format(num);
-    case 'accounting':
-      return getFormatter('accounting', decimals, currency).format(num);
-    case 'comma':
-      return getFormatter('comma', decimals).format(num);
-    case 'percent':
-      return getFormatter('percent', decimals).format(num);
-    case 'scientific':
-      return getFormatter('scientific', decimals).format(num);
-    case 'number':
-        // Standard number format with separators
-      return new Intl.NumberFormat('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(num);
-    case 'shortDate':
-    case 'longDate':
-    case 'time':
-        // Heuristic: If number is > 59 (post-1900 bug), treat as date serial
-        // If it's small, it might just be a number, but if user forces Date format, we try to date-ify it.
-        const date = excelDateToJSDate(num);
-        if (date.toString() === 'Invalid Date') return value;
-        return getDateFormatter(style.format).format(date);
-    case 'fraction':
-        // Simple fraction approximation (e.g. 0.25 -> 1/4)
-        // For MVP, just showing decimal or simple logic
-        const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
-        const len = num.toString().length - 2;
-        let denominator = Math.pow(10, len);
-        let numerator = num * denominator;
-        const divisor = gcd(numerator, denominator);
-        numerator /= divisor;
-        denominator /= divisor;
-        if (denominator === 1) return String(numerator);
-        if (denominator > 1000) return num.toFixed(decimals); // fallback if too complex
-        return `${Math.floor(numerator)}/${Math.floor(denominator)}`; 
+/**
+ * Returns deterministic CSS properties for Excel-style fill patterns.
+ */
+export const getFillPatternCss = (
+  fillPattern?: FillPatternType | string,
+  fillPatternColor?: string
+): Record<string, string> => {
+  if (!fillPattern || fillPattern === 'none') return {};
+  const c = !fillPatternColor || fillPatternColor === 'automatic' ? '#0f172a' : fillPatternColor;
+  switch (fillPattern) {
+    case 'solid':
+      return { backgroundColor: c };
+    case '75_gray':
+      return { backgroundImage: `radial-gradient(${c} 1.5px, transparent 0)`, backgroundSize: '3px 3px' };
+    case '50_gray':
+      return { backgroundImage: `radial-gradient(${c} 1px, transparent 0)`, backgroundSize: '3px 3px' };
+    case '25_gray':
+      return { backgroundImage: `radial-gradient(${c} 1px, transparent 0)`, backgroundSize: '5px 5px' };
+    case 'horiz_stripe':
+      return {
+        backgroundImage: `linear-gradient(0deg, ${c} 25%, transparent 25%, transparent 50%, ${c} 50%, ${c} 75%, transparent 75%, transparent)`,
+        backgroundSize: '4px 4px',
+      };
+    case 'vert_stripe':
+      return {
+        backgroundImage: `linear-gradient(90deg, ${c} 25%, transparent 25%, transparent 50%, ${c} 50%, ${c} 75%, transparent 75%, transparent)`,
+        backgroundSize: '4px 4px',
+      };
+    case 'rev_diag_stripe':
+      return { backgroundImage: `repeating-linear-gradient(45deg, ${c}, ${c} 1px, transparent 1px, transparent 4px)` };
+    case 'diag_stripe':
+      return { backgroundImage: `repeating-linear-gradient(-45deg, ${c}, ${c} 1px, transparent 1px, transparent 4px)` };
+    case 'diag_cross':
+      return {
+        backgroundImage: `linear-gradient(45deg, ${c} 25%, transparent 25%, transparent 75%, ${c} 75%, ${c}), linear-gradient(-45deg, ${c} 25%, transparent 25%, transparent 75%, ${c} 75%, ${c})`,
+        backgroundSize: '4px 4px',
+      };
+    case 'thick_diag_cross':
+      return {
+        backgroundImage: `linear-gradient(45deg, ${c} 35%, transparent 35%, transparent 65%, ${c} 65%, ${c}), linear-gradient(-45deg, ${c} 35%, transparent 35%, transparent 65%, ${c} 65%, ${c})`,
+        backgroundSize: '6px 6px',
+      };
+    case 'thin_horiz_stripe':
+      return { backgroundImage: `linear-gradient(0deg, ${c} 1px, transparent 1px)`, backgroundSize: '100% 3px' };
+    case 'thin_vert_stripe':
+      return { backgroundImage: `linear-gradient(90deg, ${c} 1px, transparent 1px)`, backgroundSize: '3px 100%' };
+    case 'thin_rev_diag_stripe':
+      return { backgroundImage: `repeating-linear-gradient(45deg, ${c}, ${c} 0.5px, transparent 0.5px, transparent 4px)` };
+    case 'thin_diag_stripe':
+      return { backgroundImage: `repeating-linear-gradient(-45deg, ${c}, ${c} 0.5px, transparent 0.5px, transparent 4px)` };
+    case 'thin_horiz_cross':
+      return {
+        backgroundImage: `linear-gradient(${c} 1px, transparent 1px), linear-gradient(90deg, ${c} 1px, transparent 1px)`,
+        backgroundSize: '4px 4px',
+      };
+    case 'thin_diag_cross':
+      return {
+        backgroundImage: `linear-gradient(45deg, ${c} 0.5px, transparent 0.5px), linear-gradient(-45deg, ${c} 0.5px, transparent 0.5px)`,
+        backgroundSize: '6px 6px',
+      };
     default:
-      return value;
+      return {};
   }
+};
+
+export const isCellLockedOnProtectedSheet = (
+  isSheetProtected: boolean | undefined,
+  style: CellStyle | undefined
+): boolean => {
+  if (!isSheetProtected) return false;
+  return style?.protection?.locked !== false;
+};
+
+export const isFormulaHiddenOnProtectedSheet = (
+  isSheetProtected: boolean | undefined,
+  style: CellStyle | undefined
+): boolean => {
+  if (!isSheetProtected) return false;
+  return Boolean(style?.protection?.hidden);
 };
 
 /**

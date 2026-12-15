@@ -118,10 +118,18 @@ export const calculatePosition = (
             maxHeight = availableAbove;
             const effectiveHeight = Math.min(measuredHeight, availableAbove);
             top = Math.max(viewportPadding, triggerRect.top - finalGap - effectiveHeight);
-            // If trigger was near top and content still hits top boundary, shrink maxHeight to stay clear of trigger
-            if (top + availableAbove > triggerRect.top - finalGap) {
-                maxHeight = Math.max(48, triggerRect.top - finalGap - top);
-            }
+            // Bottom-anchor offset lets upward popovers expand cleanly to full content height up to maxHeight
+            const bottom = Math.max(viewportPadding, windowHeight - triggerRect.top + finalGap);
+
+            return {
+                top: Math.round(top),
+                bottom: Math.round(bottom),
+                left: Math.round(left),
+                maxHeight: Math.round(maxHeight),
+                transformOrigin: `${transformOriginY} ${transformOriginX}`,
+                width: Math.round(finalWidth),
+                placement,
+            };
         } else {
             placement = 'bottom';
             transformOriginY = 'top';
@@ -245,6 +253,7 @@ const isPositionNearlyEqual = (a: PositionState | null, b: PositionState): boole
         a.transformOrigin === b.transformOrigin &&
         a.width === b.width &&
         Math.abs((a.top ?? 0) - (b.top ?? 0)) <= 0.5 &&
+        Math.abs((a.bottom ?? -1) - (b.bottom ?? -1)) <= 0.5 &&
         Math.abs((a.left ?? 0) - (b.left ?? 0)) <= 0.5 &&
         Math.abs(a.maxHeight - b.maxHeight) <= 0.5
     );
@@ -279,8 +288,8 @@ export function useSmartPosition(
                 : ({ width: options?.fixedWidth || 220, height: 220 } as DOMRect);
 
             const contentRect = {
-                width: rawRect.width || options?.fixedWidth || 220,
-                height: rawRect.height || 220,
+                width: Math.max(rawRect.width, hasContent ? contentRef.current!.offsetWidth : 0) || options?.fixedWidth || 220,
+                height: Math.max(rawRect.height, hasContent ? contentRef.current!.offsetHeight : 0) || 220,
             };
 
             const pos = calculatePosition(

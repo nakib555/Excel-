@@ -11,7 +11,8 @@ const CellsGroup: React.FC<TabProps> = memo((props) => {
       onDeleteRow, onDeleteColumn, onDeleteSheet, onDeleteCells,
       onFormatRowHeight, onFormatColWidth, onAutoFitRowHeight, onAutoFitColWidth,
       onHideRow, onHideCol, onUnhideRow, onUnhideCol,
-      onRenameSheet, onMoveCopySheet, onProtectSheet, onLockCell, onOpenFormatDialog
+      onRenameSheet, onMoveCopySheet, onProtectSheet, onLockCell, onOpenFormatDialog,
+      isSheetProtected, currentStyle
   } = props;
 
   return (
@@ -43,6 +44,8 @@ const CellsGroup: React.FC<TabProps> = memo((props) => {
                 onProtectSheet={onProtectSheet}
                 onLockCell={onLockCell}
                 onOpenFormatDialog={onOpenFormatDialog}
+                isSheetProtected={isSheetProtected}
+                isCellLocked={currentStyle?.protection?.locked !== false}
             />
         </div>
     </RibbonGroup>

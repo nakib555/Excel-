@@ -48,7 +48,9 @@ import {
   removeFormulaReferenceSpan,
   toggleRefAbsolutismAtCursor,
   formatAbsolutismLabel,
-  validateFormulaFormat,
+  filterLiveFormulaDiagnostics,
+  shouldSuppressLiveFormulaError,
+  isIncompleteFormula,
   explainFormulaError,
   parseCellId,
   getCellId,
@@ -89,6 +91,9 @@ interface MobileCellEditorSheetProps {
   onLiveEditChange?: (edit: MobileLiveEdit | null) => void;
   handedOffLiveEdit?: MobileLiveEdit | null;
   guardPulseCount?: number;
+  isCellLocked?: boolean;
+  isFormulaHidden?: boolean;
+  onBlockedProtectedCell?: () => void;
 }
 
 const OPERATOR_CHIPS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
@@ -137,15 +142,20 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
   onLiveEditChange,
   handedOffLiveEdit = null,
   guardPulseCount = 0,
+  isCellLocked = false,
+  isFormulaHidden = false,
+  onBlockedProtectedCell,
 }) => {
+  const shouldHideFormula = Boolean(isFormulaHidden && rawValue.startsWith('='));
+  const safeInitialRaw = shouldHideFormula ? '' : rawValue;
   const initialHandoff =
-    handedOffLiveEdit && handedOffLiveEdit.cellId === cellId ? handedOffLiveEdit : null;
+    !shouldHideFormula && handedOffLiveEdit && handedOffLiveEdit.cellId === cellId ? handedOffLiveEdit : null;
   const initialDraftValue = initialHandoff
     ? initialHandoff.draft
-    : formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
+    : !shouldHideFormula && formulaSession && formulaSession.source === 'mobile' && formulaSession.cellId === cellId
     ? formulaSession.draft
-    : rawValue;
-  const initialBaselineValue = initialHandoff ? initialHandoff.initialValue : rawValue;
+    : safeInitialRaw;
+  const initialBaselineValue = initialHandoff ? initialHandoff.initialValue : safeInitialRaw;
 
   const [draft, setDraft] = useState(initialDraftValue);
   const [baselineValue, setBaselineValue] = useState(initialBaselineValue);
@@ -352,21 +362,36 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     [cellId, onFormulaSessionChange]
   );
 
+  const isDirty = draft !== baselineValue;
+
+  const isDraftIncomplete = useMemo(
+    () => draft.startsWith('=') && isIncompleteFormula(draft),
+    [draft]
+  );
+
   const livePreview = useMemo(() => {
     if (!draft.startsWith('=')) return null;
-    return previewFormulaInHF(draft, activeSheetName);
+    const preview = previewFormulaInHF(draft, activeSheetName);
+    if (preview && shouldSuppressLiveFormulaError(draft, true, preview.isError)) {
+      return null;
+    }
+    return preview;
   }, [draft, activeSheetName]);
 
-  const formulaDiagnostics = useMemo(() => validateFormulaFormat(draft), [draft]);
+  const formulaDiagnostics = useMemo(
+    () => filterLiveFormulaDiagnostics(draft, { isEditing: true, isPicking: isPickingOnGrid }),
+    [draft, isPickingOnGrid]
+  );
   const primaryDiagnostic = formulaDiagnostics[0] ?? null;
 
   const errorExplanation = useMemo(() => {
+    if (isDraftIncomplete) return null;
     if (livePreview?.isError) return explainFormulaError(livePreview.value);
-    if (draft.startsWith('=') && calculatedValue) {
+    if (draft.startsWith('=') && !isDirty && calculatedValue) {
       return explainFormulaError(calculatedValue);
     }
     return null;
-  }, [livePreview, draft, calculatedValue]);
+  }, [isDraftIncomplete, livePreview, draft, isDirty, calculatedValue]);
 
   const activeFnHelp = useMemo(() => getActiveFunctionContext(draft, cursorPos), [draft, cursorPos]);
 
@@ -422,8 +447,6 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
 
     return null;
   }, [cellId, cells]);
-
-  const isDirty = draft !== baselineValue;
 
   const insertToken = (token: string) => {
     const el = inputRef.current;
@@ -593,6 +616,10 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
   };
 
   const commit = (move?: 'down' | 'right') => {
+    if (isCellLocked) {
+      onBlockedProtectedCell?.();
+      return;
+    }
     const finalVal = draft.startsWith('=') ? autoCloseFormulaParens(draft) : draft;
     const accepted = onSave(cellId, finalVal);
     if (accepted === false) {
@@ -716,10 +743,10 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     : activeView === 'functions'
     ? 'h-[40dvh] min-h-[220px] max-h-[340px]'
     : isPickingOnGrid
-    ? 'h-auto max-h-[265px]'
+    ? 'h-auto max-h-[210px]'
     : isCompactKeyboardViewport
-    ? 'h-auto max-h-[245px]'
-    : 'h-auto min-h-[176px] max-h-[300px]';
+    ? 'h-auto max-h-[220px]'
+    : 'h-auto min-h-[172px] max-h-[290px]';
 
   const dragControls = useDragControls();
 
@@ -776,8 +803,12 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
               <span className="text-xs font-mono text-slate-600 truncate">
                 {draft || <span className="text-slate-400 italic">empty</span>}
               </span>
+            ) : isDraftIncomplete ? (
+              <span className="text-[11px] font-medium text-slate-500 truncate">
+                fx building…
+              </span>
             ) : (
-              (livePreview || (rawValue.startsWith('=') && calculatedValue !== undefined)) && (
+              (livePreview || (!isDirty && rawValue.startsWith('=') && calculatedValue !== undefined)) && (
                 <span
                   className={cn(
                     'text-xs font-mono tabular-nums truncate',
@@ -844,7 +875,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                   <span>{isPickingOnGrid ? 'Picking' : 'Pick'}</span>
                 </button>
 
-                {onToggleStyle && activeView === 'edit' && (
+                {onToggleStyle && activeView === 'edit' && !isPickingOnGrid && (
                   <button
                     type="button"
                     onMouseDown={(e) => e.preventDefault()}
@@ -874,14 +905,16 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                   <span>Peek</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setIsTall((prev) => !prev)}
-                  aria-label={isTall ? 'Compact editor height' : 'Expand editor height'}
-                  className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                >
-                  {isTall ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-                </button>
+                {!isPickingOnGrid && (
+                  <button
+                    type="button"
+                    onClick={() => setIsTall((prev) => !prev)}
+                    aria-label={isTall ? 'Compact editor height' : 'Expand editor height'}
+                    className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+                  >
+                    {isTall ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  </button>
+                )}
               </>
             )}
 
@@ -912,9 +945,9 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="flex-1 min-h-0 flex flex-col overflow-hidden"
           >
-            {/* Top Text & Formatting Controls Strip */}
+            {/* Top Text & Formatting Controls Strip (hidden during Pick mode to maximize sheet view) */}
             <AnimatePresence initial={false}>
-              {onToggleStyle && activeView === 'edit' && showFormattingToolbar && (
+              {onToggleStyle && activeView === 'edit' && showFormattingToolbar && !isPickingOnGrid && (
                 <motion.div
                   key="mobile-editor-format-strip"
                   initial={{ opacity: 0, height: 0 }}
@@ -1406,8 +1439,22 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                 <textarea
                   ref={inputRef}
                   aria-label="Cell formula or value"
+                  readOnly={isCellLocked || shouldHideFormula}
+                  placeholder={
+                    shouldHideFormula
+                      ? 'Formula hidden on protected sheet'
+                      : isCellLocked
+                      ? 'Cell is locked on protected sheet'
+                      : 'Enter value or =formula...'
+                  }
                   value={draft}
-                  onClick={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
+                  onClick={(e) => {
+                    if (isCellLocked) {
+                      onBlockedProtectedCell?.();
+                      return;
+                    }
+                    setCursorPos(e.currentTarget.selectionStart ?? draft.length);
+                  }}
                   onKeyUp={(e) => setCursorPos(e.currentTarget.selectionStart ?? draft.length)}
                   onKeyDown={(e) => {
                     if (e.key === 'F4' && draft.startsWith('=')) {
@@ -1417,6 +1464,10 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                     }
                     if (e.key === 'Enter' && e.altKey) {
                       e.preventDefault();
+                      if (isCellLocked) {
+                        onBlockedProtectedCell?.();
+                        return;
+                      }
                       const el = e.currentTarget;
                       const start = el.selectionStart ?? draft.length;
                       const end = el.selectionEnd ?? start;
@@ -1443,13 +1494,16 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                     }
                   }}
                   onChange={(e) => {
+                    if (isCellLocked) {
+                      onBlockedProtectedCell?.();
+                      return;
+                    }
                     const next = e.target.value;
                     const pos = e.target.selectionStart ?? next.length;
                     setDraft(next);
                     setCursorPos(pos);
                     publishSession(next, pos, isPickingOnGrid);
                   }}
-                  placeholder="Enter value or =formula..."
                   className={cn(
                     'w-full flex-1 p-2.5 bg-slate-50/70 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:border-[#107c41] focus:ring-2 focus:ring-[#107c41]/15 outline-none resize-none leading-relaxed',
                     isCompactKeyboardViewport ? 'min-h-[48px]' : 'min-h-[56px]'

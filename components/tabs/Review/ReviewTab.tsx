@@ -22,7 +22,14 @@ const AllowEditRanges = lazy(() => import('./Protect/AllowEditRanges'));
 const UnshareWorkbook = lazy(() => import('./Protect/UnshareWorkbook'));
 const HideInk = lazy(() => import('./Ink/HideInk'));
 
-const ReviewTab: React.FC<TabProps> = ({ onInsertComment, onDeleteComment }) => {
+const ReviewTab: React.FC<TabProps> = ({
+  onInsertComment,
+  onDeleteComment,
+  onProtectSheet,
+  onProtectWorkbook,
+  isSheetProtected,
+  isWorkbookProtected,
+}) => {
   return (
     <motion.div 
         initial={{ opacity: 0 }}
@@ -75,8 +82,8 @@ const ReviewTab: React.FC<TabProps> = ({ onInsertComment, onDeleteComment }) => 
         <Suspense fallback={<GroupSkeleton width={180} />}>
             <RibbonGroup label="Protect">
                 <div className="flex items-center gap-1 h-full">
-                    <ProtectSheet />
-                    <ProtectWorkbook />
+                    <ProtectSheet onProtectSheet={onProtectSheet} isSheetProtected={isSheetProtected} />
+                    <ProtectWorkbook onProtectWorkbook={onProtectWorkbook} isWorkbookProtected={isWorkbookProtected} />
                     <AllowEditRanges />
                     <UnshareWorkbook />
                 </div>

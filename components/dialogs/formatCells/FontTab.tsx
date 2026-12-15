@@ -1,200 +1,441 @@
-
-import React from 'react';
-import { Check, Bold, Italic, Type, Scaling, Underline } from 'lucide-react';
+import React, { useMemo, useState, useRef } from 'react';
+import { Check, Search, Palette } from 'lucide-react';
 import { cn } from '../../../utils';
-import { CellStyle } from '../../../types';
+import { CellStyle, UnderlineStyle } from '../../../types';
 import ModernSelect from './ModernSelect';
+import ScrollableList from './ScrollableList';
 import GroupBox from './GroupBox';
+import {
+  FONT_SIZES,
+  SPREADSHEET_FONTS,
+  STANDARD_COLORS,
+  THEME_COLORS,
+  UNDERLINE_STYLE_OPTIONS,
+} from './constants';
 
 interface FontTabProps {
-    style: CellStyle;
-    onChange: (key: keyof CellStyle, val: any) => void;
-    isMobile: boolean;
+  style: CellStyle;
+  onChange: (key: keyof CellStyle, val: any) => void;
+  isMobile: boolean;
+  sampleValue?: string;
 }
 
-const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile }) => {
-    
-    // Data Sources
-    const FONT_FAMILIES = ['Inter', 'Arial', 'Calibri', 'Times New Roman', 'Courier New', 'Verdana', 'Georgia', 'Trebuchet MS', 'Comic Sans MS'];
-    
-    const FONT_STYLES = [
-        { value: 'Regular', label: 'Regular', bold: false, italic: false, icon: <Type size={14} className="text-slate-400" /> },
-        { value: 'Italic', label: 'Italic', bold: false, italic: true, icon: <Italic size={14} className="text-blue-500" /> },
-        { value: 'Bold', label: 'Bold', bold: true, italic: false, icon: <Bold size={14} className="text-orange-500" /> },
-        { value: 'Bold Italic', label: 'Bold Italic', bold: true, italic: true, icon: <div className="flex"><Bold size={12} className="text-purple-500"/><Italic size={12} className="text-purple-500 -ml-1"/></div> }
-    ];
+const FONT_STYLE_OPTIONS = [
+  { value: 'Regular', label: 'Regular', bold: false, italic: false },
+  { value: 'Italic', label: 'Italic', bold: false, italic: true },
+  { value: 'Bold', label: 'Bold', bold: true, italic: false },
+  { value: 'Bold Italic', label: 'Bold Italic', bold: true, italic: true },
+] as const;
 
-    const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile, sampleValue = '' }) => {
+  const [fontFilter, setFontFilter] = useState('');
+  const [showColorPalette, setShowColorPalette] = useState(false);
+  const nativeColorRef = useRef<HTMLInputElement>(null);
 
-    const UNDERLINE_OPTIONS = [
-        { value: 'none', label: 'None', icon: <div className="w-4 h-0.5 bg-slate-200"></div> },
-        { value: 'single', label: 'Single', icon: <div className="w-4 h-0.5 bg-red-500"></div> },
-        { value: 'double', label: 'Double', icon: <div className="w-4 h-1 border-t border-b border-red-500"></div> },
-        { value: 'single_acc', label: 'Single Accounting', icon: <div className="w-4 h-0.5 bg-blue-500"></div> },
-        { value: 'double_acc', label: 'Double Accounting', icon: <div className="w-4 h-1 border-t border-b border-blue-500"></div> }
-    ];
+  const activeFont = style.fontFamily || 'Calibri';
+  const activeSize = style.fontSize || 11;
+  const currentStyleVal =
+    style.bold && style.italic
+      ? 'Bold Italic'
+      : style.bold
+        ? 'Bold'
+        : style.italic
+          ? 'Italic'
+          : 'Regular';
 
-    // Determine current style value string
-    const currentStyleVal = style.bold && style.italic ? 'Bold Italic' : style.bold ? 'Bold' : style.italic ? 'Italic' : 'Regular';
+  const currentUnderline: UnderlineStyle =
+    style.underlineStyle && style.underlineStyle !== 'none'
+      ? style.underlineStyle
+      : style.underline
+        ? 'single'
+        : 'none';
 
-    const renderOptionWithIcon = (option: any) => (
-        <div className="flex items-center gap-3">
-            <div className="w-5 flex justify-center items-center">{option.icon}</div>
-            <span>{option.label}</span>
+  const filteredFonts = useMemo(() => {
+    const base = SPREADSHEET_FONTS.includes(activeFont)
+      ? SPREADSHEET_FONTS
+      : [activeFont, ...SPREADSHEET_FONTS];
+    if (!fontFilter.trim()) return base;
+    const q = fontFilter.trim().toLowerCase();
+    return base.filter((f) => f.toLowerCase().includes(q));
+  }, [fontFilter, activeFont]);
+
+  const handleStyleSelect = (val: string) => {
+    const match = FONT_STYLE_OPTIONS.find((s) => s.value === val);
+    if (!match) return;
+    onChange('bold', match.bold);
+    onChange('italic', match.italic);
+  };
+
+  const handleUnderlineChange = (val: UnderlineStyle) => {
+    onChange('underlineStyle', val);
+    onChange('underline', val !== 'none');
+  };
+
+  const previewText = sampleValue.trim() || 'AaBbCcYyZz';
+
+  const getUnderlinePreviewStyle = (): React.CSSProperties => {
+    const lineColor = style.color || '#0f172a';
+    switch (currentUnderline) {
+      case 'single':
+        return { textDecorationLine: style.strikethrough ? 'underline line-through' : 'underline' };
+      case 'double':
+        return {
+          textDecorationLine: style.strikethrough ? 'underline line-through' : 'underline',
+          textDecorationStyle: 'double',
+        };
+      case 'singleAccounting':
+        return {
+          borderBottom: `1px solid ${lineColor}`,
+          paddingBottom: '2px',
+          textDecorationLine: style.strikethrough ? 'line-through' : undefined,
+        };
+      case 'doubleAccounting':
+        return {
+          borderBottom: `3px double ${lineColor}`,
+          paddingBottom: '2px',
+          textDecorationLine: style.strikethrough ? 'line-through' : undefined,
+        };
+      case 'none':
+      default:
+        return {
+          textDecorationLine: style.strikethrough ? 'line-through' : undefined,
+        };
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full gap-4 min-h-0">
+      {/* Top Row: Font / Font Style / Size */}
+      <div className={cn('grid gap-3.5', isMobile ? 'grid-cols-1' : 'grid-cols-[1.6fr_1.15fr_0.85fr]')}>
+        {/* Font Family */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11.5px] font-semibold text-slate-600">Font:</span>
+          <div className="relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={fontFilter}
+              onChange={(e) => setFontFilter(e.target.value)}
+              placeholder="Filter typefaces..."
+              className="w-full h-8 pl-8 pr-2.5 text-[12px] bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+            />
+          </div>
+          {isMobile ? (
+            <ModernSelect
+              searchable
+              value={activeFont}
+              options={filteredFonts.map((f) => ({
+                value: f,
+                label: <span style={{ fontFamily: f }}>{f}</span>,
+                searchTerms: f,
+              }))}
+              onChange={(val) => onChange('fontFamily', val)}
+            />
+          ) : (
+            <ScrollableList
+              ariaLabel="Font family"
+              items={filteredFonts}
+              selected={activeFont}
+              onSelect={(val) => onChange('fontFamily', val)}
+              itemStyle={(item) => ({ fontFamily: String(item) })}
+              className="h-[136px]"
+            />
+          )}
         </div>
-    );
 
-    const renderFontFamilyOption = (option: any) => (
-        <div className="flex items-center gap-3">
-            <div className="w-5 h-5 flex items-center justify-center bg-indigo-50 rounded border border-indigo-100">
-                <Type size={12} className="text-indigo-500" />
-            </div>
-            {option.label}
+        {/* Font Style */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11.5px] font-semibold text-slate-600">Font style:</span>
+          <div className="h-8 px-2.5 flex items-center bg-slate-50 border border-slate-200 rounded-lg text-[12px] font-medium text-slate-700">
+            {currentStyleVal}
+          </div>
+          {isMobile ? (
+            <ModernSelect
+              value={currentStyleVal}
+              options={FONT_STYLE_OPTIONS.map((s) => ({
+                value: s.value,
+                label: (
+                  <span style={{ fontWeight: s.bold ? 700 : 400, fontStyle: s.italic ? 'italic' : 'normal' }}>
+                    {s.label}
+                  </span>
+                ),
+              }))}
+              onChange={handleStyleSelect}
+            />
+          ) : (
+            <ScrollableList
+              ariaLabel="Font style"
+              items={FONT_STYLE_OPTIONS.map((s) => ({
+                value: s.value,
+                label: s.label,
+                style: {
+                  fontWeight: s.bold ? 700 : 400,
+                  fontStyle: s.italic ? 'italic' : 'normal',
+                },
+              }))}
+              selected={currentStyleVal}
+              onSelect={handleStyleSelect}
+              className="h-[136px]"
+            />
+          )}
         </div>
-    );
 
-    return (
-        <div className="flex flex-col h-full gap-6 pb-4">
-            {/* Top Section: Font, Style, Size */}
-            <div className={cn("grid gap-4 items-start", isMobile ? "grid-cols-1" : "grid-cols-[2fr_1.5fr_1fr]")}>
-                
-                {/* Font Family */}
-                <div className="flex flex-col gap-2">
-                    <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Typeface</span>
-                    <ModernSelect 
-                        searchable
-                        value={style.fontFamily || 'Inter'}
-                        onChange={(val) => onChange('fontFamily', val)}
-                        options={FONT_FAMILIES.map(f => ({ value: f, label: <span style={{ fontFamily: f }}>{f}</span> }))}
-                        renderOption={renderFontFamilyOption}
-                        placeholder="Select Font"
-                    />
-                </div>
-
-                {/* Font Style */}
-                <div className="flex flex-col gap-2">
-                    <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Style</span>
-                    <ModernSelect 
-                        value={currentStyleVal}
-                        onChange={(val) => {
-                            const match = FONT_STYLES.find(s => s.value === val);
-                            if (match) {
-                                onChange('bold', match.bold);
-                                onChange('italic', match.italic);
-                            }
-                        }}
-                        options={FONT_STYLES.map(s => ({ 
-                            value: s.value, 
-                            label: <span style={{ fontWeight: s.bold ? 'bold' : 'normal', fontStyle: s.italic ? 'italic' : 'normal' }}>{s.label}</span>,
-                            icon: s.icon
-                        }))}
-                        renderOption={renderOptionWithIcon}
-                        placeholder="Select Style"
-                    />
-                </div>
-
-                {/* Font Size */}
-                <div className="flex flex-col gap-2">
-                    <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Size</span>
-                    <ModernSelect 
-                        value={style.fontSize || 11}
-                        onChange={(val) => onChange('fontSize', Number(val))}
-                        options={FONT_SIZES.map(s => ({ 
-                            value: s, 
-                            label: s,
-                            icon: <Scaling size={12} className="text-emerald-500" />
-                        }))}
-                        renderOption={renderOptionWithIcon}
-                        placeholder="Size"
-                    />
-                </div>
-            </div>
-
-            {/* Middle Section: Underline & Color & Effects */}
-            <div className={cn("grid gap-6", isMobile ? "grid-cols-1" : "grid-cols-2")}>
-                
-                <div className="flex flex-col gap-4">
-                    {/* Underline */}
-                    <div className="flex flex-col gap-2">
-                        <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Underline</span>
-                        <ModernSelect 
-                            value={style.underline ? 'single' : 'none'} 
-                            options={UNDERLINE_OPTIONS}
-                            renderOption={renderOptionWithIcon}
-                            onChange={(val) => onChange('underline', val !== 'none')}
-                        />
-                    </div>
-
-                    {/* Color */}
-                    <div className="flex flex-col gap-2">
-                        <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Color</span>
-                        <div className="relative">
-                            <ModernSelect 
-                                value={style.color || '#000000'}
-                                options={[{value: style.color || '#000000', label: 'Current Color', icon: <div className="w-4 h-4 rounded-full border border-slate-200" style={{backgroundColor: style.color || '#000'}}></div>}]} 
-                                renderOption={renderOptionWithIcon}
-                                onChange={() => {}}
-                                className="pointer-events-none opacity-90"
-                            />
-                            {/* Custom Color Trigger Overlay */}
-                            <div className="absolute inset-0 z-10 opacity-0 cursor-pointer">
-                                <input 
-                                    type="color" 
-                                    className="w-full h-full cursor-pointer"
-                                    value={style.color || '#000000'}
-                                    onChange={(e) => onChange('color', e.target.value)}
-                                />
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Effects & Preview */}
-                <div className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-2">
-                        <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider px-1">Effects</span>
-                        <div className="flex flex-col gap-3 py-1">
-                            <label className="flex items-center gap-3 cursor-pointer group select-none">
-                                <div className={cn("w-5 h-5 rounded border-2 flex items-center justify-center transition-all", style.strikethrough ? "bg-rose-500 border-rose-500" : "bg-white border-slate-300 group-hover:border-rose-400")}>
-                                    {style.strikethrough && <Check size={12} className="text-white stroke-[4]" />}
-                                </div>
-                                <span className="text-sm text-slate-700 font-medium">Strikethrough</span>
-                                <input type="checkbox" className="hidden" checked={!!style.strikethrough} onChange={(e) => onChange('strikethrough', e.target.checked)} />
-                            </label>
-                            
-                            <label className="flex items-center gap-3 cursor-not-allowed opacity-50 group select-none" title="Not available">
-                                <div className="w-5 h-5 rounded border-2 border-slate-200 bg-slate-50 flex items-center justify-center"></div>
-                                <span className="text-sm text-slate-500 font-medium">Superscript</span>
-                            </label>
-                            <label className="flex items-center gap-3 cursor-not-allowed opacity-50 group select-none" title="Not available">
-                                <div className="w-5 h-5 rounded border-2 border-slate-200 bg-slate-50 flex items-center justify-center"></div>
-                                <span className="text-sm text-slate-500 font-medium">Subscript</span>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {/* Preview Box */}
-            <GroupBox label="Preview" className="mt-auto">
-                <div className="h-16 flex items-center justify-center overflow-hidden">
-                    <span style={{ 
-                        fontFamily: style.fontFamily || 'Inter',
-                        fontSize: `${Math.min(32, (style.fontSize || 11) * 1.5)}px`,
-                        fontWeight: style.bold ? 'bold' : 'normal',
-                        fontStyle: style.italic ? 'italic' : 'normal',
-                        textDecoration: [
-                            style.underline ? 'underline' : '',
-                            style.strikethrough ? 'line-through' : ''
-                        ].filter(Boolean).join(' '),
-                        color: style.color || '#000000'
-                    }}>
-                        AaBbCcYyZz
-                    </span>
-                </div>
-            </GroupBox>
+        {/* Size */}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="font-size-input" className="text-[11.5px] font-semibold text-slate-600">
+            Size:
+          </label>
+          <input
+            id="font-size-input"
+            type="number"
+            min={8}
+            max={72}
+            value={activeSize}
+            onChange={(e) => {
+              const parsed = parseInt(e.target.value, 10);
+              if (!Number.isNaN(parsed)) {
+                onChange('fontSize', Math.max(8, Math.min(72, parsed)));
+              }
+            }}
+            className="w-full h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-[12.5px] font-mono tabular-nums text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+          />
+          {isMobile ? (
+            <ModernSelect
+              value={activeSize}
+              options={FONT_SIZES.map((s) => ({ value: s, label: String(s) }))}
+              onChange={(val) => onChange('fontSize', Number(val))}
+            />
+          ) : (
+            <ScrollableList
+              ariaLabel="Font size"
+              items={FONT_SIZES}
+              selected={activeSize}
+              onSelect={(val) => onChange('fontSize', Number(val))}
+              className="h-[136px]"
+              tabular
+            />
+          )}
         </div>
-    );
+      </div>
+
+      {/* Middle Row: Underline + Color | Effects */}
+      <div className={cn('grid gap-4 items-start', isMobile ? 'grid-cols-1' : 'grid-cols-2')}>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11.5px] font-semibold text-slate-600">Underline:</span>
+            <ModernSelect
+              value={currentUnderline}
+              options={UNDERLINE_STYLE_OPTIONS}
+              onChange={(val) => handleUnderlineChange(val as UnderlineStyle)}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5 relative">
+            <span className="text-[11.5px] font-semibold text-slate-600">Color:</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-expanded={showColorPalette}
+                onClick={() => setShowColorPalette((v) => !v)}
+                className="flex-1 h-9 bg-white border border-slate-200 hover:border-slate-300 rounded-lg px-3 flex items-center justify-between text-[12.5px] text-slate-800 transition-colors"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span
+                    className="w-4 h-4 rounded-sm border border-slate-300 flex-shrink-0"
+                    style={{ backgroundColor: style.color || '#000000' }}
+                  />
+                  <span className="font-mono text-[12px]">
+                    {!style.color || style.color === '#000000' ? 'Automatic' : style.color}
+                  </span>
+                </span>
+                <Palette size={14} className="text-slate-400" />
+              </button>
+
+              <input
+                ref={nativeColorRef}
+                type="color"
+                aria-label="Custom font color"
+                value={style.color && /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#000000'}
+                onChange={(e) => onChange('color', e.target.value.toUpperCase())}
+                className="sr-only"
+              />
+              <button
+                type="button"
+                onClick={() => nativeColorRef.current?.click()}
+                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-medium text-slate-700 transition-colors"
+              >
+                Custom...
+              </button>
+            </div>
+
+            {showColorPalette && (
+              <div className="p-2.5 rounded-xl border border-slate-200 bg-white shadow-lg flex flex-col gap-2.5 z-30">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange('color', undefined);
+                      setShowColorPalette(false);
+                    }}
+                    className="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-[11.5px] font-medium text-slate-700 flex items-center gap-2"
+                  >
+                    <span className="w-3.5 h-3.5 rounded-sm bg-black border border-slate-300" />
+                    Automatic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowColorPalette(false)}
+                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 px-1.5"
+                  >
+                    Done
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-10 gap-1">
+                  {THEME_COLORS.map((hex, i) => (
+                    <button
+                      key={`font-theme-${hex}-${i}`}
+                      type="button"
+                      aria-label={`Font color ${hex}`}
+                      onClick={() => {
+                        onChange('color', hex);
+                        setShowColorPalette(false);
+                      }}
+                      className={cn(
+                        'aspect-square rounded-[2px] border border-slate-200/80 transition-transform duration-150 hover:scale-110',
+                        style.color === hex && 'ring-2 ring-blue-600 ring-offset-1'
+                      )}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-10 gap-1 pt-1 border-t border-slate-100">
+                  {STANDARD_COLORS.map((hex, i) => (
+                    <button
+                      key={`font-std-${hex}-${i}`}
+                      type="button"
+                      aria-label={`Standard font color ${hex}`}
+                      onClick={() => {
+                        onChange('color', hex);
+                        setShowColorPalette(false);
+                      }}
+                      className={cn(
+                        'aspect-square rounded-[2px] border border-slate-200/80 transition-transform duration-150 hover:scale-110',
+                        style.color === hex && 'ring-2 ring-blue-600 ring-offset-1'
+                      )}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Effects */}
+        <GroupBox label="Effects">
+          <div className="flex flex-col gap-2.5">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <span
+                className={cn(
+                  'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                  style.strikethrough ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300'
+                )}
+              >
+                {style.strikethrough && <Check size={11} strokeWidth={3} />}
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={Boolean(style.strikethrough)}
+                  onChange={(e) => onChange('strikethrough', e.target.checked)}
+                />
+              </span>
+              <span className="text-[12.5px] font-medium text-slate-700">Strikethrough</span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <span
+                className={cn(
+                  'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                  style.script === 'superscript'
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-slate-300'
+                )}
+              >
+                {style.script === 'superscript' && <Check size={11} strokeWidth={3} />}
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={style.script === 'superscript'}
+                  onChange={(e) => onChange('script', e.target.checked ? 'superscript' : 'normal')}
+                />
+              </span>
+              <span className="text-[12.5px] font-medium text-slate-700">
+                Superscript <span className="text-[10.5px] text-slate-400">x²</span>
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2.5 cursor-pointer select-none">
+              <span
+                className={cn(
+                  'w-4 h-4 rounded border flex items-center justify-center transition-colors',
+                  style.script === 'subscript'
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-slate-300'
+                )}
+              >
+                {style.script === 'subscript' && <Check size={11} strokeWidth={3} />}
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={style.script === 'subscript'}
+                  onChange={(e) => onChange('script', e.target.checked ? 'subscript' : 'normal')}
+                />
+              </span>
+              <span className="text-[12.5px] font-medium text-slate-700">
+                Subscript <span className="text-[10.5px] text-slate-400">x₂</span>
+              </span>
+            </label>
+          </div>
+        </GroupBox>
+      </div>
+
+      {/* Preview Box */}
+      <GroupBox label="Preview" className="mt-auto">
+        <div className="h-[64px] flex items-center justify-center overflow-hidden px-3">
+          <span
+            className="truncate max-w-full leading-none"
+            style={{
+              fontFamily: activeFont,
+              fontSize:
+                style.script && style.script !== 'normal'
+                  ? `${Math.min(22, Math.max(10, Math.round(activeSize * 0.95)))}px`
+                  : `${Math.min(30, Math.max(11, Math.round(activeSize * 1.25)))}px`,
+              fontWeight: style.bold ? 700 : 400,
+              fontStyle: style.italic ? 'italic' : 'normal',
+              color: style.color || '#0f172a',
+              verticalAlign:
+                style.script === 'superscript'
+                  ? 'super'
+                  : style.script === 'subscript'
+                    ? 'sub'
+                    : undefined,
+              transform:
+                style.script === 'superscript'
+                  ? 'translateY(-4px)'
+                  : style.script === 'subscript'
+                    ? 'translateY(4px)'
+                    : undefined,
+              ...getUnderlinePreviewStyle(),
+            }}
+          >
+            {previewText}
+          </span>
+        </div>
+      </GroupBox>
+    </div>
+  );
 };
 
 export default FontTab;

@@ -31,6 +31,9 @@ import {
   RefAbsolutismMode,
   FormulaPickMode,
   validateFormulaFormat,
+  filterLiveFormulaDiagnostics,
+  shouldSuppressLiveFormulaError,
+  isIncompleteFormula,
   explainFormulaError,
   FormulaPointSession,
   useOverlayLayer,
@@ -68,6 +71,9 @@ interface FormulaBarProps {
   onCancelExternalEdit?: () => void;
   guardPulseCount?: number;
   onBlockedWhileEditing?: () => void;
+  isCellLocked?: boolean;
+  isFormulaHidden?: boolean;
+  onBlockedProtectedCell?: () => void;
 }
 
 const OPERATOR_KEYS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
@@ -98,6 +104,9 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   onCancelExternalEdit,
   guardPulseCount = 0,
   onBlockedWhileEditing,
+  isCellLocked = false,
+  isFormulaHidden = false,
+  onBlockedProtectedCell,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -160,8 +169,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     externalLiveEdit.cellId === selectedCell
   );
 
+  const shouldHideFormulaText = Boolean(isFormulaHidden && value.startsWith('='));
+
   // Display draft from local FormulaBar draft when editing locally, otherwise mirrored external live edit / session, otherwise stored value
   const displayedValue = useMemo(() => {
+    if (shouldHideFormulaText) {
+      return '';
+    }
     if (isExternalOwner && externalLiveEdit) {
       return externalLiveEdit.draft;
     }
@@ -172,7 +186,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       return formulaSession.draft;
     }
     return value;
-  }, [isExternalOwner, externalLiveEdit, isEditingLocal, localDraft, formulaSession, selectedCell, value]);
+  }, [shouldHideFormulaText, isExternalOwner, externalLiveEdit, isEditingLocal, localDraft, formulaSession, selectedCell, value]);
 
   const isDirtyLocal = isEditingLocal && localDraft !== initialCellValue;
 
@@ -360,24 +374,39 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     [displayedValue, cursorPos, formulaSession]
   );
 
+  const isActivelyEditing = isEditingLocal || isExternalOwner || Boolean(formulaSession?.isPickingOnGrid);
+  const isDraftIncomplete =
+    isActivelyEditing && displayedValue.startsWith('=') && isIncompleteFormula(displayedValue);
+
   const livePreview = useMemo(() => {
     if (!displayedValue || !displayedValue.startsWith('=')) return null;
-    return previewFormulaInHF(displayedValue, activeSheetName);
-  }, [displayedValue, activeSheetName]);
+    const preview = previewFormulaInHF(displayedValue, activeSheetName);
+    if (preview && shouldSuppressLiveFormulaError(displayedValue, isActivelyEditing, preview.isError)) {
+      return null;
+    }
+    return preview;
+  }, [displayedValue, activeSheetName, isActivelyEditing]);
 
   const formulaDiagnostics = useMemo(
-    () => validateFormulaFormat(displayedValue),
-    [displayedValue]
+    () =>
+      isActivelyEditing
+        ? filterLiveFormulaDiagnostics(displayedValue, {
+            isEditing: true,
+            isPicking: Boolean(formulaSession?.isPickingOnGrid),
+          })
+        : validateFormulaFormat(displayedValue),
+    [displayedValue, isActivelyEditing, formulaSession?.isPickingOnGrid]
   );
   const primaryDiagnostic = formulaDiagnostics[0] ?? null;
 
   const errorExplanation = useMemo(() => {
+    if (isDraftIncomplete) return null;
     if (livePreview?.isError) return explainFormulaError(livePreview.value);
     if (!isEditingLocal && !isExternalOwner && value.startsWith('=') && calculatedValue) {
       return explainFormulaError(calculatedValue);
     }
     return null;
-  }, [livePreview, isEditingLocal, isExternalOwner, value, calculatedValue]);
+  }, [isDraftIncomplete, livePreview, isEditingLocal, isExternalOwner, value, calculatedValue]);
 
   // Autocomplete Detection
   const refreshAutocomplete = useCallback(
@@ -410,6 +439,10 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
   const handleFieldValueChange = (nextVal: string, targetEl: HTMLInputElement | HTMLTextAreaElement) => {
     if (isBlockedByOtherOwner) return;
+    if (isCellLocked) {
+      onBlockedProtectedCell?.();
+      return;
+    }
     const caret = targetEl.selectionStart ?? nextVal.length;
     if (!isEditingLocal) {
       setInitialCellValue(externalLiveEdit?.initialValue ?? value);
@@ -1176,19 +1209,27 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             data-formulabar-input="true"
             type="text"
             aria-label="Formula or cell value"
-            readOnly={isBlockedByOtherOwner}
-            className="w-full h-full px-2 md:px-2.5 text-base md:text-[13px] text-slate-800 bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400"
+            readOnly={isBlockedByOtherOwner || isCellLocked || shouldHideFormulaText}
+            className={cn(
+              'w-full h-full px-2 md:px-2.5 text-base md:text-[13px] bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400',
+              isCellLocked ? 'text-slate-500 cursor-not-allowed' : 'text-slate-800'
+            )}
             style={{ fontSize: 'max(16px, 0.8125rem)' }}
             value={displayedValue}
             onMouseDown={(e) => {
               if (isBlockedByOtherOwner) {
                 e.preventDefault();
                 onBlockedWhileEditing?.();
+                return;
+              }
+              if (isCellLocked) {
+                e.preventDefault();
+                onBlockedProtectedCell?.();
               }
             }}
             onFocus={() => {
               clearBlurTimeout();
-              if (isBlockedByOtherOwner) return;
+              if (isBlockedByOtherOwner || isCellLocked) return;
               setIsMobileFocused(true);
               if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
                 setInitialCellValue(externalLiveEdit.initialValue);
@@ -1242,7 +1283,15 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 }
               }, 180);
             }}
-            placeholder={selectedCell ? 'Enter value or =formula (e.g. =SUM(B2:B4))...' : ''}
+            placeholder={
+              shouldHideFormulaText
+                ? 'Formula hidden on protected sheet'
+                : isCellLocked
+                ? 'Cell is locked on protected sheet'
+                : selectedCell
+                ? 'Enter value or =formula (e.g. =SUM(B2:B4))...'
+                : ''
+            }
             disabled={!selectedCell}
             spellCheck={false}
             autoComplete="off"
@@ -1684,15 +1733,29 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 data-formulabar-input="true"
                 rows={3}
                 aria-label="Expanded formula editor"
-                readOnly={isBlockedByOtherOwner}
+                readOnly={isBlockedByOtherOwner || isCellLocked || shouldHideFormulaText}
                 value={displayedValue}
                 disabled={!selectedCell}
                 spellCheck={false}
                 autoComplete="off"
-                placeholder={selectedCell ? 'Type value, =SUM(B2:B4), or pick a function on the right...' : ''}
+                placeholder={
+                  shouldHideFormulaText
+                    ? 'Formula hidden on protected sheet'
+                    : isCellLocked
+                    ? 'Cell is locked on protected sheet'
+                    : selectedCell
+                    ? 'Type value, =SUM(B2:B4), or pick a function on the right...'
+                    : ''
+                }
+                onMouseDown={(e) => {
+                  if (isCellLocked) {
+                    e.preventDefault();
+                    onBlockedProtectedCell?.();
+                  }
+                }}
                 onFocus={() => {
                   clearBlurTimeout();
-                  if (isBlockedByOtherOwner) return;
+                  if (isBlockedByOtherOwner || isCellLocked) return;
                   if (externalLiveEdit?.source === 'grid' && externalLiveEdit.cellId === selectedCell) {
                     setInitialCellValue(externalLiveEdit.initialValue);
                     setLocalDraft(externalLiveEdit.draft);

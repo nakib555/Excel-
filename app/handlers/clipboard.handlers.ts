@@ -1,7 +1,7 @@
 
 import React, { useCallback, useRef } from 'react';
 import { Sheet, CellData, CellId } from '../../types';
-import { parseCellId, getCellId, adjustFormulaReferences, updateCellInHF, getCellValueFromHF } from '../../utils';
+import { parseCellId, getCellId, adjustFormulaReferences, updateCellInHF, getCellValueFromHF, isCellLockedOnProtectedSheet } from '../../utils';
 
 interface UseClipboardHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
@@ -11,6 +11,7 @@ interface UseClipboardHandlersProps {
     selectionRange: string[] | null;
     cells: Record<string, CellData>;
     gridSize?: { rows: number; cols: number };
+    onNotify?: (message: string, variant?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
 const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName: string) => {
@@ -31,7 +32,8 @@ export const useClipboardHandlers = ({
     activeCell,
     selectionRange,
     cells,
-    gridSize = { rows: 1000, cols: 100 }
+    gridSize = { rows: 1000, cols: 100 },
+    onNotify
 }: UseClipboardHandlersProps) => {
     const clipboardRef = useRef<{ cells: Record<CellId, CellData>; baseRow: number; baseCol: number } | null>(null);
     const [hasClipboard, setHasClipboard] = React.useState(false);
@@ -71,14 +73,24 @@ export const useClipboardHandlers = ({
         setSheets(p => p.map(s => {
             if (s.id !== activeSheetId) return s;
             const newCells = { ...s.cells };
+            let blockedLocked = false;
             targets.forEach(id => {
+                const styleId = newCells[id]?.styleId;
+                const cellStyle = styleId ? s.styles[styleId] : undefined;
+                if (isCellLockedOnProtectedSheet(s.isProtected, cellStyle)) {
+                    blockedLocked = true;
+                    return;
+                }
                 delete newCells[id];
                 updateCellInHF(id, '', activeSheetName);
             });
+            if (blockedLocked) {
+                onNotify?.('Protected sheet: locked cells could not be cut.', 'warning');
+            }
             recalculateFormulaCells(newCells, activeSheetName);
             return { ...s, cells: newCells };
         }));
-    }, [handleCopy, activeSheetId, activeSheetName, selectionRange, activeCell, setSheets]);
+    }, [handleCopy, activeSheetId, activeSheetName, selectionRange, activeCell, setSheets, onNotify]);
 
     const handlePaste = useCallback(() => {
         if (!clipboardRef.current || !activeCell) return;
@@ -90,6 +102,7 @@ export const useClipboardHandlers = ({
             if (s.id !== activeSheetId) return s;
 
             const nextCells = { ...s.cells };
+            let blockedLocked = false;
             Object.values(cc).forEach((c: CellData) => {
                 const o = parseCellId(c.id);
                 if (!o) return;
@@ -99,6 +112,12 @@ export const useClipboardHandlers = ({
                     return;
                 }
                 const nid = getCellId(targetCol, targetRow);
+                const targetStyleId = nextCells[nid]?.styleId;
+                const targetStyle = targetStyleId ? s.styles[targetStyleId] : undefined;
+                if (isCellLockedOnProtectedSheet(s.isProtected, targetStyle)) {
+                    blockedLocked = true;
+                    return;
+                }
 
                 let nextRaw = c.raw || '';
                 if (nextRaw.startsWith('=')) {
@@ -113,10 +132,14 @@ export const useClipboardHandlers = ({
                 };
             });
 
+            if (blockedLocked) {
+                onNotify?.('Protected sheet: locked destination cells cannot be overwritten.', 'warning');
+            }
+
             recalculateFormulaCells(nextCells, activeSheetName);
             return { ...s, cells: nextCells };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets, onNotify]);
 
     const [isFormatPainterActive, setIsFormatPainterActive] = React.useState(false);
     const formatPainterStyleIdRef = useRef<string | undefined>(undefined);
@@ -155,6 +178,7 @@ export const useClipboardHandlers = ({
         setSheets(p => p.map(s => {
             if (s.id !== activeSheetId) return s;
             const newCells = { ...s.cells };
+            let blockedLocked = false;
 
             Object.values(cc).forEach((c: CellData) => {
                 const o = parseCellId(c.id);
@@ -171,6 +195,12 @@ export const useClipboardHandlers = ({
 
                 const nid = getCellId(targetCol, targetRow);
                 const existing = newCells[nid] || { id: nid, raw: '', value: '' };
+                const targetStyle = existing.styleId ? s.styles[existing.styleId] : undefined;
+                if (isCellLockedOnProtectedSheet(s.isProtected, targetStyle)) {
+                    blockedLocked = true;
+                    return;
+                }
+
                 const rowShift = targetRow - o.row;
                 const colShift = targetCol - o.col;
 
@@ -204,13 +234,17 @@ export const useClipboardHandlers = ({
                 }
             });
 
+            if (blockedLocked) {
+                onNotify?.('Protected sheet: locked destination cells were skipped.', 'warning');
+            }
+
             if (mode !== 'formats') {
                 recalculateFormulaCells(newCells, activeSheetName);
             }
 
             return { ...s, cells: newCells };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets, onNotify]);
 
     return {
         handleCopy,

@@ -8,13 +8,16 @@ import { RibbonButton, SmartDropdown, TabProps, Tooltip } from '../../shared';
 interface FormatProps extends Pick<TabProps, 
     'onFormatRowHeight' | 'onFormatColWidth' | 'onAutoFitRowHeight' | 'onAutoFitColWidth' |
     'onHideRow' | 'onHideCol' | 'onUnhideRow' | 'onUnhideCol' | 
-    'onRenameSheet' | 'onMoveCopySheet' | 'onProtectSheet' | 'onLockCell' | 'onOpenFormatDialog'
-> {}
+    'onRenameSheet' | 'onMoveCopySheet' | 'onProtectSheet' | 'onLockCell' | 'onOpenFormatDialog' | 'isSheetProtected'
+> {
+    isCellLocked?: boolean;
+}
 
 const Format: React.FC<FormatProps> = ({ 
     onFormatRowHeight, onFormatColWidth, onAutoFitRowHeight, onAutoFitColWidth,
     onHideRow, onHideCol, onUnhideRow, onUnhideCol,
-    onRenameSheet, onMoveCopySheet, onProtectSheet, onLockCell, onOpenFormatDialog
+    onRenameSheet, onMoveCopySheet, onProtectSheet, onLockCell, onOpenFormatDialog,
+    isSheetProtected, isCellLocked = true
 }) => {
     const [open, setOpen] = useState(false);
 
@@ -119,16 +122,22 @@ const Format: React.FC<FormatProps> = ({
                 <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase bg-slate-50 my-1 border-y border-slate-100">
                     Protection
                 </div>
-                <Tooltip content="Protect sheet" side="right">
-                    <button onClick={() => handleAction(onProtectSheet)} className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group">
-                        <Shield size={14} className="text-amber-500 group-hover:scale-110 transition-transform" />
-                        <span>Protect Sheet...</span>
+                <Tooltip content="Protect or unprotect current sheet" side="right">
+                    <button onClick={() => handleAction(onProtectSheet)} className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group w-full">
+                        <span className="flex items-center gap-3">
+                            <Shield size={14} className="text-amber-500 group-hover:scale-110 transition-transform" />
+                            <span>{isSheetProtected ? 'Unprotect Sheet...' : 'Protect Sheet...'}</span>
+                        </span>
+                        {isSheetProtected && <span className="text-[10px] font-semibold text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">On</span>}
                     </button>
                 </Tooltip>
-                <Tooltip content="Lock cells" side="right">
-                    <button onClick={() => handleAction(onLockCell)} className="flex items-center gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group">
-                        <Lock size={14} className="text-rose-500 group-hover:scale-110 transition-transform" />
-                        <span>Lock Cell</span>
+                <Tooltip content="Toggle locked status for selected cells" side="right">
+                    <button onClick={() => handleAction(onLockCell)} className="flex items-center justify-between gap-3 px-3 py-2 text-xs text-slate-700 hover:bg-slate-100 transition-colors text-left group w-full">
+                        <span className="flex items-center gap-3">
+                            <Lock size={14} className={isCellLocked ? 'text-rose-500' : 'text-slate-400'} />
+                            <span>Lock Cell</span>
+                        </span>
+                        {isCellLocked && <span className="text-[10px] font-semibold text-slate-600">✓</span>}
                     </button>
                 </Tooltip>
 
