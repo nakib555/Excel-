@@ -143,16 +143,16 @@ const BorderTab: React.FC<BorderTabProps> = ({
     }
     const borderCss =
       id === 'thin'
-        ? 'border-b border-slate-800'
+        ? 'border-b border-[var(--lt-text-primary)]'
         : id === 'medium'
-          ? 'border-b-2 border-slate-800'
+          ? 'border-b-2 border-[var(--lt-text-primary)]'
           : id === 'thick'
-            ? 'border-b-[3px] border-slate-800'
+            ? 'border-b-[3px] border-[var(--lt-text-primary)]'
             : id === 'dashed'
-              ? 'border-b-2 border-dashed border-slate-800'
+              ? 'border-b-2 border-dashed border-[var(--lt-text-primary)]'
               : id === 'dotted'
-                ? 'border-b-2 border-dotted border-slate-800'
-                : 'border-b-[4px] border-double border-slate-800';
+                ? 'border-b-2 border-dotted border-[var(--lt-text-primary)]'
+                : 'border-b-[4px] border-double border-[var(--lt-text-primary)]';
     return <div className={cn('w-full h-0', borderCss)} />;
   };
 
@@ -350,6 +350,7 @@ const BorderTab: React.FC<BorderTabProps> = ({
 
               {/* Interactive Cell / Range Preview Box */}
               <div
+                data-preserve-fill="true"
                 className="relative w-36 h-36 bg-white select-none"
                 style={{
                   borderTop: getEdgeCss('top'),

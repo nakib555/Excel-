@@ -27,7 +27,7 @@ const FontSelector: React.FC<FontSelectorProps> = ({ currentStyle, onToggleStyle
       triggerClassName="h-auto"
       trigger={
         <Tooltip content="Font Family">
-          <div className="w-28 lg:w-32 h-7 bg-white border border-slate-200 hover:border-slate-300 rounded-md flex items-center justify-between px-2 text-xs text-slate-700 cursor-pointer transition-colors">
+          <div className="w-28 lg:w-32 h-7 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] hover:border-[var(--lt-border-strong)] rounded-md flex items-center justify-between px-2 text-xs text-[var(--lt-text-primary)] cursor-pointer transition-colors">
             <span className="truncate">{selected}</span>
             <ChevronDown size={12} className="opacity-50 flex-shrink-0 ml-1" />
           </div>
@@ -45,14 +45,14 @@ const FontSelector: React.FC<FontSelectorProps> = ({ currentStyle, onToggleStyle
                 onToggleStyle?.('fontFamily', font);
                 setOpen(false);
               }}
-              className="px-2 py-1.5 hover:bg-blue-50 cursor-pointer text-xs rounded-md text-slate-700 flex items-center gap-2 text-left transition-colors"
+              className="px-2 py-1.5 hover:bg-[var(--lt-accent-soft)] cursor-pointer text-xs rounded-md text-[var(--lt-text-primary)] flex items-center gap-2 text-left transition-colors"
               style={{ fontFamily: font }}
             >
-              <div className="w-5 h-5 flex items-center justify-center rounded bg-slate-50 border border-slate-100 text-slate-500 shrink-0">
-                <Type size={11} className="text-blue-600" />
+              <div className="w-5 h-5 flex items-center justify-center rounded bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] text-[var(--lt-text-muted)] shrink-0">
+                <Type size={11} className="text-[var(--lt-accent)]" />
               </div>
               <span className="flex-1 truncate">{font}</span>
-              {isSelected && <Check size={12} className="text-blue-600 shrink-0" />}
+              {isSelected && <Check size={12} className="text-[var(--lt-accent)] shrink-0" />}
             </button>
           );
         })}

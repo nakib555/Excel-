@@ -73,7 +73,7 @@ const MobileResizeToolContent: React.FC<{
             onClose();
           }
         }}
-        className="min-h-[58px] py-1.5 bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-2xl rounded-2xl flex items-center px-2 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto touch-pan-x"
+        className="min-h-[58px] py-1.5 bg-[var(--lt-bg-elevated)] backdrop-blur-xl border border-[var(--lt-border)] shadow-2xl rounded-2xl flex items-center px-2 gap-1.5 ring-1 ring-black/5 overflow-hidden mx-auto touch-pan-x"
       >
         {/* Close Button & Excel Cell Name Box */}
         <Tooltip content="Close">
@@ -81,23 +81,23 @@ const MobileResizeToolContent: React.FC<{
             type="button"
             aria-label="Close resize tool"
             onClick={onClose}
-            className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+            className="flex-shrink-0 w-10 h-10 flex items-center justify-center text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded-xl transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
         </Tooltip>
 
-        <span className="h-8 px-2 rounded-lg bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] font-mono text-xs font-bold inline-flex items-center tabular-nums flex-shrink-0">
+        <span className="h-8 px-2 rounded-lg bg-[var(--lt-mobile-accent-soft)] border border-[var(--lt-mobile-accent)]/40 text-[var(--lt-mobile-accent-text)] font-mono text-xs font-bold inline-flex items-center tabular-nums flex-shrink-0">
           {activeCell}
         </span>
 
         {/* Vertical Divider */}
-        <div className="w-[1px] h-6 bg-slate-200 flex-shrink-0" />
+        <div className="w-[1px] h-6 bg-[var(--lt-border)] flex-shrink-0" />
 
         {/* Scrollable Content Area */}
         <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth px-0.5">
-          {/* Mode Switcher with gliding green indicator */}
-          <div className="flex items-center bg-[#f3f6f4] border border-slate-200/80 p-0.5 rounded-xl flex-shrink-0 gap-0.5">
+          {/* Mode Switcher with gliding indicator */}
+          <div className="flex items-center bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] p-0.5 rounded-xl flex-shrink-0 gap-0.5">
             {RESIZE_MODES.map(({ id, label, ariaLabel, tooltip, Icon }) => {
               const active = resizeMode === id;
               return (
@@ -109,14 +109,14 @@ const MobileResizeToolContent: React.FC<{
                     onClick={() => setResizeMode(id)}
                     className={cn(
                       'relative h-9 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold transition-colors cursor-pointer',
-                      active ? 'text-white' : 'text-slate-600 hover:text-slate-800'
+                      active ? 'text-white' : 'text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)]'
                     )}
                   >
                     {active && (
                       <motion.span
                         layoutId="mobileResizeModePill"
                         transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 bg-[#107c41] rounded-lg shadow-xs"
+                        className="absolute inset-0 bg-[var(--lt-mobile-accent)] rounded-lg shadow-xs"
                       />
                     )}
                     <Icon size={14} className="relative z-10" />
@@ -137,9 +137,9 @@ const MobileResizeToolContent: React.FC<{
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex items-center gap-1 bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 pr-1"
+                  className="flex items-center gap-1 bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] rounded-xl p-0.5 pr-1"
                 >
-                  <div className="w-7 h-9 flex items-center justify-center text-[#107c41] rounded-lg">
+                  <div className="w-7 h-9 flex items-center justify-center text-[var(--lt-mobile-accent)] rounded-lg">
                     <MoveHorizontal size={14} />
                   </div>
                   <Tooltip content="Decrease Width">
@@ -147,7 +147,7 @@ const MobileResizeToolContent: React.FC<{
                       type="button"
                       aria-label="Decrease column width"
                       onClick={() => onResizeCol(-5)}
-                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                      className="w-10 h-10 flex items-center justify-center bg-[var(--lt-bg-surface)] rounded-lg shadow-2xs border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:scale-95 transition-all hover:border-[var(--lt-mobile-accent)] cursor-pointer"
                     >
                       <Minus size={14} strokeWidth={2.5} />
                     </button>
@@ -157,7 +157,7 @@ const MobileResizeToolContent: React.FC<{
                       type="button"
                       aria-label="Increase column width"
                       onClick={() => onResizeCol(5)}
-                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                      className="w-10 h-10 flex items-center justify-center bg-[var(--lt-bg-surface)] rounded-lg shadow-2xs border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:scale-95 transition-all hover:border-[var(--lt-mobile-accent)] cursor-pointer"
                     >
                       <Plus size={14} strokeWidth={2.5} />
                     </button>
@@ -172,9 +172,9 @@ const MobileResizeToolContent: React.FC<{
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className="flex items-center gap-1 bg-slate-50 border border-slate-200/80 rounded-xl p-0.5 pr-1"
+                  className="flex items-center gap-1 bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] rounded-xl p-0.5 pr-1"
                 >
-                  <div className="w-7 h-9 flex items-center justify-center text-[#107c41] rounded-lg">
+                  <div className="w-7 h-9 flex items-center justify-center text-[var(--lt-mobile-accent)] rounded-lg">
                     <MoveVertical size={14} />
                   </div>
                   <Tooltip content="Decrease Height">
@@ -182,7 +182,7 @@ const MobileResizeToolContent: React.FC<{
                       type="button"
                       aria-label="Decrease row height"
                       onClick={() => onResizeRow(-5)}
-                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                      className="w-10 h-10 flex items-center justify-center bg-[var(--lt-bg-surface)] rounded-lg shadow-2xs border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:scale-95 transition-all hover:border-[var(--lt-mobile-accent)] cursor-pointer"
                     >
                       <Minus size={14} strokeWidth={2.5} />
                     </button>
@@ -192,7 +192,7 @@ const MobileResizeToolContent: React.FC<{
                       type="button"
                       aria-label="Increase row height"
                       onClick={() => onResizeRow(5)}
-                      className="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-2xs border border-slate-200 text-slate-700 active:scale-95 transition-all hover:border-[#107c41] cursor-pointer"
+                      className="w-10 h-10 flex items-center justify-center bg-[var(--lt-bg-surface)] rounded-lg shadow-2xs border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:scale-95 transition-all hover:border-[var(--lt-mobile-accent)] cursor-pointer"
                     >
                       <Plus size={14} strokeWidth={2.5} />
                     </button>
@@ -204,7 +204,7 @@ const MobileResizeToolContent: React.FC<{
         </div>
 
         {/* Actions Divider */}
-        <div className="w-[1px] h-6 bg-slate-200 flex-shrink-0" />
+        <div className="w-[1px] h-6 bg-[var(--lt-border)] flex-shrink-0" />
 
         {/* Additional Actions */}
         <div className="flex items-center gap-1 flex-shrink-0 pl-0.5">
@@ -214,7 +214,7 @@ const MobileResizeToolContent: React.FC<{
                 type="button"
                 aria-label="Edit cell comment"
                 onClick={onEditComment}
-                className="w-10 h-10 flex items-center justify-center text-slate-600 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center text-[var(--lt-text-secondary)] hover:text-amber-500 hover:bg-amber-500/10 rounded-xl transition-colors cursor-pointer"
               >
                 <MessageSquare size={16} />
               </button>
@@ -226,7 +226,7 @@ const MobileResizeToolContent: React.FC<{
               type="button"
               aria-label="Reset cell size to default"
               onClick={onReset}
-              className="w-10 h-10 flex items-center justify-center text-slate-500 hover:text-[#107c41] hover:bg-[#edf7f1] rounded-xl transition-colors active:rotate-180 duration-500 cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center text-[var(--lt-text-muted)] hover:text-[var(--lt-mobile-accent)] hover:bg-[var(--lt-mobile-accent-soft)] rounded-xl transition-colors active:rotate-180 duration-500 cursor-pointer"
             >
               <RotateCcw size={16} />
             </button>

@@ -921,7 +921,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     : 8;
 
   return (
-    <div className="relative border-b border-slate-200 bg-white z-30 transition-all">
+    <div className="relative border-b border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] z-30 transition-all">
       {/* Compact Primary Formula Bar Row */}
       <div className="flex items-center px-2 md:px-4 h-9 md:h-10 gap-1.5 md:gap-3">
         {/* Name Box */}
@@ -932,7 +932,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               type="text"
               aria-label="Cell reference"
               className={cn(
-                'h-7 bg-slate-50 border border-slate-200 rounded-md text-[12px] font-semibold text-slate-800 font-mono tabular-nums hover:border-slate-300 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-600 outline-none transition-all pl-2 pr-5 text-center uppercase placeholder:text-slate-400',
+                'h-7 bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] rounded-md text-[12px] font-semibold text-[var(--lt-text-primary)] font-mono tabular-nums hover:border-[var(--lt-border-strong)] focus:bg-[var(--lt-bg-surface)] focus:border-[var(--lt-accent)] focus:ring-1 focus:ring-[var(--lt-accent)] outline-none transition-all pl-2 pr-5 text-center uppercase placeholder:text-[var(--lt-text-muted)]',
                 nameBoxValue.length > 7
                   ? 'w-[116px] md:w-36'
                   : nameBoxValue.length > 4
@@ -969,7 +969,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             </TooltipBtn>
           </div>
         </Tooltip>
-        <div className="hidden md:block w-[1px] h-5 bg-slate-200 flex-shrink-0" />
+        <div className="hidden md:block w-[1px] h-5 bg-[var(--lt-border)] flex-shrink-0" />
 
         {/* Function & Edit Controls */}
         <div className="flex items-center gap-0.5 text-slate-400 flex-shrink-0">
@@ -1211,8 +1211,8 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             aria-label="Formula or cell value"
             readOnly={isBlockedByOtherOwner || isCellLocked || shouldHideFormulaText}
             className={cn(
-              'w-full h-full px-2 md:px-2.5 text-base md:text-[13px] bg-white border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-slate-400',
-              isCellLocked ? 'text-slate-500 cursor-not-allowed' : 'text-slate-800'
+              'w-full h-full px-2 md:px-2.5 text-base md:text-[13px] bg-[var(--lt-bg-surface)] border-none outline-none focus:ring-0 font-mono tabular-nums placeholder:text-[var(--lt-text-muted)]',
+              isCellLocked ? 'text-[var(--lt-text-muted)] cursor-not-allowed' : 'text-[var(--lt-text-primary)]'
             )}
             style={{ fontSize: 'max(16px, 0.8125rem)' }}
             value={displayedValue}
@@ -1296,7 +1296,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
             spellCheck={false}
             autoComplete="off"
           />
-          <div className={cn('absolute bottom-0 left-0 right-0 h-[1.5px] transition-colors', isDirtyLocal ? 'bg-blue-600' : 'bg-transparent group-focus-within:bg-blue-600')} />
+          <div className={cn('absolute bottom-0 left-0 right-0 h-[1.5px] transition-colors', isDirtyLocal ? 'bg-[var(--lt-accent)]' : 'bg-transparent group-focus-within:bg-[var(--lt-accent)]')} />
         </div>
 
         {/* Expanded Summary Status Strip in header row when expanded on md+ */}
@@ -1368,7 +1368,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               lastReportedLiveEditRef.current = null;
               onOpenMobileEditor();
             }}
-            className="md:hidden px-2.5 h-7 rounded-md bg-[#edf7f1] border border-[#107c41]/30 text-[#0f5e32] font-semibold text-xs flex-shrink-0 active:bg-[#d8efe2] cursor-pointer"
+            className="md:hidden px-2.5 h-7 rounded-md bg-[var(--lt-mobile-accent-soft)] border border-[var(--lt-mobile-accent)] text-[var(--lt-mobile-accent-text)] font-semibold text-xs flex-shrink-0 active:opacity-90 cursor-pointer"
           >
             Expand
           </button>

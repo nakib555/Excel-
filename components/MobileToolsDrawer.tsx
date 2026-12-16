@@ -103,9 +103,15 @@ import {
   Equal,
   Calendar,
   Lock,
+  Sun,
+  Moon,
+  Flame,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
 import { cn, useOverlayLayer } from '../utils';
+import { useTheme } from '../app/theme/ThemeProvider';
+import { THEME_OPTIONS, WorkspaceTheme } from '../app/theme/themeConfig';
+import ModernSelect from './dialogs/formatCells/ModernSelect';
 import { TABLE_STYLES } from './tabs/Home/Styles/tableData';
 import type { BorderPlacement, LineStyle } from './tabs/Home/Font/Borders';
 import { SHEET_TAB_COLORS } from './SheetTabItem';
@@ -638,9 +644,16 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   onToggleShowFormulas,
   onToggleFreezeHeaderRow,
 }) => {
+  const { theme, setTheme } = useTheme();
   const [tab, setTab] = useState<MobileDrawerTab>(initialTab);
   const [prevInitialTab, setPrevInitialTab] = useState<MobileDrawerTab>(initialTab);
   const [isTall, setIsTall] = useState(false);
+
+  const renderThemeIcon = (id: WorkspaceTheme) => {
+    if (id === 'dark') return <Moon size={15} />;
+    if (id === 'halloween') return <Flame size={15} />;
+    return <Sun size={15} />;
+  };
 
   const [borderLineStyle, setBorderLineStyle] = useState<LineStyle>('thin');
   const [borderLineColor, setBorderLineColor] = useState('#0f172a');
@@ -881,30 +894,37 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
             {/* SECTION 2: FONT & TEXT */}
             <ToolSection icon={<Type size={13} />} title="Font">
               <div className="flex items-center gap-1.5">
-                <select
-                  aria-label="Font Family"
+                <ModernSelect
+                  ariaLabel="Font Family"
+                  searchable
+                  className="flex-1 min-w-0"
+                  triggerClassName="h-10 rounded-xl bg-[var(--lt-bg-subtle)]"
                   value={currentStyle.fontFamily || 'DM Sans'}
-                  onChange={(e) => onToggleStyle('fontFamily', e.target.value)}
-                  className="flex-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800 outline-none focus:border-[#107c41]"
-                >
-                  {FONTS.map((font) => (
-                    <option key={font} value={font}>{font}</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Font Size"
-                  value={String(currentFontSize)}
-                  onChange={(e) => onToggleStyle('fontSize', Number(e.target.value))}
-                  className="w-16 h-9 px-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs font-mono font-semibold tabular-nums text-slate-800 outline-none focus:border-[#107c41]"
-                >
-                  {!FONT_SIZES.includes(currentFontSize) && (
-                    <option value={currentFontSize}>{currentFontSize}</option>
-                  )}
-                  {FONT_SIZES.map((sz) => (
-                    <option key={sz} value={sz}>{sz}pt</option>
-                  ))}
-                </select>
-                <div className="flex items-center gap-0.5 bg-slate-50 border border-slate-200 rounded-lg p-0.5">
+                  onChange={(val) => onToggleStyle('fontFamily', val)}
+                  options={FONTS.map((font) => ({
+                    value: font,
+                    label: <span style={{ fontFamily: font }}>{font}</span>,
+                    searchTerms: font,
+                  }))}
+                />
+                <ModernSelect
+                  ariaLabel="Font Size"
+                  className="w-[74px] shrink-0"
+                  triggerClassName="h-10 px-2 rounded-xl bg-[var(--lt-bg-subtle)] font-mono font-semibold tabular-nums"
+                  value={currentFontSize}
+                  onChange={(val) => onToggleStyle('fontSize', Number(val))}
+                  options={[
+                    ...(!FONT_SIZES.includes(currentFontSize)
+                      ? [{ value: currentFontSize, label: `${currentFontSize}pt`, searchTerms: String(currentFontSize) }]
+                      : []),
+                    ...FONT_SIZES.map((sz) => ({
+                      value: sz,
+                      label: `${sz}pt`,
+                      searchTerms: `${sz} ${sz}pt`,
+                    })),
+                  ]}
+                />
+                <div className="flex items-center gap-0.5 bg-slate-50 border border-slate-200 rounded-lg p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => onToggleStyle('fontSize', Math.max(8, currentFontSize - 2))}
@@ -1155,26 +1175,27 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                 <div className="flex items-center gap-1.5">
                   <ActionBtn icon={<IndentDecrease size={15} />} label="Ind -" onClick={() => onToggleStyle('indent', Math.max(0, currentIndent - 1))} />
                   <ActionBtn icon={<IndentIncrease size={15} />} label="Ind +" onClick={() => onToggleStyle('indent', Math.min(8, currentIndent + 1))} />
-                  <select
-                    aria-label="Text Orientation"
+                  <ModernSelect
+                    ariaLabel="Text Orientation"
+                    className="flex-1 min-w-0"
+                    triggerClassName="h-10 rounded-xl bg-[var(--lt-bg-subtle)]"
                     value={currentStyle.verticalText ? 'vertical' : String(currentStyle.textRotation || 0)}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       if (val === 'vertical') {
                         onApplyStyle?.({ textRotation: 0, verticalText: true });
                       } else {
                         onApplyStyle?.({ textRotation: Number(val), verticalText: false });
                       }
                     }}
-                    className="flex-1 h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-700 outline-none focus:border-[#107c41]"
-                  >
-                    <option value="0">Horizontal (0°)</option>
-                    <option value="45">Angle Counterclockwise (45°)</option>
-                    <option value="-45">Angle Clockwise (-45°)</option>
-                    <option value="90">Rotate Up (90°)</option>
-                    <option value="-90">Rotate Down (-90°)</option>
-                    <option value="vertical">Vertical Stack</option>
-                  </select>
+                    options={[
+                      { value: '0', label: 'Horizontal (0°)' },
+                      { value: '45', label: 'Angle Counterclockwise (45°)' },
+                      { value: '-45', label: 'Angle Clockwise (-45°)' },
+                      { value: '90', label: 'Rotate Up (90°)' },
+                      { value: '-90', label: 'Rotate Down (-90°)' },
+                      { value: 'vertical', label: 'Vertical Stack' },
+                    ]}
+                  />
                 </div>
               </SubSection>
 
@@ -1198,16 +1219,19 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                 <ActionBtn layout="tile" icon={<DecimalGlyph direction="decrease" />} label="Less .0" onClick={() => onToggleStyle('decimalPlaces', Math.max(0, currentDecimals - 1))} />
               </div>
               <div className="flex items-center gap-2">
-                <select
-                  aria-label="Number format preset"
+                <ModernSelect
+                  ariaLabel="Number format preset"
+                  searchable
+                  className="flex-1 min-w-0"
+                  triggerClassName="h-10 rounded-xl bg-[var(--lt-bg-subtle)]"
                   value={currentStyle.format || 'general'}
-                  onChange={(e) => onToggleStyle('format', e.target.value)}
-                  className="flex-1 h-10 px-2.5 rounded-xl border border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-800 outline-none focus:border-[#107c41]"
-                >
-                  {NUMBER_FORMATS.map((fmt) => (
-                    <option key={fmt.id} value={fmt.id}>{fmt.label}</option>
-                  ))}
-                </select>
+                  onChange={(val) => onToggleStyle('format', val)}
+                  options={NUMBER_FORMATS.map((fmt) => ({
+                    value: fmt.id,
+                    label: fmt.label,
+                    searchTerms: fmt.label,
+                  }))}
+                />
                 <ActionBtn icon={<SlidersHorizontal size={14} />} label="More..." onClick={() => { onClose(); onOpenFormatDialog('Number'); }} />
               </div>
             </ToolSection>
@@ -1230,6 +1254,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                     <button
                       key={preset.name}
                       type="button"
+                      data-preserve-fill="true"
                       onClick={() => onApplyStyle?.(preset.style)}
                       className={cn('min-h-[38px] rounded-lg border text-xs font-semibold px-2 cursor-pointer', preset.previewClass)}
                     >
@@ -1262,6 +1287,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                                 <button
                                   key={preset.name}
                                   type="button"
+                                  data-preserve-fill="true"
                                   onClick={() => onApplyStyle?.(preset.style)}
                                   className={cn('min-h-[36px] rounded-lg border text-[11px] font-medium px-1.5 truncate transition-transform active:scale-[0.98] cursor-pointer', preset.previewClass)}
                                 >
@@ -1746,6 +1772,49 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
 
         {activeTab === 'view' && (
           <>
+            <ToolSection icon={<Palette size={13} />} title="Workspace Theme">
+              <div className="grid grid-cols-3 gap-1.5">
+                {THEME_OPTIONS.map((opt) => {
+                  const active = theme === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-mobile-theme-option={opt.id}
+                      aria-pressed={active}
+                      onClick={() => setTheme(opt.id)}
+                      className={cn(
+                        'min-h-[66px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-[11px] font-semibold transition-all active:scale-[0.98] cursor-pointer',
+                        active
+                          ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32] shadow-2xs'
+                          : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          data-theme-preview="true"
+                          className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 relative overflow-hidden"
+                          style={{
+                            backgroundColor: opt.preview.surface,
+                            borderColor: opt.preview.accent,
+                            color: opt.preview.accent,
+                          }}
+                        >
+                          {renderThemeIcon(opt.id)}
+                          <span
+                            data-theme-preview="true"
+                            className="absolute bottom-0 right-0 w-1.5 h-1.5 rounded-tl"
+                            style={{ backgroundColor: opt.preview.secondary }}
+                          />
+                        </span>
+                      </div>
+                      <span className="truncate max-w-full leading-tight">{opt.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </ToolSection>
+
             <ToolSection icon={<Eye size={13} />} title="Sheet Display">
               <div className="grid grid-cols-3 gap-1.5">
                 <ActionBtn
@@ -1842,7 +1911,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                     <span className="flex items-center gap-2 truncate">
                       <FileSpreadsheet
                         size={14}
-                        style={{ color: s.tabColor || (s.id === activeSheetId ? '#107c41' : '#94a3b8') }}
+                        style={{ color: s.tabColor || (s.id === activeSheetId ? 'var(--lt-mobile-accent)' : '#94a3b8') }}
                         className="shrink-0"
                       />
                       <span className="truncate">{s.name}</span>

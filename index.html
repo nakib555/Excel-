@@ -11,6 +11,20 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = window.localStorage.getItem('lattice-workspace-theme');
+          var theme = t === 'dark' || t === 'halloween' ? t : 'light';
+          var isDark = theme === 'dark' || theme === 'halloween';
+          var root = document.documentElement;
+          root.dataset.theme = theme;
+          if (isDark) root.classList.add('dark');
+          else root.classList.remove('dark');
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

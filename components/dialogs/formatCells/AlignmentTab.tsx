@@ -132,15 +132,16 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
   ];
 
   return (
-    <div className={cn('grid h-full min-h-0', isMobile ? 'grid-cols-1 gap-4' : 'grid-cols-[1fr_250px] gap-4')}>
+    <div className={cn('grid', isMobile ? 'grid-cols-1 gap-4 h-auto pb-2' : 'grid-cols-[1fr_250px] gap-4 h-full min-h-0')}>
       {/* Left Column */}
       <div className="flex flex-col gap-3.5 min-h-0">
         <GroupBox label="Text Alignment">
           <div className="flex flex-col gap-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-3 items-end">
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11.5px] font-medium text-slate-600">Horizontal:</label>
+                <label className="text-[11.5px] font-medium text-[var(--lt-text-secondary)]">Horizontal:</label>
                 <ModernSelect
+                  ariaLabel="Horizontal alignment"
                   value={style.align || 'general'}
                   options={HORIZONTAL_ALIGN_OPTIONS}
                   onChange={(val) => onChange('align', val)}
@@ -150,7 +151,7 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
               <div className="flex flex-col gap-1.5">
                 <label
                   htmlFor="align-indent-input"
-                  className={cn('text-[11.5px] font-medium', indentEnabled ? 'text-slate-600' : 'text-slate-400')}
+                  className={cn('text-[11.5px] font-medium', indentEnabled ? 'text-[var(--lt-text-secondary)]' : 'text-[var(--lt-text-muted)]')}
                 >
                   Indent:
                 </label>
@@ -166,18 +167,19 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                     onChange('indent', Number.isNaN(v) ? 0 : Math.max(0, Math.min(15, v)));
                   }}
                   className={cn(
-                    'h-9 px-2.5 border rounded-lg text-[13px] font-mono tabular-nums outline-none transition-colors',
+                    'h-10 sm:h-9 px-2.5 border rounded-lg text-[13px] font-mono tabular-nums outline-none transition-colors',
                     indentEnabled
-                      ? 'bg-white border-slate-200 text-slate-800 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15'
-                      : 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+                      ? 'bg-[var(--lt-bg-surface)] border-[var(--lt-border)] text-[var(--lt-text-primary)] focus:border-[var(--lt-accent)] focus:ring-2 focus:ring-[var(--lt-accent-ring)]'
+                      : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-muted)] opacity-70 cursor-not-allowed'
                   )}
                 />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11.5px] font-medium text-slate-600">Vertical:</label>
+              <label className="text-[11.5px] font-medium text-[var(--lt-text-secondary)]">Vertical:</label>
               <ModernSelect
+                ariaLabel="Vertical alignment"
                 value={style.verticalAlign || 'bottom'}
                 options={VERTICAL_ALIGN_OPTIONS}
                 onChange={(val) => onChange('verticalAlign', val)}
@@ -194,8 +196,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                   className={cn(
                     'mt-0.5 w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 transition-colors',
                     ctrl.checked
-                      ? 'bg-blue-600 border-blue-600 text-white'
-                      : 'bg-white border-slate-300 group-hover:border-slate-400'
+                      ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-white'
+                      : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border-strong)]'
                   )}
                 >
                   {ctrl.checked && <Check size={11} strokeWidth={3} />}
@@ -207,8 +209,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                   />
                 </span>
                 <span className="flex flex-col leading-tight">
-                  <span className="text-[12.5px] font-medium text-slate-800">{ctrl.label}</span>
-                  <span className="text-[11px] text-slate-500">{ctrl.desc}</span>
+                  <span className="text-[12.5px] font-medium text-[var(--lt-text-primary)]">{ctrl.label}</span>
+                  <span className="text-[11px] text-[var(--lt-text-muted)]">{ctrl.desc}</span>
                 </span>
               </label>
             ))}
@@ -217,8 +219,9 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
 
         <GroupBox label="Right-to-Left">
           <div className="flex flex-col gap-1.5">
-            <label className="text-[11.5px] font-medium text-slate-600">Text direction:</label>
+            <label className="text-[11.5px] font-medium text-[var(--lt-text-secondary)]">Text direction:</label>
             <ModernSelect
+              ariaLabel="Text direction"
               value={style.textDirection || 'context'}
               options={[
                 { value: 'context', label: 'Context' },
@@ -232,7 +235,7 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
       </div>
 
       {/* Right Column: Excel Semicircle Orientation Dial */}
-      <GroupBox label="Orientation" className="h-full">
+      <GroupBox label="Orientation" className={isMobile ? 'h-auto' : 'h-full'}>
         <div className="flex flex-col items-center justify-between h-full gap-3">
           <div className="flex items-center justify-center gap-3 w-full">
             {/* Stacked Vertical Text Button */}
@@ -245,10 +248,10 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                 if (next) onChange('textRotation', 0);
               }}
               className={cn(
-                'w-12 h-[156px] rounded-lg border flex flex-col items-center justify-center gap-1 text-[10px] font-mono font-bold tracking-widest transition-colors duration-150 select-none',
+                'w-12 h-[156px] rounded-lg border flex flex-col items-center justify-center gap-1 text-[10px] font-mono font-bold tracking-widest transition-colors duration-150 select-none cursor-pointer',
                 style.verticalText
-                  ? 'bg-blue-600 border-blue-600 text-white'
-                  : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-white'
+                  : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
               )}
               title="Stack text vertically"
             >
@@ -278,8 +281,8 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
               {/* Arc track */}
               <path
                 d={`M ${cx} ${cy - r} A ${r} ${r} 0 0 1 ${cx} ${cy + r}`}
-                fill="#f8fafc"
-                stroke="#e2e8f0"
+                fill="var(--lt-bg-subtle)"
+                stroke="var(--lt-border)"
                 strokeWidth="1.5"
               />
 
@@ -300,14 +303,14 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                     y1={y1}
                     x2={x2}
                     y2={y2}
-                    stroke={isMajor ? '#64748b' : '#cbd5e1'}
+                    stroke={isMajor ? 'var(--lt-text-muted)' : 'var(--lt-border-strong)'}
                     strokeWidth={isMajor ? 1.5 : 1}
                   />
                 );
               })}
 
               {/* Center horizontal axis */}
-              <line x1={cx} y1={cy} x2={cx + r} y2={cy} stroke="#e2e8f0" strokeDasharray="3 3" strokeWidth="1" />
+              <line x1={cx} y1={cy} x2={cx + r} y2={cy} stroke="var(--lt-border)" strokeDasharray="3 3" strokeWidth="1" />
 
               {/* Active text angle baseline & handle */}
               {!style.verticalText && (
@@ -317,32 +320,32 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                     y1={cy}
                     x2={tipX}
                     y2={tipY}
-                    stroke="#2563eb"
+                    stroke="var(--lt-accent)"
                     strokeWidth="2.5"
                     strokeLinecap="round"
                   />
-                  <circle cx={tipX} cy={tipY} r="5.5" fill="#ffffff" stroke="#2563eb" strokeWidth="2.5" />
+                  <circle cx={tipX} cy={tipY} r="5.5" fill="var(--lt-bg-surface)" stroke="var(--lt-accent)" strokeWidth="2.5" />
                 </>
               )}
 
               {/* Origin hub */}
-              <circle cx={cx} cy={cy} r="4" fill="#334155" />
+              <circle cx={cx} cy={cy} r="4" fill="var(--lt-text-secondary)" />
 
               {/* Endpoint labels */}
-              <text x={cx + 6} y={cy - r - 6} fontSize="9.5" fill="#64748b" fontFamily="monospace">
+              <text x={cx + 6} y={cy - r - 6} fontSize="9.5" fill="var(--lt-text-muted)" fontFamily="monospace">
                 +90°
               </text>
-              <text x={cx + r + 5} y={cy + 3} fontSize="9.5" fill="#64748b" fontFamily="monospace">
+              <text x={cx + r + 5} y={cy + 3} fontSize="9.5" fill="var(--lt-text-muted)" fontFamily="monospace">
                 0°
               </text>
-              <text x={cx + 6} y={cy + r + 12} fontSize="9.5" fill="#64748b" fontFamily="monospace">
+              <text x={cx + 6} y={cy + r + 12} fontSize="9.5" fill="var(--lt-text-muted)" fontFamily="monospace">
                 -90°
               </text>
             </svg>
           </div>
 
           {/* Quick presets & Degrees input */}
-          <div className="w-full flex flex-col gap-2.5 pt-2 border-t border-slate-100">
+          <div className="w-full flex flex-col gap-2.5 pt-2 border-t border-[var(--lt-border)]">
             <div className="flex items-center gap-1 justify-between">
               {QUICK_ANGLES.map((ang) => {
                 const active = !style.verticalText && currentAngle === ang;
@@ -355,10 +358,10 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                       onChange('textRotation', ang);
                     }}
                     className={cn(
-                      'px-1.5 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors',
+                      'px-1.5 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors cursor-pointer',
                       active
-                        ? 'bg-blue-600 border-blue-600 text-white font-semibold'
-                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-white font-semibold'
+                        : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
                     )}
                   >
                     {ang}°
@@ -368,7 +371,7 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor="align-degrees-input" className="text-[12px] font-medium text-slate-600 flex-1">
+              <label htmlFor="align-degrees-input" className="text-[12px] font-medium text-[var(--lt-text-secondary)] flex-1">
                 Degrees:
               </label>
               <input
@@ -383,7 +386,7 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                   onChange('verticalText', false);
                   onChange('textRotation', clamped);
                 }}
-                className="w-20 h-8 px-2 bg-white border border-slate-200 rounded-lg text-[13px] font-mono tabular-nums text-right text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                className="w-20 h-8 px-2 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] rounded-lg text-[13px] font-mono tabular-nums text-right text-[var(--lt-text-primary)] focus:outline-none focus:border-[var(--lt-accent)] focus:ring-2 focus:ring-[var(--lt-accent-ring)]"
               />
               <button
                 type="button"
@@ -392,7 +395,7 @@ const AlignmentTab: React.FC<AlignmentTabProps> = ({
                   onChange('textRotation', 0);
                   onChange('verticalText', false);
                 }}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition-colors flex items-center justify-center"
+                className="h-8 px-2.5 rounded-lg border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-secondary)] transition-colors flex items-center justify-center cursor-pointer"
                 title="Reset Orientation"
               >
                 <RotateCcw size={13} />

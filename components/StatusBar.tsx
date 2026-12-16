@@ -65,7 +65,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
           onBlockedWhileEditing?.();
         }
       }}
-      className="flex h-8 bg-white text-slate-600 border-t border-slate-200 items-center justify-between px-2.5 md:px-4 text-[11px] select-none z-50 pb-safe"
+      className="flex h-8 bg-[var(--lt-bg-surface)] text-[var(--lt-text-secondary)] border-t border-[var(--lt-border)] items-center justify-between px-2.5 md:px-4 text-[11px] select-none z-50 pb-safe"
     >
       {/* Left: Desktop/Tablet Undo/Redo, Gridlines & Shortcuts */}
       <div className="hidden md:flex items-center gap-3 overflow-hidden">
@@ -76,7 +76,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               aria-label="Undo"
               onClick={() => onUndo?.()}
               disabled={!canUndo}
-              className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-blue-600 hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="w-6 h-6 flex items-center justify-center rounded text-[var(--lt-text-muted)] hover:text-[var(--lt-accent-text)] hover:bg-[var(--lt-bg-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Undo2 size={13} />
             </button>
@@ -87,14 +87,14 @@ const StatusBar: React.FC<StatusBarProps> = ({
               aria-label="Redo"
               onClick={() => onRedo?.()}
               disabled={!canRedo}
-              className="w-6 h-6 flex items-center justify-center rounded text-slate-500 hover:text-blue-600 hover:bg-slate-100 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              className="w-6 h-6 flex items-center justify-center rounded text-[var(--lt-text-muted)] hover:text-[var(--lt-accent-text)] hover:bg-[var(--lt-bg-hover)] disabled:opacity-30 disabled:pointer-events-none transition-colors"
             >
               <Redo2 size={13} />
             </button>
           </Tooltip>
         </div>
 
-        <div className="w-px h-3.5 bg-slate-200" />
+        <div className="w-px h-3.5 bg-[var(--lt-border)]" />
 
         <Tooltip content="Toggle Gridlines" side="top">
           <button
@@ -102,7 +102,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
             onClick={onToggleGridlines}
             className={cn(
               'flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors',
-              showGridlines ? 'text-blue-700 bg-blue-50 font-medium' : 'text-slate-500 hover:bg-slate-100'
+              showGridlines ? 'text-[var(--lt-accent-text)] bg-[var(--lt-accent-soft)] font-medium' : 'text-[var(--lt-text-muted)] hover:bg-[var(--lt-bg-hover)]'
             )}
           >
             <Grid3X3 size={12} />
@@ -114,7 +114,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
           <button
             type="button"
             onClick={onOpenShortcuts}
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded text-slate-500 hover:text-blue-700 hover:bg-slate-100 transition-colors"
+            className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[var(--lt-text-muted)] hover:text-[var(--lt-accent-text)] hover:bg-[var(--lt-bg-hover)] transition-colors"
           >
             <Keyboard size={12} />
             <span>Shortcuts</span>
@@ -124,18 +124,18 @@ const StatusBar: React.FC<StatusBarProps> = ({
 
       {/* Left (Mobile): Selection ref + summary stats */}
       <div className="flex md:hidden items-center gap-2 min-w-0 overflow-x-auto no-scrollbar text-[11px] font-mono tabular-nums">
-        <span className="font-semibold text-slate-700 shrink-0">
+        <span className="font-semibold text-[var(--lt-text-primary)] shrink-0">
           {activeSelectionRef || 'Ready'}
         </span>
         {stats && selectionCount > 1 && (
           <>
-            <span className="text-slate-300 shrink-0">·</span>
-            <span className="text-slate-500 shrink-0">
-              Cnt <strong className="text-slate-800">{stats.count}</strong>
+            <span className="text-[var(--lt-text-muted)] shrink-0">·</span>
+            <span className="text-[var(--lt-text-muted)] shrink-0">
+              Cnt <strong className="text-[var(--lt-text-primary)]">{stats.count}</strong>
             </span>
             {stats.hasNumeric && (
-              <span className="text-slate-500 shrink-0">
-                Sum <strong className="text-[#0f5e32]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+              <span className="text-[var(--lt-text-muted)] shrink-0">
+                Sum <strong className="text-[var(--lt-mobile-accent-text)]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
               </span>
             )}
           </>
@@ -174,20 +174,20 @@ const StatusBar: React.FC<StatusBarProps> = ({
             onClick={onToggleGridlines}
             className={cn(
               'p-1 rounded transition-colors cursor-pointer',
-              showGridlines ? 'text-[#0f5e32] bg-[#edf7f1]' : 'text-slate-500 hover:bg-slate-100'
+              showGridlines ? 'text-[var(--lt-mobile-accent-text)] bg-[var(--lt-mobile-accent-soft)]' : 'text-[var(--lt-text-muted)] hover:bg-[var(--lt-bg-hover)]'
             )}
           >
             <Grid3X3 size={13} />
           </button>
         </div>
 
-        <div className="lg:hidden flex items-center border-l border-slate-200 pl-2 md:pl-3">
+        <div className="lg:hidden flex items-center border-l border-[var(--lt-border)] pl-2 md:pl-3">
           <Tooltip content="Resize Cell" side="top">
             <button
               type="button"
               aria-label="Resize active cell"
               onClick={onToggleMobileResize}
-              className="p-1 text-[#107c41] hover:bg-[#edf7f1] md:text-blue-600 md:hover:bg-blue-50 rounded transition-colors cursor-pointer"
+              className="p-1 text-[var(--lt-mobile-accent)] hover:bg-[var(--lt-mobile-accent-soft)] md:text-[var(--lt-accent)] md:hover:bg-[var(--lt-accent-soft)] rounded transition-colors cursor-pointer"
             >
               <Scaling size={14} />
             </button>
@@ -195,23 +195,23 @@ const StatusBar: React.FC<StatusBarProps> = ({
         </div>
 
         {/* Zoom Controls */}
-        <div className="flex items-center gap-1 md:gap-1.5 pl-2 md:pl-3 border-l border-slate-200">
+        <div className="flex items-center gap-1 md:gap-1.5 pl-2 md:pl-3 border-l border-[var(--lt-border)]">
           <Tooltip content="Zoom Out" side="top">
             <button
               type="button"
               aria-label="Zoom out"
               onClick={handleZoomOut}
               disabled={zoom <= 0.25}
-              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors cursor-pointer"
+              className="p-1 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Minus size={13} />
             </button>
           </Tooltip>
 
           <div className="hidden lg:flex items-center w-24 relative py-2">
-            <div className="absolute left-0 right-0 h-1 bg-slate-200 rounded-full overflow-hidden">
+            <div className="absolute left-0 right-0 h-1 bg-[var(--lt-border)] rounded-full overflow-hidden">
               <div
-                className="h-full bg-blue-600"
+                className="h-full bg-[var(--lt-accent)]"
                 style={{ width: `${((displayZoom - 25) / 375) * 100}%` }}
               />
             </div>
@@ -231,7 +231,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
             <button
               type="button"
               onClick={() => onZoomChange(1)}
-              className="min-w-[2.5rem] md:min-w-[2.75rem] text-center font-mono font-semibold text-slate-700 tabular-nums text-[11px] hover:bg-slate-100 rounded py-0.5 transition-colors cursor-pointer"
+              className="min-w-[2.5rem] md:min-w-[2.75rem] text-center font-mono font-semibold text-[var(--lt-text-primary)] tabular-nums text-[11px] hover:bg-[var(--lt-bg-hover)] rounded py-0.5 transition-colors cursor-pointer"
             >
               {displayZoom}%
             </button>
@@ -243,7 +243,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               aria-label="Zoom in"
               onClick={handleZoomIn}
               disabled={zoom >= 4}
-              className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded disabled:opacity-30 transition-colors cursor-pointer"
+              className="p-1 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Plus size={13} />
             </button>

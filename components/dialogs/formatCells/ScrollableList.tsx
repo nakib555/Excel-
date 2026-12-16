@@ -27,11 +27,23 @@ const ScrollableList: React.FC<ScrollableListProps> = ({
   ariaLabel,
   tabular = false,
 }) => {
+  const listRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (selectedRef.current) {
-      selectedRef.current.scrollIntoView({ block: 'nearest' });
+    const container = listRef.current;
+    const item = selectedRef.current;
+    if (!container || !item) return;
+
+    const itemTop = item.offsetTop;
+    const itemBottom = itemTop + item.offsetHeight;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+
+    if (itemTop < viewTop) {
+      container.scrollTop = Math.max(0, itemTop - 4);
+    } else if (itemBottom > viewBottom) {
+      container.scrollTop = Math.max(0, itemBottom - container.clientHeight + 4);
     }
   }, [selected]);
 
@@ -56,12 +68,13 @@ const ScrollableList: React.FC<ScrollableListProps> = ({
 
   return (
     <div
+      ref={listRef}
       role="listbox"
       aria-label={ariaLabel}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       className={cn(
-        'border border-slate-200 bg-white overflow-y-auto flex flex-col select-none rounded-lg scrollbar-thin focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 p-1 gap-0.5',
+        'border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] overflow-y-auto overscroll-contain flex flex-col select-none rounded-lg scrollbar-thin focus:outline-none focus:ring-2 focus:ring-[var(--lt-accent-ring)] focus:border-[var(--lt-accent)] p-1 gap-0.5',
         tabular && 'tabular-nums',
         className
       )}
@@ -81,13 +94,13 @@ const ScrollableList: React.FC<ScrollableListProps> = ({
             className={cn(
               'w-full px-2.5 py-1.5 text-[12.5px] text-left rounded-md cursor-pointer whitespace-nowrap transition-colors duration-150 flex items-center justify-between gap-2 focus:outline-none',
               isSelected
-                ? 'bg-blue-600 text-white font-semibold'
-                : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                ? 'bg-[var(--lt-accent)] text-white font-semibold'
+                : 'text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)]'
             )}
           >
             <span className="truncate">{item.label}</span>
             {item.secondary && (
-              <span className={cn('text-[11px] flex-shrink-0', isSelected ? 'text-blue-100' : 'text-slate-400')}>
+              <span className={cn('text-[11px] flex-shrink-0', isSelected ? 'text-white/80' : 'text-[var(--lt-text-muted)]')}>
                 {item.secondary}
               </span>
             )}

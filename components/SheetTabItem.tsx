@@ -156,7 +156,7 @@ const SheetTabItem = ({
         onOpenMenu?.(pos);
     };
 
-    const accentColor = tabColor || (isActive ? '#2563eb' : 'transparent');
+    const accentColor = tabColor || (isActive ? 'var(--lt-accent)' : 'transparent');
 
     return (
         <>
@@ -207,7 +207,7 @@ const SheetTabItem = ({
                               )}
                               <span
                                   className="truncate max-w-[110px] md:max-w-[125px]"
-                                  style={isActive && !tabColor ? { color: '#1d4ed8' } : undefined}
+                                  style={isActive && !tabColor ? { color: 'var(--lt-accent-text)' } : undefined}
                               >
                                   {name}
                               </span>

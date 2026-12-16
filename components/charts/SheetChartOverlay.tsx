@@ -2,7 +2,8 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CellData, CellId, SheetChart, SheetChartType } from '../../types';
 import { extractChartDataset, cn } from '../../utils';
-import { BarChart3, LineChart, PieChart, ScatterChart, AreaChart, Columns3, X, GripHorizontal, ChevronDown } from 'lucide-react';
+import { BarChart3, LineChart, PieChart, ScatterChart, AreaChart, Columns3, X, GripHorizontal } from 'lucide-react';
+import ModernSelect from '../dialogs/formatCells/ModernSelect';
 
 interface SheetChartOverlayProps {
   charts: SheetChart[];
@@ -141,21 +142,23 @@ const InteractiveChartCard: React.FC<{
         </div>
 
         <div className="flex items-center gap-1 shrink-0" onPointerDown={(e) => e.stopPropagation()}>
-          <div className="relative">
-            <select
-              aria-label="Chart Type"
-              value={chart.type}
-              onChange={(e) => onUpdate({ type: e.target.value as SheetChartType })}
-              className="appearance-none bg-white border border-slate-200 rounded-md pl-2 pr-5 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-400 focus:outline-none focus:border-blue-600 cursor-pointer"
-            >
-              {CHART_TYPES.map((ct) => (
-                <option key={ct.type} value={ct.type}>
-                  {ct.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={11} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-          </div>
+          <ModernSelect
+            ariaLabel="Chart Type"
+            className="w-[88px]"
+            triggerClassName="h-6 px-2 rounded-md text-[11px] font-semibold"
+            value={chart.type}
+            onChange={(val) => onUpdate({ type: val as SheetChartType })}
+            options={CHART_TYPES.map((ct) => ({
+              value: ct.type,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  {ct.icon}
+                  <span>{ct.label}</span>
+                </span>
+              ),
+              searchTerms: ct.label,
+            }))}
+          />
           <button
             type="button"
             aria-label="Delete Chart"

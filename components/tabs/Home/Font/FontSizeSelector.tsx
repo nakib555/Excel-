@@ -19,7 +19,7 @@ const FontSizeSelector: React.FC<FontSizeSelectorProps> = ({ currentStyle, onTog
             triggerClassName="h-auto"
             trigger={
                 <Tooltip content="Font Size">
-                    <div className="w-12 h-7 bg-white border border-slate-300 hover:border-slate-400 rounded-md flex items-center justify-center text-xs text-slate-700 shadow-sm cursor-pointer group relative transition-colors">
+                    <div className="w-12 h-7 bg-[var(--lt-bg-surface)] border border-[var(--lt-border-strong)] hover:border-[var(--lt-accent)] rounded-md flex items-center justify-center text-xs text-[var(--lt-text-primary)] shadow-sm cursor-pointer group relative transition-colors">
                         <span>{currentFontSize}</span>
                     </div>
                 </Tooltip>
@@ -33,7 +33,7 @@ const FontSizeSelector: React.FC<FontSizeSelectorProps> = ({ currentStyle, onTog
                             onToggleStyle('fontSize', s);
                             setOpen(false);
                         }}
-                        className={`px-2 py-1.5 hover:bg-blue-50 cursor-pointer text-center text-xs rounded ${currentFontSize === s ? 'bg-blue-50 font-semibold text-blue-700' : 'text-slate-700'}`}
+                        className={`px-2 py-1.5 hover:bg-[var(--lt-accent-soft)] cursor-pointer text-center text-xs rounded ${currentFontSize === s ? 'bg-[var(--lt-accent-soft)] font-semibold text-[var(--lt-accent-text)]' : 'text-[var(--lt-text-primary)]'}`}
                     >
                         {s}
                     </div>

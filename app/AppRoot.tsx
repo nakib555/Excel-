@@ -1292,7 +1292,7 @@ export const AppRoot: React.FC = () => {
   return (
     <MotionConfig reducedMotion="user">
     <div
-      className="flex flex-col h-[100dvh] w-screen bg-slate-50 overflow-hidden font-sans text-slate-900 relative"
+      className="flex flex-col h-[100dvh] w-screen bg-[var(--lt-bg-canvas)] overflow-hidden font-sans text-[var(--lt-text-primary)] relative transition-colors duration-150"
       style={visualViewportHeight ? { height: `${visualViewportHeight}px` } : undefined}
     >
       {/* Preview Mode Banner */}

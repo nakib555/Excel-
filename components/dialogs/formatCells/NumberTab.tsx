@@ -177,10 +177,10 @@ const NumberTab: React.FC<NumberTabProps> = ({
 
   const renderDecimalStepper = () => (
     <div className="flex items-center justify-between gap-4">
-      <label htmlFor="num-decimal-places" className="text-[12.5px] font-medium text-slate-700">
+      <label htmlFor="num-decimal-places" className="text-[12.5px] font-medium text-[var(--lt-text-secondary)]">
         Decimal places:
       </label>
-      <div className="flex items-center w-24 h-9 bg-white border border-slate-200 rounded-lg overflow-hidden focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/15">
+      <div className="flex items-center w-24 h-9 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] rounded-lg overflow-hidden focus-within:border-[var(--lt-accent)] focus-within:ring-2 focus-within:ring-[var(--lt-accent-ring)]">
         <input
           id="num-decimal-places"
           type="number"
@@ -191,14 +191,14 @@ const NumberTab: React.FC<NumberTabProps> = ({
             const parsed = parseInt(e.target.value, 10);
             onChange('decimalPlaces', Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(10, parsed)));
           }}
-          className="w-full h-full px-2.5 text-[13px] font-mono tabular-nums text-slate-800 bg-transparent outline-none"
+          className="w-full h-full px-2.5 text-[13px] font-mono tabular-nums text-[var(--lt-text-primary)] bg-transparent outline-none"
         />
-        <div className="flex flex-col border-l border-slate-200 h-full">
+        <div className="flex flex-col border-l border-[var(--lt-border)] h-full">
           <button
             type="button"
             aria-label="Increase decimal places"
             onClick={() => onChange('decimalPlaces', Math.min(10, decimals + 1))}
-            className="flex-1 w-6 flex items-center justify-center hover:bg-slate-100 text-slate-500 border-b border-slate-200"
+            className="flex-1 w-6 flex items-center justify-center hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-muted)] border-b border-[var(--lt-border)] cursor-pointer"
           >
             <ChevronUp size={11} />
           </button>
@@ -206,7 +206,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
             type="button"
             aria-label="Decrease decimal places"
             onClick={() => onChange('decimalPlaces', Math.max(0, decimals - 1))}
-            className="flex-1 w-6 flex items-center justify-center hover:bg-slate-100 text-slate-500"
+            className="flex-1 w-6 flex items-center justify-center hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-muted)] cursor-pointer"
           >
             <ChevronDown size={11} />
           </button>
@@ -217,8 +217,8 @@ const NumberTab: React.FC<NumberTabProps> = ({
 
   const renderNegativeList = () => (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[12px] font-medium text-slate-600">Negative numbers:</span>
-      <div className="border border-slate-200 rounded-lg bg-white p-1 flex flex-col gap-0.5 tabular-nums">
+      <span className="text-[12px] font-medium text-[var(--lt-text-secondary)]">Negative numbers:</span>
+      <div className="border border-[var(--lt-border)] rounded-lg bg-[var(--lt-bg-surface)] p-1 flex flex-col gap-0.5 tabular-nums">
         {NEGATIVE_FORMAT_OPTIONS.map((opt) => {
           const active = (style.negativeFormat || 'minus') === opt.value;
           return (
@@ -227,17 +227,17 @@ const NumberTab: React.FC<NumberTabProps> = ({
               type="button"
               onClick={() => onChange('negativeFormat', opt.value)}
               className={cn(
-                'w-full px-3 py-1.5 rounded-md text-left text-[12.5px] font-mono transition-colors duration-150 flex items-center justify-between',
+                'w-full px-3 py-1.5 rounded-md text-left text-[12.5px] font-mono transition-colors duration-150 flex items-center justify-between cursor-pointer',
                 active
-                  ? 'bg-blue-600 text-white font-semibold'
-                  : 'hover:bg-slate-100',
-                !active && opt.isRed && 'text-red-600',
-                !active && !opt.isRed && 'text-slate-700'
+                  ? 'bg-[var(--lt-accent)] text-white font-semibold'
+                  : 'hover:bg-[var(--lt-bg-hover)]',
+                !active && opt.isRed && 'text-rose-500',
+                !active && !opt.isRed && 'text-[var(--lt-text-primary)]'
               )}
             >
               <span>{opt.label}</span>
               {opt.isRed && (
-                <span className={cn('text-[10px] uppercase tracking-wider', active ? 'text-blue-100' : 'text-red-500')}>
+                <span className={cn('text-[10px] uppercase tracking-wider', active ? 'text-white/85' : 'text-rose-500')}>
                   Red
                 </span>
               )}
@@ -259,8 +259,8 @@ const NumberTab: React.FC<NumberTabProps> = ({
                 className={cn(
                   'w-4 h-4 rounded border flex items-center justify-center transition-colors',
                   style.format === 'comma'
-                    ? 'bg-blue-600 border-blue-600 text-white'
-                    : 'bg-white border-slate-300'
+                    ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-white'
+                    : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border-strong)]'
                 )}
               >
                 {style.format === 'comma' && <Check size={11} strokeWidth={3} />}
@@ -271,7 +271,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
                   onChange={(e) => onChange('format', e.target.checked ? 'comma' : 'number')}
                 />
               </span>
-              <span className="text-[12.5px] font-medium text-slate-700">Use 1000 Separator (,)</span>
+              <span className="text-[12.5px] font-medium text-[var(--lt-text-primary)]">Use 1000 Separator (,)</span>
             </label>
             {renderNegativeList()}
           </div>
@@ -367,7 +367,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
         return (
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="custom-format-input" className="text-[12px] font-medium text-slate-600">
+              <label htmlFor="custom-format-input" className="text-[12px] font-medium text-[var(--lt-text-secondary)]">
                 Type:
               </label>
               <input
@@ -379,7 +379,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
                   onChange('formatString', e.target.value);
                 }}
                 placeholder="e.g. #,##0.00;[Red](#,##0.00)"
-                className="w-full h-9 px-3 bg-white border border-slate-200 rounded-lg text-[12.5px] font-mono text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                className="w-full h-9 px-3 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] rounded-lg text-[12.5px] font-mono text-[var(--lt-text-primary)] placeholder:text-[var(--lt-text-muted)] focus:outline-none focus:border-[var(--lt-accent)] focus:ring-2 focus:ring-[var(--lt-accent-ring)]"
               />
             </div>
 
@@ -404,7 +404,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
       case 'Text':
       default:
         return (
-          <p className="text-[12.5px] text-slate-600 leading-relaxed">
+          <p className="text-[12.5px] text-[var(--lt-text-secondary)] leading-relaxed">
             {CATEGORY_DESCRIPTIONS[category]}
           </p>
         );
@@ -412,14 +412,15 @@ const NumberTab: React.FC<NumberTabProps> = ({
   };
 
   return (
-    <div className={cn('grid h-full min-h-0', isMobile ? 'grid-cols-1 gap-4' : 'grid-cols-[190px_1fr] gap-4')}>
+    <div className={cn('grid', isMobile ? 'grid-cols-1 gap-4 h-auto pb-2' : 'grid-cols-[190px_1fr] gap-4 h-full min-h-0')}>
       {/* Category List */}
       <div className="flex flex-col gap-1.5 min-h-0">
-        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-0.5">
+        <span className="text-[11px] font-semibold text-[var(--lt-text-muted)] uppercase tracking-wider px-0.5">
           Category
         </span>
         {isMobile ? (
           <ModernSelect
+            ariaLabel="Number format category"
             value={category}
             options={CATEGORIES.map((c) => ({ value: c, label: c }))}
             onChange={(val) => handleCategorySelect(val as CategoryName)}
@@ -441,7 +442,7 @@ const NumberTab: React.FC<NumberTabProps> = ({
           label="Sample"
           rightSlot={
             sampleRawValue && sampleRawValue !== sampleValue ? (
-              <span className="text-[11px] font-mono text-slate-400 truncate max-w-[200px]">
+              <span className="text-[11px] font-mono text-[var(--lt-text-muted)] truncate max-w-[200px]">
                 {sampleRawValue}
               </span>
             ) : undefined
@@ -451,18 +452,18 @@ const NumberTab: React.FC<NumberTabProps> = ({
             <span
               className={cn(
                 'text-[18px] font-mono font-medium tabular-nums truncate',
-                sampleMeta.isNegativeRed ? 'text-red-600' : 'text-slate-900'
+                sampleMeta.isNegativeRed ? 'text-rose-500' : 'text-[var(--lt-text-primary)]'
               )}
             >
               {sampleMeta.text || '—'}
             </span>
             {negativePreviewMeta && (
-              <div className="text-right flex-shrink-0 border-l border-slate-200 pl-3">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Negative</div>
+              <div className="text-right flex-shrink-0 border-l border-[var(--lt-border)] pl-3">
+                <div className="text-[10px] uppercase tracking-wider text-[var(--lt-text-muted)] font-semibold">Negative</div>
                 <div
                   className={cn(
                     'text-[13px] font-mono tabular-nums',
-                    negativePreviewMeta.isNegativeRed ? 'text-red-600 font-semibold' : 'text-slate-600'
+                    negativePreviewMeta.isNegativeRed ? 'text-rose-500 font-semibold' : 'text-[var(--lt-text-secondary)]'
                   )}
                 >
                   {negativePreviewMeta.text}
@@ -472,11 +473,11 @@ const NumberTab: React.FC<NumberTabProps> = ({
           </div>
         </GroupBox>
 
-        <GroupBox label={`${category} Options`} className="flex-1 min-h-0">
+        <GroupBox label={`${category} Options`} className={isMobile ? 'h-auto' : 'flex-1 min-h-0'}>
           <div className="flex flex-col justify-between h-full gap-4">
             <div>{renderSettingsPane()}</div>
             {category !== 'General' && category !== 'Text' && (
-              <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-2.5 mt-auto">
+              <p className="text-[11px] text-[var(--lt-text-muted)] border-t border-[var(--lt-border)] pt-2.5 mt-auto">
                 {CATEGORY_DESCRIPTIONS[category]}
               </p>
             )}

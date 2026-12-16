@@ -77,7 +77,9 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
   const dialogRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const wasOpenRef = useRef(false);
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
+  );
 
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth < 1024);
@@ -237,8 +239,8 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
   };
 
   const floatingClass = isMobile
-    ? 'fixed bottom-0 left-0 right-0 z-[2001] bg-white flex flex-col overflow-hidden rounded-t-2xl shadow-2xl border-t border-slate-200 max-h-[88vh]'
-    : 'relative w-[780px] max-w-[95vw] h-[610px] max-h-[90vh] rounded-xl shadow-2xl z-[2001] bg-white border border-slate-200 overflow-hidden flex flex-col';
+    ? 'relative w-full h-[88dvh] max-h-[88dvh] z-[2001] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] flex flex-col overflow-hidden rounded-t-2xl shadow-2xl border-t border-[var(--lt-border)]'
+    : 'relative w-[780px] max-w-[95vw] h-[610px] max-h-[90vh] rounded-xl shadow-2xl z-[2001] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] border border-[var(--lt-border)] overflow-hidden flex flex-col';
 
   return (
     <AnimatePresence>
@@ -250,7 +252,10 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
           transition={{ duration: 0.15 }}
           onMouseDown={backdropHandlers.onMouseDown}
           onClick={backdropHandlers.onClick}
-          className="fixed inset-0 z-[2000] flex items-center justify-center bg-slate-900/40 backdrop-blur-[2px] p-4"
+          className={cn(
+            'fixed inset-0 z-[2000] flex justify-center bg-slate-900/50 backdrop-blur-[2px]',
+            isMobile ? 'items-end p-0' : 'items-center p-4'
+          )}
         >
           <motion.div
             ref={dialogRef}
@@ -261,6 +266,11 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
             animate={isMobile ? { y: 0, opacity: 1 } : { scale: 1, opacity: 1, x: position.x, y: position.y }}
             exit={isMobile ? { y: '100%', opacity: 0 } : { scale: 0.97, opacity: 0 }}
             transition={{ duration: 0.16, ease: 'easeOut' }}
+            onScroll={(e) => {
+              if (e.currentTarget.scrollTop !== 0) {
+                e.currentTarget.scrollTop = 0;
+              }
+            }}
             onClick={(e) => e.stopPropagation()}
             className={cn(floatingClass)}
           >
@@ -268,8 +278,8 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
             <div
               ref={dragRef}
               className={cn(
-                'min-h-[54px] flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-slate-50/70 select-none flex-shrink-0',
-                !isMobile && 'cursor-move'
+                'relative flex-none shrink-0 flex items-center justify-between px-4 sm:px-5 border-b border-[var(--lt-border)] bg-[var(--lt-bg-subtle)] select-none',
+                isMobile ? 'pt-4 pb-2.5 min-h-[58px]' : 'py-3 min-h-[54px] cursor-move'
               )}
               onMouseDown={(e) => {
                 if (!isMobile && !(e.target as HTMLElement).closest('button')) {
@@ -278,23 +288,26 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
               }}
             >
               {isMobile && (
-                <div className="absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 bg-slate-300 rounded-full" />
+                <div
+                  aria-hidden="true"
+                  className="absolute top-1.5 left-1/2 -translate-x-1/2 w-10 h-1 bg-[var(--lt-border-strong)] rounded-full"
+                />
               )}
 
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white flex-shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[var(--lt-accent)] flex items-center justify-center text-white flex-shrink-0">
                   <SlidersHorizontal size={15} />
                 </div>
-                <div className="flex items-baseline gap-2.5 min-w-0 flex-wrap">
-                  <h2 className="text-[14px] font-semibold text-slate-900 tracking-tight">
+                <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
+                  <h2 className="text-[14px] font-semibold text-[var(--lt-text-primary)] tracking-tight">
                     Format Cells
                   </h2>
-                  <span className="text-[11px] font-mono font-medium text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded tabular-nums truncate">
+                  <span className="text-[11px] font-mono font-medium text-[var(--lt-text-secondary)] bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] px-2 py-0.5 rounded tabular-nums truncate">
                     {selectionRef}
                     {selectionCount > 1 ? ` · ${selectionCount} cells` : ''}
                   </span>
                   {hasPendingChanges && (
-                    <span className="text-[11px] font-medium text-blue-600">
+                    <span className="text-[11px] font-medium text-[var(--lt-accent-text)]">
                       Modified
                     </span>
                   )}
@@ -305,18 +318,18 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
                 type="button"
                 aria-label="Close"
                 onClick={onClose}
-                className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors duration-150 flex-shrink-0"
+                className="w-8 h-8 flex items-center justify-center text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded-lg transition-colors duration-150 flex-shrink-0 cursor-pointer"
               >
                 <X size={17} />
               </button>
             </div>
 
             {/* Horizontal Underline Tab Navigation */}
-            <div className="px-5 border-b border-slate-200 bg-white flex-shrink-0">
+            <div className="px-3 sm:px-5 border-b border-[var(--lt-border)] bg-[var(--lt-bg-surface)] flex-none shrink-0">
               <div
                 role="tablist"
                 aria-label="Format categories"
-                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+                className="flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar"
               >
                 {TABS.map((tab, idx) => {
                   const active = activeTab === tab.id;
@@ -334,13 +347,13 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
                       onClick={() => setActiveTab(tab.id)}
                       onKeyDown={(e) => handleTabKeyDown(e, idx)}
                       className={cn(
-                        'relative px-3.5 py-2.5 text-[12.5px] font-medium whitespace-nowrap flex items-center gap-2 transition-colors duration-150 border-b-2 -mb-px focus:outline-none focus-visible:bg-slate-50',
+                        'relative px-3 sm:px-3.5 py-2.5 text-[12.5px] font-medium whitespace-nowrap flex items-center gap-1.5 sm:gap-2 transition-colors duration-150 border-b-2 -mb-px focus:outline-none focus-visible:bg-[var(--lt-bg-hover)] cursor-pointer',
                         active
-                          ? 'border-blue-600 text-blue-700 font-semibold'
-                          : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50/70'
+                          ? 'border-[var(--lt-accent)] text-[var(--lt-accent-text)] font-semibold'
+                          : 'border-transparent text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)]'
                       )}
                     >
-                      <Icon size={14} className={active ? 'text-blue-600' : 'text-slate-400'} />
+                      <Icon size={14} className={active ? 'text-[var(--lt-accent)]' : 'text-[var(--lt-text-muted)]'} />
                       <span>{tab.label}</span>
                     </button>
                   );
@@ -349,7 +362,7 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
             </div>
 
             {/* Body */}
-            <div className="flex-1 bg-slate-50/40 px-5 py-4 overflow-y-auto scrollbar-thin min-h-0">
+            <div className="flex-1 min-h-0 bg-[var(--lt-bg-subtle)] px-4 sm:px-5 py-3.5 sm:py-4 overflow-y-auto overscroll-contain scrollbar-thin">
               <Suspense fallback={<DropdownGridSkeleton />}>
                 {activeTab === 'Number' && (
                   <NumberTab
@@ -408,21 +421,21 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
             </div>
 
             {/* Footer */}
-            <div className="h-14 border-t border-slate-200 bg-white flex items-center justify-between px-5 gap-3 flex-shrink-0">
+            <div className="flex-none shrink-0 min-h-[56px] border-t border-[var(--lt-border)] bg-[var(--lt-bg-surface)] flex items-center justify-between px-3.5 sm:px-5 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] gap-2">
               <button
                 type="button"
                 onClick={handleResetFormat}
-                className="px-3 py-1.5 rounded-lg text-[12px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors duration-150 flex items-center gap-1.5"
+                className="px-2.5 sm:px-3 py-1.5 rounded-lg text-[12px] font-medium text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] border border-[var(--lt-border)] transition-colors duration-150 flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
                 <RotateCcw size={13} />
                 <span>Reset Format</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-1.5 rounded-lg text-[12.5px] font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors duration-150"
+                  className="px-3 sm:px-4 py-1.5 rounded-lg text-[12.5px] font-medium text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] border border-[var(--lt-border)] transition-colors duration-150 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -431,10 +444,10 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
                   disabled={!hasPendingChanges}
                   onClick={() => handleCommit(false)}
                   className={cn(
-                    'px-4 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors duration-150',
+                    'px-3 sm:px-4 py-1.5 rounded-lg text-[12.5px] font-medium border transition-colors duration-150',
                     hasPendingChanges
-                      ? 'text-blue-700 bg-blue-50 border-blue-200 hover:bg-blue-100'
-                      : 'text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed'
+                      ? 'text-[var(--lt-accent-text)] bg-[var(--lt-accent-soft)] border-[var(--lt-accent)] hover:opacity-90 cursor-pointer'
+                      : 'text-[var(--lt-text-muted)] bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] opacity-60 cursor-not-allowed'
                   )}
                 >
                   Apply
@@ -442,7 +455,7 @@ const FormatCellsDialog: React.FC<FormatCellsDialogProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCommit(true)}
-                  className="px-5 py-1.5 bg-blue-600 rounded-lg text-[12.5px] font-semibold text-white hover:bg-blue-700 transition-colors duration-150"
+                  className="px-4 sm:px-5 py-1.5 bg-[var(--lt-accent)] rounded-lg text-[12.5px] font-semibold text-white hover:opacity-90 transition-opacity duration-150 cursor-pointer"
                 >
                   OK
                 </button>

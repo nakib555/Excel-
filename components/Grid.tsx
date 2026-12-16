@@ -64,6 +64,8 @@ import AutocompleteList from './AutocompleteList';
 import SparklineCell from './charts/SparklineCell';
 import SheetChartOverlay from './charts/SheetChartOverlay';
 import SelectionQuickActions from './SelectionQuickActions';
+import { useTheme } from '../app/theme/ThemeProvider';
+import { getContrastTextForHex } from '../app/theme/themeConfig';
 
 import 'react-data-grid/lib/styles.css';
 
@@ -580,6 +582,7 @@ interface CustomCellRendererExtraProps {
   containerWidth: number;
   isSheetProtected: boolean;
   onBlockedProtectedCell?: (cellId: string) => void;
+  isDark?: boolean;
 }
 
 const CustomCellRenderer = memo(
@@ -603,6 +606,7 @@ const CustomCellRenderer = memo(
     isFilling,
     isTouch,
     scale,
+    isDark,
     editingCellId,
     editingValue,
     liveEditCellId,
@@ -830,10 +834,10 @@ const CustomCellRenderer = memo(
 
     const hasErrorVal = Boolean(cellData?.value && String(cellData.value).startsWith('#'));
     const resolvedColor = hasErrorVal
-      ? '#be123c'
+      ? (isDark ? '#fda4af' : '#be123c')
       : formattedMeta.isNegativeRed
-      ? '#dc2626'
-      : style.color || 'inherit';
+      ? (isDark ? '#f87171' : '#dc2626')
+      : style.color || (style.bg ? getContrastTextForHex(style.bg) : 'inherit');
 
     const baseStyle: React.CSSProperties = {
       width: mergedWidthPx ? `${mergedWidthPx}px` : '100%',
@@ -859,7 +863,7 @@ const CustomCellRenderer = memo(
       fontStyle: style.italic ? 'italic' : 'normal',
       textDecorationLine: decorationLines.length > 0 ? decorationLines.join(' ') : 'none',
       textDecorationStyle: effectiveUnderline === 'double' ? 'double' : 'solid',
-      backgroundColor: style.bg || (masterSpan ? '#ffffff' : 'transparent'),
+      backgroundColor: style.bg || (masterSpan ? 'var(--lt-grid-bg)' : 'transparent'),
       color: resolvedColor,
       whiteSpace: style.wrapText ? 'pre-wrap' : 'nowrap',
       ...(verticalText
@@ -1066,6 +1070,7 @@ const CustomCellRenderer = memo(
         }}
         className={cn('relative group select-none', masterSpan && 'lattice-merge-master')}
         data-cell-id={cellId}
+        data-cell-bg={style.bg ? 'true' : undefined}
         data-suppress-grid-right={suppressRightGrid ? 'true' : undefined}
         data-suppress-grid-bottom={suppressBottomGrid ? 'true' : undefined}
       >
@@ -1279,8 +1284,8 @@ const CustomCellRenderer = memo(
               onCommitInlineEdit(cellId, editingValue);
             }}
             className={cn(
-              'absolute top-0 min-w-full z-[80] bg-white text-slate-900 px-1.5 py-0.5 outline-none ring-2 shadow-md rounded-[2px] resize-none leading-tight overflow-auto whitespace-pre-wrap break-words',
-              guardHighlight ? 'ring-amber-500' : 'ring-blue-600'
+              'absolute top-0 min-w-full z-[80] bg-[var(--lt-grid-bg)] text-[var(--lt-text-primary)] px-1.5 py-0.5 outline-none ring-2 shadow-md rounded-[2px] resize-none leading-tight overflow-auto whitespace-pre-wrap break-words',
+              guardHighlight ? 'ring-amber-500' : 'ring-[var(--lt-accent)]'
             )}
             style={{
               fontFamily: style.fontFamily || '"DM Sans", "Plus Jakarta Sans", system-ui, sans-serif',
@@ -1652,6 +1657,7 @@ const Grid: React.FC<GridProps> = ({
   onToggleStyle?: any;
   onApplyBorder?: any;
 }) => {
+  const { isDark } = useTheme();
   const [isTouch, setIsTouch] = useState(false);
   const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
@@ -2709,7 +2715,9 @@ const Grid: React.FC<GridProps> = ({
             data-row-header={rowId}
             className={cn(
               'relative flex items-center justify-center w-full h-full font-semibold select-none cursor-pointer transition-colors duration-150 tabular-nums',
-              isRowActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-500 hover:bg-slate-200/70'
+              isRowActive
+                ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
+                : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
             )}
             style={{ fontSize: `${11 * scale}px` }}
             onPointerDown={(e) => {
@@ -2781,10 +2789,10 @@ const Grid: React.FC<GridProps> = ({
           renderRowHeaderCell(props.row.id),
         renderHeaderCell: () => (
           <div
-            className="w-full h-full bg-slate-50 flex items-end justify-end p-0.5 cursor-pointer hover:bg-slate-200 transition-colors"
+            className="w-full h-full bg-[var(--lt-grid-header-bg)] flex items-end justify-end p-0.5 cursor-pointer hover:bg-[var(--lt-bg-hover)] transition-colors"
             onClick={() => (onSelectAll ? onSelectAll() : stableCellClick('A1', false))}
           >
-            <svg viewBox="0 0 10 10" className="w-3 h-3 fill-slate-400 mr-0.5 mb-0.5">
+            <svg viewBox="0 0 10 10" className="w-3 h-3 fill-[var(--lt-text-muted)] mr-0.5 mb-0.5">
               <path d="M10 10H0L10 0z" />
             </svg>
           </div>
@@ -2839,6 +2847,7 @@ const Grid: React.FC<GridProps> = ({
           containerWidth: containerRef.current?.clientWidth || viewportWidth,
           isSheetProtected,
           onBlockedProtectedCell: stableBlockedProtectedCell,
+          isDark,
         };
         return {
           key: i.toString(),
@@ -2861,7 +2870,9 @@ const Grid: React.FC<GridProps> = ({
                   data-col-header={i}
                   className={cn(
                     'relative flex items-center justify-center w-full h-full font-semibold cursor-pointer transition-colors duration-150 select-none',
-                    isColActive ? 'bg-blue-100/80 text-blue-700 font-bold' : 'bg-slate-50 text-slate-600 hover:bg-slate-200/70'
+                    isColActive
+                      ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
+                      : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
                   )}
                   style={{ fontSize: `${12 * scale}px` }}
                   onPointerDown={(e) => {
@@ -3965,7 +3976,7 @@ const Grid: React.FC<GridProps> = ({
         summaryRowHeight={(rowHeights[0] || DEFAULT_ROW_HEIGHT) * scale}
         rowHeight={(row) => (rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale}
         headerRowHeight={32 * scale}
-        className={cn('rdg-light fill-grid h-full', !showGridlines && 'lattice-no-gridlines')}
+        className={cn(isDark ? 'rdg-dark' : 'rdg-light', 'fill-grid h-full', !showGridlines && 'lattice-no-gridlines')}
         style={{ blockSize: '100%', border: 'none' }}
         rowKeyGetter={(r) => r.id}
         onScroll={handleScroll}

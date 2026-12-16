@@ -215,14 +215,14 @@ export const DraggableScrollContainer = memo(({ children, className = "" }: { ch
     <div className="relative group w-full h-full flex overflow-hidden">
         {/* Left Fade Button */}
         <div className={cn(
-            "absolute left-0 top-0 bottom-0 z-20 flex items-center pr-4 bg-gradient-to-r from-[#f8fafc] to-transparent transition-opacity duration-300 pointer-events-none",
+            "absolute left-0 top-0 bottom-0 z-20 flex items-center pr-4 bg-gradient-to-r from-[var(--lt-bg-subtle)] to-transparent transition-opacity duration-300 pointer-events-none",
             showLeftArrow ? 'opacity-100' : 'opacity-0'
         )}>
             <button 
                 type="button"
                 aria-label="Scroll ribbon left"
                 onClick={() => scrollManual('left')}
-                className="pointer-events-auto p-0.5 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 shadow-sm border border-slate-300/50 backdrop-blur-sm ml-1"
+                className="pointer-events-auto p-0.5 rounded-full bg-[var(--lt-bg-elevated)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-secondary)] shadow-sm border border-[var(--lt-border)] backdrop-blur-sm ml-1"
             >
                 <ChevronLeft size={12} />
             </button>
@@ -244,14 +244,14 @@ export const DraggableScrollContainer = memo(({ children, className = "" }: { ch
 
         {/* Right Fade Button */}
         <div className={cn(
-            "absolute right-0 top-0 bottom-0 z-20 flex items-center pl-4 bg-gradient-to-l from-[#f8fafc] to-transparent transition-opacity duration-300 pointer-events-none",
+            "absolute right-0 top-0 bottom-0 z-20 flex items-center pl-4 bg-gradient-to-l from-[var(--lt-bg-subtle)] to-transparent transition-opacity duration-300 pointer-events-none",
             showRightArrow ? 'opacity-100' : 'opacity-0'
         )}>
             <button 
                 type="button"
                 aria-label="Scroll ribbon right"
                 onClick={() => scrollManual('right')}
-                className="pointer-events-auto p-0.5 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-600 shadow-sm border border-slate-300/50 backdrop-blur-sm mr-1"
+                className="pointer-events-auto p-0.5 rounded-full bg-[var(--lt-bg-elevated)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-secondary)] shadow-sm border border-[var(--lt-border)] backdrop-blur-sm mr-1"
             >
                 <ChevronRight size={12} />
             </button>
@@ -267,16 +267,16 @@ export const RibbonGroup: React.FC<{
     showLauncher?: boolean; 
     onLaunch?: () => void;
 }> = memo(({ label, children, className = "", showLauncher, onLaunch }) => (
-  <div className={`flex flex-col h-full px-1.5 border-r border-slate-200 last:border-r-0 flex-shrink-0 relative group/ribbon ${className}`}>
+  <div className={`flex flex-col h-full px-1.5 border-r border-[var(--lt-border)] last:border-r-0 flex-shrink-0 relative group/ribbon ${className}`}>
     <div className="flex-1 flex gap-1 items-center justify-center min-h-0 pt-2 pb-0.5">
        {children}
     </div>
-    <div className="h-[18px] flex items-center justify-center text-[10px] text-slate-400 font-medium whitespace-nowrap pb-1 cursor-default">{label}</div>
+    <div className="h-[18px] flex items-center justify-center text-[10px] text-[var(--lt-text-muted)] font-medium whitespace-nowrap pb-1 cursor-default">{label}</div>
     {showLauncher && (
         <button 
             type="button"
             onClick={onLaunch}
-            className="absolute bottom-0.5 right-0.5 p-[0.3rem] text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-sm transition-colors"
+            className="absolute bottom-0.5 right-0.5 p-[0.3rem] text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded-sm transition-colors"
             title="See more options"
             aria-label={`More ${label} options`}
         >
@@ -305,8 +305,8 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
 }) => {
   const baseClass = `flex items-center justify-center rounded-md transition-all duration-150 select-none ${
     active 
-      ? 'bg-blue-50 text-blue-700 shadow-2xs ring-1 ring-blue-200' 
-      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200'
+      ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] shadow-2xs ring-1 ring-[var(--lt-accent-ring)]' 
+      : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)] active:bg-[var(--lt-bg-subtle)]'
   } ${disabled ? 'opacity-40 cursor-default pointer-events-none' : 'cursor-pointer'}`;
 
   const getIconConfig = () => {
@@ -334,7 +334,7 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
         className={cn(`${baseClass} flex-col px-1 py-1 h-full min-w-[52px] md:min-w-[60px] gap-0.5 justify-center`, className)}
       >
         <div className="p-1">{styledIcon}</div>
-        <div className="text-[11px] font-medium leading-[1.1] text-center flex flex-col items-center text-slate-700">
+        <div className="text-[11px] font-medium leading-[1.1] text-center flex flex-col items-center text-[var(--lt-text-primary)]">
             {label}
             {subLabel && <span>{subLabel}</span>}
             {hasDropdown && <ChevronDown size={10} className="mt-0.5 opacity-50 stroke-[3]" />}
@@ -353,8 +353,8 @@ export const RibbonButton: React.FC<RibbonButtonProps> = memo(({
         disabled={disabled} 
         className={cn(`${baseClass} flex-row px-1.5 py-0.5 w-full justify-start gap-2 text-left h-6`, className)}
       >
-        <div className="transform flex-shrink-0 text-slate-700 flex items-center">{styledIcon}</div>
-        {label && <span className="text-[12px] text-slate-700 font-medium whitespace-nowrap leading-none pt-0.5">{label}</span>}
+        <div className="transform flex-shrink-0 text-[var(--lt-text-secondary)] flex items-center">{styledIcon}</div>
+        {label && <span className="text-[12px] text-[var(--lt-text-primary)] font-medium whitespace-nowrap leading-none pt-0.5">{label}</span>}
         {hasDropdown && <ChevronDown size={10} className="ml-auto opacity-50 stroke-[3]" />}
       </button>
     );
@@ -470,7 +470,7 @@ export const SmartDropdown = ({
                             exit={{ opacity: 0, scale: 0.96, x: enterX, y: enterY, transition: { duration: 0.12, ease: [0.22, 1, 0.36, 1] } }}
                             transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
                             className={cn(
-                                "fixed z-[2000] bg-white shadow-xl border border-slate-200 rounded-xl p-1 flex flex-col max-w-[calc(100vw-16px)]",
+                                "fixed z-[2000] bg-[var(--lt-bg-elevated)] text-[var(--lt-text-primary)] border border-[var(--lt-border)] rounded-xl p-1 flex flex-col max-w-[calc(100vw-16px)]",
                                 contentWidth,
                                 className
                             )}
@@ -481,6 +481,7 @@ export const SmartDropdown = ({
                                 width: position.width,
                                 maxHeight: position.maxHeight,
                                 maxWidth: 'calc(100vw - 16px)',
+                                boxShadow: 'var(--lt-shadow-overlay)',
                                 transformOrigin: position.transformOrigin,
                                 pointerEvents: position.ready ? 'auto' : 'none'
                             }}
@@ -553,4 +554,4 @@ export const ColorPicker: React.FC<{
     )
 });
 
-export const Separator = memo(() => <div className="h-4/5 w-[1px] bg-slate-200 mx-1 flex-shrink-0 my-auto" />);
+export const Separator = memo(() => <div className="h-4/5 w-[1px] bg-[var(--lt-border)] mx-1 flex-shrink-0 my-auto" />);

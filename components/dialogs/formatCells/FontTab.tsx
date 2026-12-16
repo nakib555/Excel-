@@ -74,7 +74,7 @@ const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile, sampleValu
   const previewText = sampleValue.trim() || 'AaBbCcYyZz';
 
   const getUnderlinePreviewStyle = (): React.CSSProperties => {
-    const lineColor = style.color || '#0f172a';
+    const lineColor = style.color || 'var(--lt-text-primary)';
     switch (currentUnderline) {
       case 'single':
         return { textDecorationLine: style.strikethrough ? 'underline line-through' : 'underline' };
@@ -414,7 +414,7 @@ const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile, sampleValu
                   : `${Math.min(30, Math.max(11, Math.round(activeSize * 1.25)))}px`,
               fontWeight: style.bold ? 700 : 400,
               fontStyle: style.italic ? 'italic' : 'normal',
-              color: style.color || '#0f172a',
+              color: style.color || 'var(--lt-text-primary)',
               verticalAlign:
                 style.script === 'superscript'
                   ? 'super'

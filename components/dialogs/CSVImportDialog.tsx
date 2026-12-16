@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FileUp, X, Check, Eye, HelpCircle, Sliders, Layers } from 'lucide-react';
 import { cn, importXlsx, MAX_XLSX_FILE_BYTES, useOverlayLayer, useBackdropDismiss } from '../../utils';
+import ModernSelect from './formatCells/ModernSelect';
 
 interface CSVImportDialogProps {
     isOpen: boolean;
@@ -383,17 +384,15 @@ const CSVImportDialog: React.FC<CSVImportDialogProps> = ({
                                                 <Layers size={12} />
                                                 Select Sheet for Preview
                                             </label>
-                                            <div className="relative">
-                                                <select
-                                                    value={selectedXlsxSheet}
-                                                    onChange={(e) => setSelectedXlsxSheet(e.target.value)}
-                                                    className="w-full bg-white border border-slate-200 focus:border-blue-500 rounded-lg px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs outline-none cursor-pointer"
-                                                >
-                                                    {xlsxWorkbook && Object.keys(xlsxWorkbook).map(name => (
-                                                        <option key={name} value={name}>{name}</option>
-                                                    ))}
-                                                </select>
-                                            </div>
+                                            <ModernSelect
+                                                 ariaLabel="Select sheet for preview"
+                                                 value={selectedXlsxSheet}
+                                                 onChange={(val) => setSelectedXlsxSheet(String(val))}
+                                                 options={(xlsxWorkbook ? Object.keys(xlsxWorkbook) : []).map((name) => ({
+                                                     value: name,
+                                                     label: name,
+                                                 }))}
+                                             />
                                             <p className="text-[9px] text-slate-400">
                                                 Select a sheet to review its data layout below
                                             </p>

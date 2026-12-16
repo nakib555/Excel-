@@ -157,11 +157,8 @@ const KeyboardShortcutsDialog: React.FC<KeyboardShortcutsDialogProps> = ({ isOpe
                             <Keyboard size={20} />
                         </div>
                         <div>
-                            <h2 className="text-base md:text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <h2 className="text-base md:text-lg font-bold text-slate-800">
                                 Keyboard Shortcuts
-                                <span className="text-[11px] font-medium text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200">
-                                    Essential to Pro
-                                </span>
                             </h2>
                             <p className="text-xs text-slate-500">
                                 Boost spreadsheet productivity with quick key combinations

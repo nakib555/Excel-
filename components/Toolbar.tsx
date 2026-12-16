@@ -80,9 +80,15 @@ import {
   Lock,
   Unlock,
   ShieldAlert,
+  Sun,
+  Moon,
+  Flame,
+  Check,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
 import { cn } from '../utils';
+import { useTheme } from '../app/theme/ThemeProvider';
+import { THEME_OPTIONS, getThemeOption, WorkspaceTheme } from '../app/theme/themeConfig';
 import FontSelector from './tabs/Home/Font/FontSelector';
 import FontSizeSelector from './tabs/Home/Font/FontSizeSelector';
 import Borders from './tabs/Home/Font/Borders';
@@ -122,10 +128,10 @@ const ToolIconBtn: React.FC<{
       disabled={disabled}
       aria-label={ariaLabel || title}
       className={cn(
-        'h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+        'h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-accent)] cursor-pointer',
         active
-          ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
-          : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900',
+          ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] ring-1 ring-[var(--lt-accent-border)]'
+          : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]',
         disabled && 'opacity-35 pointer-events-none',
         className
       )}
@@ -135,7 +141,7 @@ const ToolIconBtn: React.FC<{
   </Tooltip>
 );
 
-const StripDivider = () => <div className="h-5 w-px bg-slate-200 mx-1 shrink-0" />;
+const StripDivider = () => <div className="h-5 w-px bg-[var(--lt-border)] mx-1 shrink-0" />;
 
 const Toolbar: React.FC<ToolbarProps> = (props) => {
   const {
@@ -227,8 +233,12 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onBlockedWhileEditing,
   } = props;
 
+  const { theme, setTheme } = useTheme();
+  const currentThemeOption = getThemeOption(theme);
+
   const [mode, setMode] = useState<WorkspaceMode>('Format');
   const [stripCollapsed, setStripCollapsed] = useState(false);
+  const [isThemeMenuOpen, setIsThemeMenuOpen] = useState(false);
   const [isTableGalleryOpen, setIsTableGalleryOpen] = useState(false);
   const [isAutoSumOpen, setIsAutoSumOpen] = useState(false);
   const [isFillOpen, setIsFillOpen] = useState(false);
@@ -237,6 +247,12 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
   const [isSparklineOpen, setIsSparklineOpen] = useState(false);
   const [isSizeMenuOpen, setIsSizeMenuOpen] = useState(false);
   const [isClearMenuOpen, setIsClearMenuOpen] = useState(false);
+
+  const renderThemeIcon = (id: WorkspaceTheme, size: number = 14) => {
+    if (id === 'dark') return <Moon size={size} />;
+    if (id === 'halloween') return <Flame size={size} />;
+    return <Sun size={size} />;
+  };
 
   const prevTableIdRef = useRef<string | null>(null);
 
@@ -280,22 +296,22 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
           onBlockedWhileEditing?.();
         }
       }}
-      className="flex flex-col bg-white z-40 select-none"
+      className="flex flex-col bg-[var(--lt-bg-surface)] z-40 select-none transition-colors duration-150"
     >
       {/* Tier 1: Workspace Header */}
-      <div className="h-11 md:h-12 bg-white border-b border-slate-200 px-2.5 md:px-4 flex items-center justify-between gap-2">
+      <div className="h-11 md:h-12 bg-[var(--lt-bg-surface)] border-b border-[var(--lt-border)] px-2.5 md:px-4 flex items-center justify-between gap-2">
         {/* Brand + Context */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[var(--lt-accent)] text-white flex items-center justify-center shadow-xs shrink-0 transition-colors">
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2">
               <rect x="4" y="4" width="16" height="16" rx="2" />
               <path d="M4 10h16M10 4v16" />
             </svg>
           </div>
-          <span className="font-display font-bold text-base tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+          <span className="font-display font-bold text-base tracking-tight text-[var(--lt-text-primary)] whitespace-nowrap shrink-0">
             Lattice
           </span>
-          <span className="hidden xl:inline text-xs text-slate-400 font-medium truncate max-w-[200px]">
+          <span className="hidden xl:inline text-xs text-[var(--lt-text-muted)] font-medium truncate max-w-[200px]">
             {activeSheetName || 'Sheet1'} · {saveStatusText || (isAutoSave ? 'Auto-saved' : 'Local')}
           </span>
         </div>
@@ -317,14 +333,14 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   }
                 }}
                 className={cn(
-                  'relative h-full px-2 lg:px-2.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-slate-50',
+                  'relative h-full px-2 lg:px-2.5 text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:bg-[var(--lt-bg-subtle)]',
                   isActive
-                    ? 'text-blue-700 font-semibold'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50',
-                  m === 'Table' && !isActive && 'text-blue-600'
+                    ? 'text-[var(--lt-accent-text)] font-semibold'
+                    : 'text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-subtle)]',
+                  m === 'Table' && !isActive && 'text-[var(--lt-accent-text)]'
                 )}
               >
-                <span className={cn('hidden lg:inline-flex', isActive ? 'text-blue-600' : 'text-slate-400')}>
+                <span className={cn('hidden lg:inline-flex', isActive ? 'text-[var(--lt-accent-text)]' : 'text-[var(--lt-text-muted)]')}>
                   {icon}
                 </span>
                 <span>{m}</span>
@@ -332,7 +348,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   <motion.span
                     layoutId="desktopToolbarModeUnderline"
                     transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-blue-600"
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--lt-accent)]"
                   />
                 )}
               </button>
@@ -349,12 +365,87 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             <Redo2 size={15} />
           </ToolIconBtn>
 
+          <SmartDropdown
+            open={isThemeMenuOpen}
+            onToggle={() => setIsThemeMenuOpen((prev) => !prev)}
+            contentWidth="w-60"
+            trigger={
+              <button
+                type="button"
+                data-theme-switcher-trigger="true"
+                aria-label={`Workspace theme: ${currentThemeOption.label}`}
+                aria-expanded={isThemeMenuOpen}
+                title={`Theme: ${currentThemeOption.label}`}
+                className={cn(
+                  'h-8 px-2 sm:px-2.5 inline-flex items-center gap-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                  isThemeMenuOpen
+                    ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent-border)] text-[var(--lt-accent-text)]'
+                    : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]'
+                )}
+              >
+                <span className="text-[var(--lt-accent-text)]">{renderThemeIcon(theme, 14)}</span>
+                <span className="hidden lg:inline">{currentThemeOption.shortLabel}</span>
+                <ChevronDown size={11} className="opacity-65 hidden sm:inline" />
+              </button>
+            }
+          >
+            <div className="p-1.5 space-y-1">
+              <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--lt-text-muted)]">
+                Workspace Theme
+              </div>
+              {THEME_OPTIONS.map((opt) => {
+                const isSelected = theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-theme-option={opt.id}
+                    onClick={() => {
+                      setTheme(opt.id);
+                      setIsThemeMenuOpen(false);
+                    }}
+                    className={cn(
+                      'w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer',
+                      isSelected
+                        ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] ring-1 ring-[var(--lt-accent-border)]'
+                        : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]'
+                    )}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        data-theme-preview="true"
+                        className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 relative overflow-hidden"
+                        style={{
+                          backgroundColor: opt.preview.surface,
+                          borderColor: opt.preview.accent,
+                          color: opt.preview.accent,
+                        }}
+                      >
+                        {renderThemeIcon(opt.id, 13)}
+                        <span
+                          data-theme-preview="true"
+                          className="absolute bottom-0 right-0 w-2 h-2 rounded-tl"
+                          style={{ backgroundColor: opt.preview.secondary }}
+                        />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold leading-tight truncate">{opt.label}</div>
+                        <div className="text-[10px] text-[var(--lt-text-muted)] truncate">{opt.description}</div>
+                      </div>
+                    </div>
+                    {isSelected && <Check size={14} className="text-[var(--lt-accent-text)] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </SmartDropdown>
+
           <button
             type="button"
             onClick={onToggleHistory}
             title="Version History"
             aria-label="Version History"
-            className="inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex h-8 px-2 sm:px-2.5 items-center gap-1.5 rounded-lg text-xs font-medium text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <History size={14} />
             <span className="hidden lg:inline">History</span>
@@ -364,7 +455,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             type="button"
             onClick={onToggleAI}
             aria-label="Open Lattice AI Studio"
-            className="h-8 px-2.5 items-center gap-1.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200/80 transition-colors inline-flex whitespace-nowrap shrink-0"
+            className="h-8 px-2.5 items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] hover:opacity-90 border border-[var(--lt-accent-border)] transition-colors inline-flex whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles size={14} />
             <span className="hidden lg:inline">AI Studio</span>
@@ -374,7 +465,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             type="button"
             onClick={onExport}
             aria-label="Export workbook"
-            className="h-8 px-2.5 md:px-3 items-center gap-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition-colors inline-flex whitespace-nowrap shrink-0 shadow-xs"
+            className="h-8 px-2.5 md:px-3 items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--lt-accent)] hover:bg-[var(--lt-accent-hover)] text-white transition-colors inline-flex whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
           >
             <Download size={14} />
             <span className="hidden lg:inline">Export</span>
@@ -385,7 +476,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             onClick={() => setStripCollapsed((c) => !c)}
             title={stripCollapsed ? 'Show tool strip' : 'Collapse tool strip'}
             aria-label={stripCollapsed ? 'Show tool strip' : 'Collapse tool strip'}
-            className="hidden md:inline-flex h-8 w-7 items-center justify-center rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="hidden md:inline-flex h-8 w-7 items-center justify-center rounded-md text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] transition-colors cursor-pointer"
           >
             {stripCollapsed ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
           </button>
@@ -401,7 +492,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             animate={{ opacity: 1, height: 48 }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="hidden md:block overflow-hidden bg-slate-50/90 border-b border-slate-200"
+            className="hidden md:block overflow-hidden bg-[var(--lt-bg-subtle)] border-b border-[var(--lt-border)]"
           >
             <div className="h-12 px-3 md:px-4 flex items-center overflow-x-auto no-scrollbar">
               <motion.div

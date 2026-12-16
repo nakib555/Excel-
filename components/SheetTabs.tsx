@@ -183,7 +183,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           onBlockedWhileEditing?.();
         }
       }}
-      className="flex items-center h-9 bg-slate-100 border-t border-slate-200 select-none px-1.5 z-40 relative"
+      className="flex items-center h-9 bg-[var(--lt-bg-subtle)] border-t border-[var(--lt-border)] select-none px-1.5 z-40 relative"
     >
       {/* All Sheets Switcher + Desktop/Tablet Scroll Arrows */}
       <div className="flex items-center gap-0.5 mr-1 flex-shrink-0">
@@ -204,8 +204,8 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                     className={cn(
                         'p-1.5 md:p-1 rounded transition-colors cursor-pointer',
                         showAllSheets
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'text-slate-500 hover:bg-slate-200 hover:text-slate-800'
+                            ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]'
+                            : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]'
                     )}
                >
                     <List size={14} />
@@ -217,7 +217,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                         type="button"
                         aria-label="Scroll tabs left"
                         onClick={() => scrollTabs('left')}
-                        className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors cursor-pointer"
+                        className="p-1 text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
                         disabled={!showLeftArrow}
                    >
                        <ChevronLeft size={14} />
@@ -228,7 +228,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                         type="button"
                         aria-label="Scroll tabs right"
                         onClick={() => scrollTabs('right')}
-                        className="p-1 text-slate-500 hover:bg-slate-200 rounded disabled:opacity-30 transition-colors cursor-pointer"
+                        className="p-1 text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
                         disabled={!showRightArrow}
                    >
                        <ChevronRight size={14} />
@@ -243,7 +243,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           {/* Left Gradient Overlay (Subtle) */}
           <div 
              className={cn(
-                 "absolute left-0 top-0 bottom-0 z-20 w-5 bg-gradient-to-r from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
+                 "absolute left-0 top-0 bottom-0 z-20 w-5 bg-gradient-to-r from-[var(--lt-bg-subtle)] to-transparent pointer-events-none transition-opacity duration-200",
                  showLeftArrow ? "opacity-100" : "opacity-0"
              )}
           />
@@ -294,20 +294,20 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
           {/* Right Gradient Overlay */}
           <div 
              className={cn(
-                 "absolute right-0 top-0 bottom-0 z-20 w-6 bg-gradient-to-l from-slate-100 to-transparent pointer-events-none transition-opacity duration-200",
+                 "absolute right-0 top-0 bottom-0 z-20 w-6 bg-gradient-to-l from-[var(--lt-bg-subtle)] to-transparent pointer-events-none transition-opacity duration-200",
                  showRightArrow ? "opacity-100" : "opacity-0"
              )}
           />
       </div>
 
       {/* Add Button */}
-      <div className="flex items-center pl-1 flex-shrink-0 border-l border-slate-200 ml-1 h-3/5 bg-slate-100 z-30">
+      <div className="flex items-center pl-1 flex-shrink-0 border-l border-[var(--lt-border)] ml-1 h-3/5 bg-[var(--lt-bg-subtle)] z-30">
         <Tooltip content="New Sheet">
             <button 
               type="button"
               aria-label="Add new sheet"
               onClick={onAdd}
-              className="p-1.5 ml-0.5 bg-transparent hover:bg-blue-50 text-slate-600 hover:text-blue-600 rounded-md transition-all cursor-pointer"
+              className="p-1.5 ml-0.5 bg-transparent hover:bg-[var(--lt-accent-soft)] text-[var(--lt-text-secondary)] hover:text-[var(--lt-accent-text)] rounded-md transition-all cursor-pointer"
             >
               <Plus size={16} />
             </button>
@@ -325,12 +325,13 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
               animate={allSheetsPos.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
               exit={{ opacity: 0, y: 6, scale: 0.96 }}
               transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-              className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 text-xs text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+              className="fixed z-[9999] bg-[var(--lt-bg-elevated)] backdrop-blur-xl rounded-xl border border-[var(--lt-border)] py-1.5 text-xs text-[var(--lt-text-primary)] p-1 overflow-y-auto scrollbar-thin"
               style={{
                 top: allSheetsPos.top,
                 left: allSheetsPos.left,
                 width: allSheetsPos.width,
                 maxHeight: allSheetsPos.maxHeight,
+                boxShadow: 'var(--lt-shadow-overlay)',
                 transformOrigin: allSheetsPos.transformOrigin,
                 pointerEvents: allSheetsPos.ready ? 'auto' : 'none',
               }}

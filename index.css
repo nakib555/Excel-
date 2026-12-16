@@ -5,18 +5,140 @@
 @tailwind utilities;
 
 /* Lattice Workspace Theme Variables */
-:root {
-  --lattice-accent: #2563eb;
-  --lattice-accent-soft: #eff6ff;
-  --lattice-header-bg: #f8fafc;
-  --lattice-border: #e2e8f0;
-  --lattice-header-border: #cbd5e1;
+:root,
+[data-theme="light"] {
+  --lt-bg-canvas: #f8fafc;
+  --lt-bg-surface: #ffffff;
+  --lt-bg-elevated: #ffffff;
+  --lt-bg-subtle: #f1f5f9;
+  --lt-bg-hover: #e2e8f0;
+  --lt-border: #e2e8f0;
+  --lt-border-subtle: #f1f5f9;
+  --lt-border-strong: #cbd5e1;
+  --lt-text-primary: #0f172a;
+  --lt-text-secondary: #334155;
+  --lt-text-muted: #64748b;
+  --lt-accent: #2563eb;
+  --lt-accent-hover: #1d4ed8;
+  --lt-accent-soft: #eff6ff;
+  --lt-accent-text: #1d4ed8;
+  --lt-accent-border: #bfdbfe;
+  --lt-mobile-accent: #107c41;
+  --lt-mobile-accent-hover: #0e6b38;
+  --lt-mobile-accent-soft: #edf7f1;
+  --lt-mobile-accent-text: #0f5e32;
+  --lt-ribbon-strip-bg: #f3f6f4;
+  --lt-grid-bg: #ffffff;
+  --lt-grid-header-bg: #f8fafc;
+  --lt-grid-header-text: #475569;
+  --lt-grid-header-active-bg: rgba(219, 234, 254, 0.85);
+  --lt-grid-header-active-text: #1d4ed8;
+  --lt-grid-freeze-line: #93c5fd;
+  --lt-selection-bg: #dbeafe;
+  --lt-selection-text: #1e40af;
+  --lt-scrollbar-track: #f1f5f9;
+  --lt-scrollbar-thumb: #cbd5e1;
+  --lt-scrollbar-thumb-hover: #94a3b8;
+  --lt-skeleton-bg: #f1f5f9;
+  --lt-skeleton-shine: rgba(226, 232, 240, 0.65);
+
+  --lattice-accent: var(--lt-accent);
+  --lattice-accent-soft: var(--lt-accent-soft);
+  --lattice-header-bg: var(--lt-grid-header-bg);
+  --lattice-border: var(--lt-border);
+  --lattice-header-border: var(--lt-border-strong);
+}
+
+[data-theme="dark"] {
+  --lt-bg-canvas: #0b1120;
+  --lt-bg-surface: #111827;
+  --lt-bg-elevated: #1e293b;
+  --lt-bg-subtle: #1e293b;
+  --lt-bg-hover: #293548;
+  --lt-border: #263244;
+  --lt-border-subtle: #1e293b;
+  --lt-border-strong: #3b4b63;
+  --lt-text-primary: #f1f5f9;
+  --lt-text-secondary: #cbd5e1;
+  --lt-text-muted: #94a3b8;
+  --lt-accent: #3b82f6;
+  --lt-accent-hover: #2563eb;
+  --lt-accent-soft: rgba(59, 130, 246, 0.16);
+  --lt-accent-text: #93c5fd;
+  --lt-accent-border: rgba(96, 165, 250, 0.35);
+  --lt-mobile-accent: #10b981;
+  --lt-mobile-accent-hover: #059669;
+  --lt-mobile-accent-soft: rgba(16, 185, 129, 0.16);
+  --lt-mobile-accent-text: #6ee7b7;
+  --lt-ribbon-strip-bg: #0f172a;
+  --lt-grid-bg: #0f172a;
+  --lt-grid-header-bg: #162032;
+  --lt-grid-header-text: #94a3b8;
+  --lt-grid-header-active-bg: rgba(59, 130, 246, 0.22);
+  --lt-grid-header-active-text: #93c5fd;
+  --lt-grid-freeze-line: #60a5fa;
+  --lt-selection-bg: rgba(59, 130, 246, 0.28);
+  --lt-selection-text: #f8fafc;
+  --lt-scrollbar-track: #0f172a;
+  --lt-scrollbar-thumb: #334155;
+  --lt-scrollbar-thumb-hover: #475569;
+  --lt-skeleton-bg: #1e293b;
+  --lt-skeleton-shine: rgba(148, 163, 184, 0.2);
+
+  --lattice-accent: var(--lt-accent);
+  --lattice-accent-soft: var(--lt-accent-soft);
+  --lattice-header-bg: var(--lt-grid-header-bg);
+  --lattice-border: var(--lt-border);
+  --lattice-header-border: var(--lt-border-strong);
+}
+
+[data-theme="halloween"] {
+  --lt-bg-canvas: #120b1e;
+  --lt-bg-surface: #1b112c;
+  --lt-bg-elevated: #25183c;
+  --lt-bg-subtle: #241738;
+  --lt-bg-hover: #332050;
+  --lt-border: #3a2657;
+  --lt-border-subtle: #2a1c42;
+  --lt-border-strong: #54377c;
+  --lt-text-primary: #fdf4ff;
+  --lt-text-secondary: #e2d4f0;
+  --lt-text-muted: #b39cd0;
+  --lt-accent: #f97316;
+  --lt-accent-hover: #ea580c;
+  --lt-accent-soft: rgba(249, 115, 22, 0.18);
+  --lt-accent-text: #fdba74;
+  --lt-accent-border: rgba(249, 115, 22, 0.42);
+  --lt-mobile-accent: #f97316;
+  --lt-mobile-accent-hover: #ea580c;
+  --lt-mobile-accent-soft: rgba(249, 115, 22, 0.18);
+  --lt-mobile-accent-text: #fdba74;
+  --lt-ribbon-strip-bg: #160d24;
+  --lt-grid-bg: #140d21;
+  --lt-grid-header-bg: #1e1333;
+  --lt-grid-header-text: #c4b5fd;
+  --lt-grid-header-active-bg: rgba(249, 115, 22, 0.22);
+  --lt-grid-header-active-text: #fdba74;
+  --lt-grid-freeze-line: #f97316;
+  --lt-selection-bg: rgba(249, 115, 22, 0.26);
+  --lt-selection-text: #fff7ed;
+  --lt-scrollbar-track: #160d24;
+  --lt-scrollbar-thumb: #4c3373;
+  --lt-scrollbar-thumb-hover: #6d4aa3;
+  --lt-skeleton-bg: #25183c;
+  --lt-skeleton-shine: rgba(249, 115, 22, 0.18);
+
+  --lattice-accent: var(--lt-accent);
+  --lattice-accent-soft: var(--lt-accent-soft);
+  --lattice-header-bg: var(--lt-grid-header-bg);
+  --lattice-border: var(--lt-border);
+  --lattice-header-border: var(--lt-border-strong);
 }
 
 body {
   overscroll-behavior: none;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--lt-bg-canvas);
+  color: var(--lt-text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-family: "DM Sans", "Plus Jakarta Sans", system-ui, sans-serif;
@@ -29,8 +151,8 @@ body {
 
 /* Selection Color */
 ::selection {
-  background-color: #dbeafe;
-  color: #1e40af;
+  background-color: var(--lt-selection-bg);
+  color: var(--lt-selection-text);
 }
 
 /* Tabular figures for numeric alignment */
@@ -44,15 +166,15 @@ body {
   height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: var(--lt-scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border: 2px solid #f1f5f9;
+  background: var(--lt-scrollbar-thumb);
+  border: 2px solid var(--lt-scrollbar-track);
   border-radius: 6px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--lt-scrollbar-thumb-hover);
 }
 
 @media (max-width: 768px) {
@@ -82,11 +204,12 @@ html, body, #root {
 /* React Data Grid Overrides for Lattice */
 .rdg {
   border: none;
-  background-color: #ffffff;
-  --rdg-color: #0f172a;
+  background-color: var(--lt-grid-bg);
+  color: var(--lt-text-primary);
+  --rdg-color: var(--lt-text-primary);
   --rdg-border-color: var(--lattice-border);
   --rdg-summary-border-color: var(--lattice-border);
-  --rdg-background-color: #ffffff;
+  --rdg-background-color: var(--lt-grid-bg);
   --rdg-header-background-color: var(--lattice-header-bg);
   --rdg-row-hover-background-color: transparent;
   --rdg-selection-color: transparent;
@@ -142,7 +265,7 @@ html, body, #root {
 /* Row Headers (1, 2, 3...) */
 .rdg .rdg-cell[aria-colindex="1"] {
   background-color: var(--lattice-header-bg);
-  color: #475569;
+  color: var(--lt-grid-header-text);
   border: none;
   box-shadow: inset -1px 0 0 var(--lattice-header-border), inset 0 -1px 0 var(--rdg-border-color);
   font-size: 11px;
@@ -156,7 +279,7 @@ html, body, #root {
 /* Column Headers (A, B, C...) */
 .rdg .rdg-header-row {
   background-color: var(--lattice-header-bg);
-  color: #475569;
+  color: var(--lt-grid-header-text);
   font-weight: 600;
   text-align: center;
   border: none;
@@ -180,7 +303,7 @@ html, body, #root {
 }
 
 .rdg-row {
-  background-color: #ffffff;
+  background-color: var(--lt-grid-bg);
   contain: none !important;
 }
 
@@ -195,18 +318,170 @@ html, body, #root {
 }
 
 .rdg-top-summary-row {
-  background-color: #ffffff;
+  background-color: var(--lt-grid-bg);
   z-index: 95 !important;
 }
 
 .rdg .rdg-top-summary-row .rdg-cell {
-  box-shadow: inset -1px 0 0 var(--rdg-border-color), inset 0 -2px 0 #93c5fd;
-  background-color: #ffffff;
+  box-shadow: inset -1px 0 0 var(--rdg-border-color), inset 0 -2px 0 var(--lt-grid-freeze-line);
+  background-color: var(--lt-grid-bg);
 }
 
 /* Editor Input Override */
 .rdg-editor-container {
   z-index: 1000 !important;
+}
+
+/* Dark & Halloween Surface Utility Bridge (preserves cell fills, swatches & previews) */
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-white:not([data-cell-id]):not([data-cell-bg="true"]):not([data-preserve-fill="true"]):not([data-theme-preview="true"]):not([data-swatch="true"]) {
+  background-color: var(--lt-bg-surface);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-white\/98:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-white\/95:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-white\/90:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-white\/85:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-bg-elevated);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-white\/60:hover:not([data-cell-id]) {
+  background-color: var(--lt-bg-hover);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50:not([data-cell-id]):not([data-preserve-fill="true"]):not([data-theme-preview="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/95:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/90:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/80:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/75:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/70:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/60:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/50:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/40:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-50\/30:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-bg-subtle);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-100:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-slate-100\/80:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-bg-hover);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-slate-50:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-slate-100:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-slate-200:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-slate-200\/70:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-slate-200\/60:hover:not([data-cell-id]) {
+  background-color: var(--lt-bg-hover);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-900:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-800:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]) {
+  color: var(--lt-text-primary);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-700:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-600:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]) {
+  color: var(--lt-text-secondary);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-500:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .text-slate-400:not([data-cell-id]):not([data-cell-id] *):not([data-preserve-fill="true"]) {
+  color: var(--lt-text-muted);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:text-slate-900:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:text-slate-800:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:text-slate-700:hover:not([data-cell-id]) {
+  color: var(--lt-text-primary);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-200:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-200\/90:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-200\/80:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-200\/70:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-200\/60:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-100:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .border-slate-300:not([data-cell-id]) {
+  border-color: var(--lt-border);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+:is([data-theme="dark"], [data-theme="halloween"]) .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--lt-border);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .from-\[\#f8fafc\] {
+  --tw-gradient-from: var(--lt-bg-canvas) var(--tw-gradient-from-position);
+}
+
+/* Dark theme refined blue highlights */
+[data-theme="dark"] .bg-blue-50:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="dark"] .bg-blue-50\/70:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="dark"] .bg-blue-50\/50:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="dark"] .hover\:bg-blue-50:hover:not([data-cell-id]),
+[data-theme="dark"] .bg-blue-100:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-accent-soft);
+}
+[data-theme="dark"] .text-blue-700:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="dark"] .text-blue-800:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="dark"] .text-blue-600:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  color: var(--lt-accent-text);
+}
+[data-theme="dark"] .border-blue-200:not([data-cell-id]),
+[data-theme="dark"] .border-blue-200\/80:not([data-cell-id]),
+[data-theme="dark"] .border-blue-100:not([data-cell-id]) {
+  border-color: var(--lt-accent-border);
+}
+
+/* Halloween pumpkin & violet accents */
+[data-theme="halloween"] .bg-blue-600:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-accent);
+}
+[data-theme="halloween"] .hover\:bg-blue-700:hover:not([data-cell-id]) {
+  background-color: var(--lt-accent-hover);
+}
+[data-theme="halloween"] .bg-blue-50:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .bg-blue-50\/70:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .bg-blue-50\/50:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .hover\:bg-blue-50:hover:not([data-cell-id]),
+[data-theme="halloween"] .bg-blue-100:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .hover\:bg-blue-100:hover:not([data-cell-id]) {
+  background-color: var(--lt-accent-soft);
+}
+[data-theme="halloween"] .text-blue-700:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .text-blue-800:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .text-blue-600:not([data-cell-id]):not([data-preserve-fill="true"]),
+[data-theme="halloween"] .hover\:text-blue-700:hover:not([data-cell-id]),
+[data-theme="halloween"] .hover\:text-blue-600:hover:not([data-cell-id]) {
+  color: var(--lt-accent-text);
+}
+[data-theme="halloween"] .border-blue-200:not([data-cell-id]),
+[data-theme="halloween"] .border-blue-200\/80:not([data-cell-id]),
+[data-theme="halloween"] .border-blue-100:not([data-cell-id]),
+[data-theme="halloween"] .border-blue-600:not([data-cell-id]) {
+  border-color: var(--lt-accent-border);
+}
+
+/* Mobile Workspace Chrome Theme Bridge */
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-\[\#107c41\]:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-mobile-accent);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-\[\#0e6b38\]:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .active\:bg-\[\#0e6b38\]:active:not([data-cell-id]) {
+  background-color: var(--lt-mobile-accent-hover);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-\[\#edf7f1\]:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-\[\#edf7f1\]\/75:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-\[\#edf7f1\]:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .active\:bg-\[\#d8efe2\]:active:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:bg-\[\#d8efe2\]:hover:not([data-cell-id]) {
+  background-color: var(--lt-mobile-accent-soft);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .bg-\[\#f3f6f4\]:not([data-cell-id]):not([data-preserve-fill="true"]) {
+  background-color: var(--lt-ribbon-strip-bg);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .text-\[\#107c41\]:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .text-\[\#0f5e32\]:not([data-cell-id]):not([data-preserve-fill="true"]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:text-\[\#107c41\]:hover:not([data-cell-id]),
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:text-\[\#0f5e32\]:hover:not([data-cell-id]) {
+  color: var(--lt-mobile-accent-text);
+}
+:is([data-theme="dark"], [data-theme="halloween"]) .border-\[\#107c41\],
+:is([data-theme="dark"], [data-theme="halloween"]) .border-\[\#107c41\]\/30,
+:is([data-theme="dark"], [data-theme="halloween"]) .border-\[\#107c41\]\/35,
+:is([data-theme="dark"], [data-theme="halloween"]) .border-\[\#107c41\]\/45,
+:is([data-theme="dark"], [data-theme="halloween"]) .border-\[\#107c41\]\/55,
+:is([data-theme="dark"], [data-theme="halloween"]) .focus\:border-\[\#107c41\]:focus,
+:is([data-theme="dark"], [data-theme="halloween"]) .hover\:border-\[\#107c41\]:hover {
+  border-color: var(--lt-mobile-accent);
 }
 
 /* Safe area padding for mobile */
@@ -225,7 +500,8 @@ html, body, #root {
 /* Loading Shimmer */
 @layer components {
   .skeleton-shine {
-    @apply relative overflow-hidden bg-slate-100;
+    @apply relative overflow-hidden;
+    background-color: var(--lt-skeleton-bg);
     transform: translateZ(0);
   }
 
@@ -235,7 +511,7 @@ html, body, #root {
     background-image: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(226, 232, 240, 0.5) 50%,
+      var(--lt-skeleton-shine) 50%,
       transparent 100%
     );
     animation: shimmer 1.5s infinite cubic-bezier(0.4, 0.0, 0.2, 1);
