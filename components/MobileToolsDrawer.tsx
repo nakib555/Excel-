@@ -115,6 +115,7 @@ import ModernSelect from './dialogs/formatCells/ModernSelect';
 import { TABLE_STYLES } from './tabs/Home/Styles/tableData';
 import type { BorderPlacement, LineStyle } from './tabs/Home/Font/Borders';
 import { SHEET_TAB_COLORS } from './SheetTabItem';
+import ColorControlButton from './color/ColorControlButton';
 
 export type MobileDrawerTab = 'format' | 'insert' | 'data' | 'layout' | 'view' | 'sheets' | 'table';
 
@@ -957,10 +958,10 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
 
               <div className="space-y-2 pt-1">
                 <div className="flex items-center gap-2">
-                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--lt-text-secondary)]">
                     <span
                       className="text-xs font-extrabold leading-none border-b-2 px-0.5"
-                      style={{ borderColor: currentStyle.color || '#107c41' }}
+                      style={{ borderColor: currentStyle.color || 'var(--lt-mobile-accent)' }}
                     >
                       A
                     </span>
@@ -971,10 +972,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       <button
                         key={c}
                         type="button"
+                        data-preserve-fill="true"
+                        data-swatch="true"
                         onClick={() => onToggleStyle('color', c)}
                         className={cn(
                           'h-8 rounded-lg border flex items-center justify-center text-[11px] font-bold cursor-pointer',
-                          currentStyle.color === c ? 'ring-2 ring-[#107c41] border-[#107c41]' : 'border-slate-200'
+                          currentStyle.color === c ? 'ring-2 ring-[var(--lt-mobile-accent)] border-[var(--lt-mobile-accent)]' : 'border-[var(--lt-border)]'
                         )}
                         style={{ backgroundColor: c, color: c === '#ffffff' || c === '#d97706' ? '#0f172a' : '#ffffff' }}
                         aria-label={`Font color ${c}`}
@@ -983,21 +986,40 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       </button>
                     ))}
                   </div>
-                  <label className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom font color">
-                    <Plus size={14} className="pointer-events-none" />
-                    <input
-                      type="color"
-                      aria-label="Custom font color"
-                      value={currentStyle.color || '#0f172a'}
-                      onChange={(e) => onToggleStyle('color', e.target.value)}
-                      className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                    />
-                  </label>
+                  <ColorControlButton
+                    title="Font Color"
+                    role="font"
+                    currentColor={currentStyle.color || undefined}
+                    referenceColor={currentStyle.bg && currentStyle.bg !== 'transparent' ? currentStyle.bg : '#FFFFFF'}
+                    allowAutomatic
+                    automaticLabel="Automatic"
+                    onSelectColor={(c) => onToggleStyle('color', c)}
+                    onResetAutomatic={() => onToggleStyle('color', '')}
+                  >
+                    {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                      <button
+                        ref={triggerRef}
+                        type="button"
+                        onClick={togglePopover}
+                        aria-label="More font colors"
+                        aria-expanded={isPopoverOpen}
+                        title="Font color palette & studio"
+                        className={cn(
+                          'h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 transition-colors',
+                          isPopoverOpen
+                            ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent-border)] text-[var(--lt-accent-text)]'
+                            : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
+                        )}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </ColorControlButton>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
-                    <PaintBucket size={13} className="text-[#107c41]" />
+                  <span className="w-11 shrink-0 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--lt-text-secondary)]">
+                    <PaintBucket size={13} className="text-[var(--lt-mobile-accent)]" />
                     <span>Fill</span>
                   </span>
                   <div className="flex-1 grid grid-cols-8 gap-1">
@@ -1005,12 +1027,14 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       <button
                         key={c}
                         type="button"
+                        data-preserve-fill="true"
+                        data-swatch="true"
                         onClick={() => onToggleStyle('bg', c === 'transparent' ? undefined : c)}
                         className={cn(
                           'h-8 rounded-lg border relative overflow-hidden cursor-pointer',
-                          (c === 'transparent' ? !currentStyle.bg : currentStyle.bg === c)
-                            ? 'ring-2 ring-[#107c41] border-[#107c41]'
-                            : 'border-slate-200'
+                          (c === 'transparent' ? !currentStyle.bg || currentStyle.bg === 'transparent' : currentStyle.bg === c)
+                            ? 'ring-2 ring-[var(--lt-mobile-accent)] border-[var(--lt-mobile-accent)]'
+                            : 'border-[var(--lt-border)]'
                         )}
                         style={
                           c === 'transparent'
@@ -1025,16 +1049,35 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       />
                     ))}
                   </div>
-                  <label className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-center text-slate-600 cursor-pointer shrink-0 overflow-hidden relative" title="Custom fill color">
-                    <Plus size={14} className="pointer-events-none" />
-                    <input
-                      type="color"
-                      aria-label="Custom fill color"
-                      value={currentStyle.bg || '#ffffff'}
-                      onChange={(e) => onToggleStyle('bg', e.target.value)}
-                      className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
-                    />
-                  </label>
+                  <ColorControlButton
+                    title="Fill Color"
+                    role="fill"
+                    currentColor={currentStyle.bg && currentStyle.bg !== 'transparent' ? currentStyle.bg : undefined}
+                    referenceColor={currentStyle.color || '#0F172A'}
+                    allowAutomatic
+                    automaticLabel="No Fill Color"
+                    onSelectColor={(c) => onToggleStyle('bg', c || 'transparent')}
+                    onResetAutomatic={() => onToggleStyle('bg', 'transparent')}
+                  >
+                    {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                      <button
+                        ref={triggerRef}
+                        type="button"
+                        onClick={togglePopover}
+                        aria-label="More fill colors"
+                        aria-expanded={isPopoverOpen}
+                        title="Fill color palette & studio"
+                        className={cn(
+                          'h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 transition-colors',
+                          isPopoverOpen
+                            ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent-border)] text-[var(--lt-accent-text)]'
+                            : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
+                        )}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    )}
+                  </ColorControlButton>
                 </div>
               </div>
             </ToolSection>
@@ -1135,20 +1178,50 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                         </SubSection>
 
                         <SubSection label="Line Color">
-                          <div className="grid grid-cols-10 gap-1">
-                            {BORDER_COLOR_SWATCHES.map((col) => (
-                              <button
-                                key={col}
-                                type="button"
-                                onClick={() => setBorderLineColor(col)}
-                                className={cn(
-                                  'h-7 rounded-md border transition-transform active:scale-95 cursor-pointer',
-                                  borderLineColor === col ? 'ring-2 ring-[#107c41] ring-offset-1 border-[#107c41]' : 'border-slate-200'
-                                )}
-                                style={{ backgroundColor: col }}
-                                aria-label={`Border color ${col}`}
-                              />
-                            ))}
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 grid grid-cols-10 gap-1">
+                              {BORDER_COLOR_SWATCHES.map((col) => (
+                                <button
+                                  key={col}
+                                  type="button"
+                                  data-preserve-fill="true"
+                                  data-swatch="true"
+                                  onClick={() => setBorderLineColor(col)}
+                                  className={cn(
+                                    'h-7 rounded-md border transition-transform active:scale-95 cursor-pointer',
+                                    borderLineColor === col ? 'ring-2 ring-[var(--lt-mobile-accent)] ring-offset-1 border-[var(--lt-mobile-accent)]' : 'border-[var(--lt-border)]'
+                                  )}
+                                  style={{ backgroundColor: col }}
+                                  aria-label={`Border color ${col}`}
+                                />
+                              ))}
+                            </div>
+                            <ColorControlButton
+                              title="Border Line Color"
+                              role="border"
+                              currentColor={borderLineColor}
+                              allowAutomatic={false}
+                              onSelectColor={(c) => setBorderLineColor(c)}
+                            >
+                              {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                                <button
+                                  ref={triggerRef}
+                                  type="button"
+                                  onClick={togglePopover}
+                                  aria-label="More border line colors"
+                                  aria-expanded={isPopoverOpen}
+                                  title="Border color palette & studio"
+                                  className={cn(
+                                    'h-7 w-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition-colors',
+                                    isPopoverOpen
+                                      ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent-border)] text-[var(--lt-accent-text)]'
+                                      : 'bg-[var(--lt-bg-subtle)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
+                                  )}
+                                >
+                                  <Plus size={13} />
+                                </button>
+                              )}
+                            </ColorControlButton>
                           </div>
                         </SubSection>
                       </div>
@@ -1782,12 +1855,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       type="button"
                       data-mobile-theme-option={opt.id}
                       aria-pressed={active}
-                      onClick={() => setTheme(opt.id)}
+                      onClick={(e) => setTheme(opt.id, e)}
                       className={cn(
                         'min-h-[66px] px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-[11px] font-semibold transition-all active:scale-[0.98] cursor-pointer',
                         active
-                          ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32] shadow-2xs'
-                          : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                          ? 'bg-[var(--lt-mobile-accent-soft)] border-[var(--lt-mobile-accent)] text-[var(--lt-mobile-accent-text)] shadow-2xs'
+                          : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
                       )}
                     >
                       <div className="flex items-center gap-1.5">
@@ -1945,7 +2018,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               )}
               {onSetSheetColor && (
                 <SubSection label="Active Sheet Tab Color" icon={<Palette size={11} />}>
-                  <div className="flex items-center justify-between gap-1.5 p-2 rounded-xl border border-slate-200 bg-slate-50/70">
+                  <div className="flex items-center justify-between gap-1.5 p-2 rounded-xl border border-[var(--lt-border)] bg-[var(--lt-bg-subtle)]">
                     {(() => {
                       const activeColor = sheets.find((s) => s.id === activeSheetId)?.tabColor;
                       return (
@@ -1955,8 +2028,8 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                             aria-label="Clear sheet tab color"
                             onClick={() => onSetSheetColor(activeSheetId, undefined)}
                             className={cn(
-                              'w-7 h-7 rounded-full border flex items-center justify-center text-slate-500 bg-white cursor-pointer',
-                              !activeColor ? 'ring-2 ring-[#107c41] border-[#107c41]' : 'border-slate-300'
+                              'w-7 h-7 rounded-full border flex items-center justify-center text-[var(--lt-text-secondary)] bg-[var(--lt-bg-surface)] cursor-pointer',
+                              !activeColor ? 'ring-2 ring-[var(--lt-mobile-accent)] border-[var(--lt-mobile-accent)]' : 'border-[var(--lt-border-strong)]'
                             )}
                           >
                             <Ban size={12} />
@@ -1965,15 +2038,45 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                             <button
                               key={c}
                               type="button"
+                              data-preserve-fill="true"
+                              data-swatch="true"
                               aria-label={`Set sheet tab color ${c}`}
                               onClick={() => onSetSheetColor(activeSheetId, c)}
                               style={{ backgroundColor: c }}
                               className={cn(
                                 'w-7 h-7 rounded-full cursor-pointer transition-transform active:scale-95',
-                                activeColor === c ? 'ring-2 ring-slate-900 ring-offset-1' : 'ring-1 ring-black/10'
+                                activeColor === c ? 'ring-2 ring-[var(--lt-text-primary)] ring-offset-1' : 'ring-1 ring-black/15'
                               )}
                             />
                           ))}
+                          <ColorControlButton
+                            title="Sheet Tab Color"
+                            role="general"
+                            currentColor={activeColor}
+                            allowAutomatic
+                            automaticLabel="Default Tab Color"
+                            onSelectColor={(c) => onSetSheetColor(activeSheetId, c)}
+                            onResetAutomatic={() => onSetSheetColor(activeSheetId, undefined)}
+                          >
+                            {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                              <button
+                                ref={triggerRef}
+                                type="button"
+                                onClick={togglePopover}
+                                aria-label="Custom sheet tab color"
+                                aria-expanded={isPopoverOpen}
+                                title="Custom sheet tab color"
+                                className={cn(
+                                  'w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer transition-colors',
+                                  isPopoverOpen
+                                    ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent-border)] text-[var(--lt-accent-text)]'
+                                    : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border-strong)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
+                                )}
+                              >
+                                <Plus size={12} />
+                              </button>
+                            )}
+                          </ColorControlButton>
                         </>
                       );
                     })()}

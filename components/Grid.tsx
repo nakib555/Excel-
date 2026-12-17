@@ -134,6 +134,8 @@ interface GridProps {
   onApplyBorder?: (type: 'outside' | 'none') => void;
   isSheetProtected?: boolean;
   onBlockedProtectedCell?: (cellId: string) => void;
+  sheetId?: string;
+  previewRevisionId?: string | null;
 }
 
 const CommentTooltip = ({ isOpen, text, rect }: { isOpen: boolean; text: string; rect: DOMRect | null }) => {
@@ -1643,6 +1645,8 @@ const Grid: React.FC<GridProps> = ({
   onApplyBorder,
   isSheetProtected = false,
   onBlockedProtectedCell,
+  sheetId,
+  previewRevisionId = null,
 }: GridProps & {
   onFormulaSessionChange?: any;
   onFormulaPointRange?: any;
@@ -1658,6 +1662,7 @@ const Grid: React.FC<GridProps> = ({
   onApplyBorder?: any;
 }) => {
   const { isDark } = useTheme();
+  const dataGridInstanceKey = `${sheetId || activeSheetName || 'sheet'}:${previewRevisionId || 'live'}`;
   const [isTouch, setIsTouch] = useState(false);
   const [dismissedSelectionKey, setDismissedSelectionKey] = useState<string | null>(null);
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
@@ -2501,6 +2506,20 @@ const Grid: React.FC<GridProps> = ({
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, []);
+
+  useEffect(() => {
+    setScrollPos({ left: 0, top: 0 });
+    setDomSelectionRect(null);
+    const rafId = requestAnimationFrame(() => {
+      const gridEl = gridRef.current?.element;
+      if (gridEl) {
+        gridEl.scrollTop = 0;
+        gridEl.scrollLeft = 0;
+      }
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [dataGridInstanceKey]);
 
   // Column & Row Header Border Drag Resize
   useEffect(() => {
@@ -3969,6 +3988,7 @@ const Grid: React.FC<GridProps> = ({
       )}
 
       <DataGrid
+        key={dataGridInstanceKey}
         ref={gridRef}
         columns={columns}
         rows={rows}

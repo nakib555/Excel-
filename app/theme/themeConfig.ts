@@ -47,13 +47,13 @@ export const THEME_OPTIONS: WorkspaceThemeOption[] = [
     id: 'halloween',
     label: 'Halloween Night',
     shortLabel: 'Halloween',
-    description: 'Midnight pumpkin & violet',
+    description: 'Candlelit ember & cauldron',
     isDark: true,
     preview: {
-      canvas: '#120b1e',
-      surface: '#1b112c',
-      accent: '#f97316',
-      secondary: '#a855f7',
+      canvas: '#0e0608',
+      surface: '#1b0c10',
+      accent: '#ff6b1a',
+      secondary: '#22c55e',
     },
   },
 ];

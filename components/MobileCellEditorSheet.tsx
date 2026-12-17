@@ -62,6 +62,7 @@ import {
 } from '../utils';
 import { CellStyle } from '../types';
 import FunctionBrowserPanel from './FunctionBrowserPanel';
+import ColorControlButton from './color/ColorControlButton';
 
 export interface MobileLiveEdit {
   cellId: string;
@@ -97,8 +98,6 @@ interface MobileCellEditorSheetProps {
 }
 
 const OPERATOR_CHIPS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
-const TEXT_COLOR_SWATCHES = ['#0f172a', '#107c41', '#dc2626', '#2563eb'];
-const FILL_COLOR_SWATCHES = ['#ffffff', '#fef9c3', '#edf7f1', '#dbeafe'];
 
 export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = (props) => {
   return (
@@ -649,14 +648,6 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     onClose();
   };
 
-  const cycleSwatch = (key: 'color' | 'bg', swatches: string[]) => {
-    if (!onToggleStyle) return;
-    const current = (currentStyle?.[key] || swatches[0]).toLowerCase();
-    const idx = swatches.findIndex((c) => c.toLowerCase() === current);
-    const next = swatches[(idx + 1) % swatches.length];
-    onToggleStyle(key, next);
-  };
-
   const focusDraftCaret = (pos: number) => {
     setTimeout(() => {
       if (inputRef.current) {
@@ -1090,33 +1081,77 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
               </div>
 
               {/* Quick Text Color, Fill Color, Clear Format */}
-              <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white divide-x divide-slate-200 flex-shrink-0">
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => cycleSwatch('color', TEXT_COLOR_SWATCHES)}
-                  aria-label="Cycle text color"
-                  className="h-8 px-2.5 flex flex-col items-center justify-center text-xs font-extrabold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              <div className="inline-flex items-center border border-[var(--lt-border)] rounded-lg overflow-hidden bg-[var(--lt-bg-surface)] divide-x divide-[var(--lt-border)] flex-shrink-0">
+                <ColorControlButton
+                  title="Font Color"
+                  role="font"
+                  currentColor={currentStyle?.color || undefined}
+                  referenceColor={currentStyle?.bg && currentStyle.bg !== 'transparent' ? currentStyle.bg : '#FFFFFF'}
+                  allowAutomatic
+                  automaticLabel="Automatic"
+                  onSelectColor={(c) => onToggleStyle('color', c)}
+                  onResetAutomatic={() => onToggleStyle('color', '')}
                 >
-                  <span className="leading-none" style={{ color: currentStyle?.color || '#0f172a' }}>A</span>
-                  <span
-                    className="w-3.5 h-1 rounded-xs mt-0.5"
-                    style={{ backgroundColor: currentStyle?.color || '#107c41' }}
-                  />
-                </button>
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => cycleSwatch('bg', FILL_COLOR_SWATCHES)}
-                  aria-label="Cycle fill color"
-                  className="h-8 px-2.5 flex flex-col items-center justify-center text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                    <button
+                      ref={triggerRef}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={togglePopover}
+                      aria-label="Font Color"
+                      aria-expanded={isPopoverOpen}
+                      className={cn(
+                        'h-8 px-2.5 flex flex-col items-center justify-center text-xs font-extrabold transition-colors cursor-pointer',
+                        isPopoverOpen
+                          ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]'
+                          : 'text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)]'
+                      )}
+                    >
+                      <span className="leading-none" style={{ color: currentStyle?.color || 'currentColor' }}>A</span>
+                      <span
+                        data-preserve-fill="true"
+                        data-swatch="true"
+                        className="w-3.5 h-1 rounded-xs mt-0.5"
+                        style={{ backgroundColor: currentStyle?.color || '#DC2626' }}
+                      />
+                    </button>
+                  )}
+                </ColorControlButton>
+                <ColorControlButton
+                  title="Fill Color"
+                  role="fill"
+                  currentColor={currentStyle?.bg && currentStyle.bg !== 'transparent' ? currentStyle.bg : undefined}
+                  referenceColor={currentStyle?.color || '#0F172A'}
+                  allowAutomatic
+                  automaticLabel="No Fill Color"
+                  onSelectColor={(c) => onToggleStyle('bg', c || 'transparent')}
+                  onResetAutomatic={() => onToggleStyle('bg', 'transparent')}
                 >
-                  <PaintBucket size={12} />
-                  <span
-                    className="w-3.5 h-1 rounded-xs mt-0.5 border border-slate-300"
-                    style={{ backgroundColor: currentStyle?.bg || '#ffffff' }}
-                  />
-                </button>
+                  {({ triggerRef, isPopoverOpen, togglePopover }) => (
+                    <button
+                      ref={triggerRef}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={togglePopover}
+                      aria-label="Fill Color"
+                      aria-expanded={isPopoverOpen}
+                      className={cn(
+                        'h-8 px-2.5 flex flex-col items-center justify-center transition-colors cursor-pointer',
+                        isPopoverOpen
+                          ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]'
+                          : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)]'
+                      )}
+                    >
+                      <PaintBucket size={12} />
+                      <span
+                        data-preserve-fill="true"
+                        data-swatch="true"
+                        className="w-3.5 h-1 rounded-xs mt-0.5 border border-[var(--lt-border-strong)]"
+                        style={{ backgroundColor: currentStyle?.bg && currentStyle.bg !== 'transparent' ? currentStyle.bg : 'transparent' }}
+                      />
+                    </button>
+                  )}
+                </ColorControlButton>
                 {onClearFormats && (
                   <button
                     type="button"

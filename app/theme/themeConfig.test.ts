@@ -33,6 +33,9 @@ test('getThemeOption returns matching metadata and preview swatch', () => {
   assert.equal(halloween.shortLabel, 'Halloween');
   assert.equal(THEME_OPTIONS.length, 3);
   assert.ok(halloween.preview.accent.startsWith('#'));
+  assert.notEqual(halloween.preview.canvas, dark.preview.canvas);
+  assert.notEqual(halloween.preview.surface, dark.preview.surface);
+  assert.notEqual(halloween.preview.accent, dark.preview.accent);
 });
 
 test('getNextTheme cycles deterministically light -> dark -> halloween -> light', () => {

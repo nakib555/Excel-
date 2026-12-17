@@ -400,8 +400,8 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                     key={opt.id}
                     type="button"
                     data-theme-option={opt.id}
-                    onClick={() => {
-                      setTheme(opt.id);
+                    onClick={(e) => {
+                      setTheme(opt.id, e);
                       setIsThemeMenuOpen(false);
                     }}
                     className={cn(

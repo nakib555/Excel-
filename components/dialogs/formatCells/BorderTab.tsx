@@ -1,9 +1,11 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { Ban, Square, Grid2X2, Palette } from 'lucide-react';
 import { cn } from '../../../utils';
 import { BorderRangeConfig, CellBorder, CellStyle } from '../../../types';
+import ColorControlButton from '../../color/ColorControlButton';
+import { getColorName, normalizeHex } from '../../../app/color/colorUtils';
 import GroupBox from './GroupBox';
-import { BORDER_LINE_STYLES, STANDARD_COLORS, THEME_COLORS } from './constants';
+import { BORDER_LINE_STYLES } from './constants';
 
 interface BorderTabProps {
   style: CellStyle;
@@ -35,8 +37,6 @@ const BorderTab: React.FC<BorderTabProps> = ({
 }) => {
   const [lineStyle, setLineStyle] = useState<LineStyleId>('thin');
   const [lineColor, setLineColor] = useState<string>('#000000');
-  const [showColorPalette, setShowColorPalette] = useState(false);
-  const nativeColorRef = useRef<HTMLInputElement>(null);
 
   const isMultiCell = selectionCount > 1;
   const currentBorders = style.borders || {};
@@ -188,80 +188,52 @@ const BorderTab: React.FC<BorderTabProps> = ({
 
           <div className="flex flex-col gap-1.5 mt-auto relative">
             <span className="text-[11.5px] font-semibold text-slate-600">Color:</span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-expanded={showColorPalette}
-                onClick={() => setShowColorPalette((v) => !v)}
-                className="flex-1 h-9 px-2.5 bg-white border border-slate-200 hover:border-slate-300 rounded-lg flex items-center justify-between text-[12px] text-slate-800"
-              >
-                <span className="flex items-center gap-2">
-                  <span
-                    className="w-4 h-4 rounded-sm border border-slate-300"
-                    style={{ backgroundColor: lineColor }}
-                  />
-                  <span className="font-mono">{lineColor === '#000000' ? 'Automatic' : lineColor}</span>
-                </span>
-                <Palette size={13} className="text-slate-400" />
-              </button>
-
-              <input
-                ref={nativeColorRef}
-                type="color"
-                aria-label="Custom border color"
-                value={/^#[0-9a-f]{6}$/i.test(lineColor) ? lineColor : '#000000'}
-                onChange={(e) => setLineColor(e.target.value.toUpperCase())}
-                className="sr-only"
-              />
-              <button
-                type="button"
-                onClick={() => nativeColorRef.current?.click()}
-                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11.5px] font-medium text-slate-700"
-              >
-                Hex
-              </button>
-            </div>
-
-            {showColorPalette && (
-              <div className="p-2.5 rounded-xl border border-slate-200 bg-white shadow-lg flex flex-col gap-2">
-                <div className="grid grid-cols-10 gap-1">
-                  {THEME_COLORS.slice(0, 30).map((hex, i) => (
+            <ColorControlButton
+              title="Border Color"
+              role="border"
+              currentColor={lineColor}
+              allowAutomatic
+              automaticLabel="Automatic"
+              onSelectColor={(hex) => setLineColor(hex)}
+              onResetAutomatic={() => setLineColor('#000000')}
+            >
+              {({ triggerRef, isPopoverOpen, togglePopover, openStudio }) => {
+                const normColor = normalizeHex(lineColor) || '#000000';
+                return (
+                  <div className="flex items-center gap-1.5">
                     <button
-                      key={`bdr-theme-${hex}-${i}`}
+                      ref={triggerRef}
                       type="button"
-                      aria-label={`Border color ${hex}`}
-                      onClick={() => {
-                        setLineColor(hex);
-                        setShowColorPalette(false);
-                      }}
-                      className={cn(
-                        'aspect-square rounded-[2px] border border-slate-200/80',
-                        lineColor === hex && 'ring-2 ring-blue-600 ring-offset-1'
-                      )}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
-                <div className="grid grid-cols-10 gap-1 pt-1 border-t border-slate-100">
-                  {STANDARD_COLORS.map((hex, i) => (
+                      aria-expanded={isPopoverOpen}
+                      aria-label="Border Color"
+                      onClick={togglePopover}
+                      className="flex-1 h-9 px-2.5 bg-white border border-slate-200 hover:border-slate-300 rounded-lg flex items-center justify-between text-[12px] text-slate-800 cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          data-preserve-fill="true"
+                          data-swatch="true"
+                          className="w-4 h-4 rounded-sm border border-slate-300 shrink-0"
+                          style={{ backgroundColor: normColor }}
+                        />
+                        <span className="font-mono truncate">
+                          {normColor === '#000000' ? 'Automatic' : getColorName(normColor)}
+                        </span>
+                      </span>
+                      <Palette size={13} className="text-slate-400 shrink-0" />
+                    </button>
+
                     <button
-                      key={`bdr-std-${hex}-${i}`}
                       type="button"
-                      aria-label={`Standard border color ${hex}`}
-                      onClick={() => {
-                        setLineColor(hex);
-                        setShowColorPalette(false);
-                      }}
-                      className={cn(
-                        'aspect-square rounded-[2px] border border-slate-200/80',
-                        lineColor === hex && 'ring-2 ring-blue-600 ring-offset-1'
-                      )}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+                      onClick={openStudio}
+                      className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11.5px] font-medium text-slate-700 cursor-pointer"
+                    >
+                      Custom...
+                    </button>
+                  </div>
+                );
+              }}
+            </ColorControlButton>
           </div>
         </div>
       </GroupBox>

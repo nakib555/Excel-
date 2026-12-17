@@ -1,11 +1,12 @@
 import React, { Suspense, useCallback, useState, useEffect, useMemo, useRef } from 'react';
 import { useStore } from 'zustand';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
-import { Eye, RotateCcw, X } from 'lucide-react';
+import { Clock, Eye, RotateCcw, X } from 'lucide-react';
 import { MAX_ROWS, MAX_COLS } from './constants/grid.constants';
 import {
   parseCellId,
   getCellId,
+  getRange,
   generateCsv,
   downloadCsv,
   updateCellInHF,
@@ -21,6 +22,8 @@ import {
   autoCloseFormulaParens,
   checkIntersect,
   parseMergeRangeBounds,
+  expandBoundsWithMerges,
+  resolveMergeMasterId,
   isCellLockedOnProtectedSheet,
   isFormulaHiddenOnProtectedSheet,
   cn,
@@ -183,6 +186,11 @@ export const AppRoot: React.FC = () => {
   const [saveStatusText, setSaveStatusText] = useState<string>('Saved');
   const [revisions, setRevisions] = useState<Revision[]>(loadStoredRevisions);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
+  const prePreviewSheetIdRef = useRef<string | null>(null);
+  const [previewActiveSheetId, setPreviewActiveSheetId] = useState<string | null>(null);
+  const [previewSelectionMap, setPreviewSelectionMap] = useState<
+    Record<string, { activeCell: string | null; selectionAnchor: string | null; selectionRange: string[] }>
+  >({});
   const [formatPainterStyle, setFormatPainterStyle] = useState<CellStyle | null>(null);
   const [showMobileEditor, setShowMobileEditor] = useState(false);
   const [mobileEditorInitialView, setMobileEditorInitialView] = useState<'edit' | 'functions'>('edit');
@@ -227,13 +235,66 @@ export const AppRoot: React.FC = () => {
     }
   }, [previewRevisionId, futureStates, redo, notify]);
 
-  // Support Revision Preview without mutating live workbook
+  // Support Revision Preview without mutating live workbook sheets or activeSheetId
   const previewRevision = useMemo(
     () => (previewRevisionId ? revisions.find((r) => r.id === previewRevisionId) || null : null),
     [previewRevisionId, revisions]
   );
 
-  const displayedSheets = previewRevision ? previewRevision.data : sheets;
+  const displayedSheets = useMemo(() => {
+    if (!previewRevision) return sheets;
+    return previewRevision.data.map((sheet) => {
+      const override = previewSelectionMap[sheet.id];
+      return override
+        ? {
+            ...sheet,
+            activeCell: override.activeCell,
+            selectionAnchor: override.selectionAnchor,
+            selectionRange: override.selectionRange,
+          }
+        : sheet;
+    });
+  }, [previewRevision, sheets, previewSelectionMap]);
+
+  const effectiveActiveSheetId = useMemo(() => {
+    if (!previewRevision) return activeSheetId;
+    const candidateId = previewActiveSheetId || activeSheetId;
+    if (displayedSheets.some((s) => s.id === candidateId)) return candidateId;
+    return displayedSheets[0]?.id || activeSheetId;
+  }, [previewRevision, previewActiveSheetId, activeSheetId, displayedSheets]);
+
+  const handlePreviewRevision = useCallback(
+    (nextId: string | null) => {
+      if (!nextId) {
+        const restoreId = prePreviewSheetIdRef.current;
+        prePreviewSheetIdRef.current = null;
+        setPreviewRevisionId(null);
+        setPreviewActiveSheetId(null);
+        setPreviewSelectionMap({});
+        if (restoreId && sheets.some((s) => s.id === restoreId)) {
+          setActiveSheetId(restoreId);
+        }
+        return;
+      }
+
+      const targetRev = revisions.find((r) => r.id === nextId);
+      if (!targetRev) return;
+
+      if (!previewRevisionId) {
+        prePreviewSheetIdRef.current = activeSheetId;
+      }
+      const baseSheetId = prePreviewSheetIdRef.current || activeSheetId;
+      const matchingSheet =
+        targetRev.data.find((s) => s.id === baseSheetId) ||
+        targetRev.data.find((s) => s.id === previewActiveSheetId) ||
+        targetRev.data[0];
+
+      setPreviewRevisionId(nextId);
+      setPreviewActiveSheetId(matchingSheet?.id || null);
+      setPreviewSelectionMap({});
+    },
+    [sheets, setActiveSheetId, revisions, previewRevisionId, activeSheetId, previewActiveSheetId]
+  );
 
   // 2. Active Sheet Data
   const {
@@ -253,7 +314,21 @@ export const AppRoot: React.FC = () => {
     activeStyle,
     activeTable,
     isProtected
-  } = useActiveSheet(displayedSheets, activeSheetId);
+  } = useActiveSheet(displayedSheets, effectiveActiveSheetId);
+
+  const effectiveSetActiveSheetId = useCallback(
+    (nextSheetId: string) => {
+      if (previewRevision) {
+        setPreviewActiveSheetId(nextSheetId);
+        return;
+      }
+      setActiveSheetId(nextSheetId);
+    },
+    [previewRevision, setActiveSheetId]
+  );
+
+  const activeSheetRef = useRef(activeSheet);
+  activeSheetRef.current = activeSheet;
 
   // 3. UI/Dialog State
   const dialogs = useDialogState();
@@ -262,19 +337,129 @@ export const AppRoot: React.FC = () => {
   const cellHandlers = useCellHandlers({
     sheets: displayedSheets,
     setSheets,
-    activeSheetId,
+    activeSheetId: effectiveActiveSheetId,
     activeSheetName: activeSheet.name,
     validations,
     activeCell,
     selectionRange,
     cells,
-    setActiveSheetId,
+    setActiveSheetId: effectiveSetActiveSheetId,
     gridSize,
     isWorkbookProtected,
     onNotify: notify,
     onConfirm: confirmAsync,
     onPrompt: promptAsync
   });
+
+  const handleEffectiveCellClick = useCallback(
+    (id: string, isShift: boolean) => {
+      if (!previewRevisionId) {
+        cellHandlers.handleCellClick(id, isShift);
+        return;
+      }
+      const sheet = activeSheetRef.current;
+      if (!sheet) return;
+      const sheetMerges = sheet.merges || [];
+      const targetMaster = resolveMergeMasterId(id, sheetMerges);
+      setPreviewSelectionMap((prev) => {
+        const current = prev[sheet.id];
+        const prevAnchor = current ? current.selectionAnchor : sheet.selectionAnchor;
+        const prevActive = current ? current.activeCell : sheet.activeCell;
+        const anchor = !isShift || !prevAnchor ? targetMaster : prevAnchor;
+        const active = !isShift || !prevAnchor ? targetMaster : resolveMergeMasterId(prevActive || targetMaster, sheetMerges);
+        const pAnchor = parseCellId(anchor);
+        const pTarget = parseCellId(targetMaster);
+        let nextRange = [targetMaster];
+        if (pAnchor && pTarget) {
+          const startBounds = isShift ? pAnchor : pTarget;
+          const expanded = expandBoundsWithMerges(
+            Math.min(startBounds.col, pTarget.col),
+            Math.max(startBounds.col, pTarget.col),
+            Math.min(startBounds.row, pTarget.row),
+            Math.max(startBounds.row, pTarget.row),
+            sheetMerges
+          );
+          nextRange = getRange(
+            getCellId(expanded.minCol, expanded.minRow),
+            getCellId(expanded.maxCol, expanded.maxRow)
+          );
+        }
+        return {
+          ...prev,
+          [sheet.id]: {
+            activeCell: active,
+            selectionAnchor: anchor,
+            selectionRange: nextRange,
+          },
+        };
+      });
+    },
+    [cellHandlers, previewRevisionId]
+  );
+
+  const handleEffectiveSelectionDrag = useCallback(
+    (startId: string, endId: string) => {
+      if (!previewRevisionId) {
+        cellHandlers.handleSelectionDrag(startId, endId);
+        return;
+      }
+      const sheet = activeSheetRef.current;
+      if (!sheet) return;
+      const sheetMerges = sheet.merges || [];
+      const startMaster = resolveMergeMasterId(startId, sheetMerges);
+      const pStart = parseCellId(startMaster);
+      const pEnd = parseCellId(endId);
+      let nextRange: string[];
+      if (!pStart || !pEnd) {
+        nextRange = getRange(startId, endId);
+      } else {
+        const expanded = expandBoundsWithMerges(
+          Math.min(pStart.col, pEnd.col),
+          Math.max(pStart.col, pEnd.col),
+          Math.min(pStart.row, pEnd.row),
+          Math.max(pStart.row, pEnd.row),
+          sheetMerges
+        );
+        nextRange = getRange(
+          getCellId(expanded.minCol, expanded.minRow),
+          getCellId(expanded.maxCol, expanded.maxRow)
+        );
+      }
+      setPreviewSelectionMap((prev) => ({
+        ...prev,
+        [sheet.id]: {
+          activeCell: startMaster,
+          selectionAnchor: startMaster,
+          selectionRange: nextRange,
+        },
+      }));
+    },
+    [cellHandlers, previewRevisionId]
+  );
+
+  const handleEffectiveCycleActiveCell = useCallback(
+    (nextActiveId: string) => {
+      if (!previewRevisionId) {
+        cellHandlers.handleCycleActiveCell(nextActiveId);
+        return;
+      }
+      const sheet = activeSheetRef.current;
+      if (!sheet) return;
+      const resolved = resolveMergeMasterId(nextActiveId, sheet.merges || []);
+      setPreviewSelectionMap((prev) => {
+        const current = prev[sheet.id];
+        return {
+          ...prev,
+          [sheet.id]: {
+            activeCell: resolved,
+            selectionAnchor: current ? current.selectionAnchor : sheet.selectionAnchor ?? resolved,
+            selectionRange: current ? current.selectionRange : sheet.selectionRange || [resolved],
+          },
+        };
+      });
+    },
+    [cellHandlers, previewRevisionId]
+  );
 
   const styleHandlers = useStyleHandlers({ setSheets, activeSheetId, onNotify: notify });
 
@@ -288,7 +473,7 @@ export const AppRoot: React.FC = () => {
 
   const clipboardHandlers = useClipboardHandlers({
     setSheets,
-    activeSheetId,
+    activeSheetId: effectiveActiveSheetId,
     activeSheetName: activeSheet.name,
     activeCell,
     selectionRange,
@@ -304,9 +489,9 @@ export const AppRoot: React.FC = () => {
     cells,
     merges,
     gridSize,
-    handleCellClick: cellHandlers.handleCellClick,
-    handleSelectionDrag: cellHandlers.handleSelectionDrag,
-    handleCycleActiveCell: cellHandlers.handleCycleActiveCell,
+    handleCellClick: handleEffectiveCellClick,
+    handleSelectionDrag: handleEffectiveSelectionDrag,
+    handleCycleActiveCell: handleEffectiveCycleActiveCell,
     setGridSize,
     onNotify: notify
   });
@@ -573,7 +758,10 @@ export const AppRoot: React.FC = () => {
       if (recalculated.length > 0 && !recalculated.some((s) => s.id === activeSheetId)) {
         setActiveSheetId(recalculated[0].id);
       }
+      prePreviewSheetIdRef.current = null;
       setPreviewRevisionId(null);
+      setPreviewActiveSheetId(null);
+      setPreviewSelectionMap({});
       notify(`Restored "${rev.name}".`, 'success');
     },
     [revisions, confirmAsync, setSheets, activeSheetId, setActiveSheetId, notify]
@@ -582,10 +770,12 @@ export const AppRoot: React.FC = () => {
   const deleteRevision = useCallback(
     (id: string) => {
       setRevisions((prev) => prev.filter((r) => r.id !== id));
-      if (previewRevisionId === id) setPreviewRevisionId(null);
+      if (previewRevisionId === id) {
+        handlePreviewRevision(null);
+      }
       notify('Snapshot deleted.', 'info');
     },
-    [previewRevisionId, notify]
+    [previewRevisionId, handlePreviewRevision, notify]
   );
 
   // 7. Aux Handlers
@@ -670,7 +860,7 @@ export const AppRoot: React.FC = () => {
     formulaSessionRef.current = null;
     pointDragSpanRef.current = null;
     setFormulaSession(null);
-  }, [activeSheetId]);
+  }, [effectiveActiveSheetId]);
 
   const commitCellWithDiagnostics = useCallback(
     (id: string, val: string): boolean => {
@@ -731,8 +921,8 @@ export const AppRoot: React.FC = () => {
         triggerLiveEditWarning(live);
         return;
       }
-      cellHandlers.handleCellClick(id, isShift);
-      if (formatPainterStyle && !isShift) {
+      handleEffectiveCellClick(id, isShift);
+      if (formatPainterStyle && !isShift && !previewRevisionIdRef.current) {
         // Defer style application one microtask so activeSheet selection updates to clicked cell
         setTimeout(() => {
           styleHandlers.handleApplyFullStyle(formatPainterStyle);
@@ -740,7 +930,7 @@ export const AppRoot: React.FC = () => {
         }, 0);
       }
     },
-    [triggerLiveEditWarning, cellHandlers, formatPainterStyle, styleHandlers]
+    [triggerLiveEditWarning, handleEffectiveCellClick, formatPainterStyle, styleHandlers]
   );
 
   const handleHandoffToFormulaBar = useCallback(() => {
@@ -837,7 +1027,7 @@ export const AppRoot: React.FC = () => {
     };
   }, []);
 
-  // Re-sync grid dimensions whenever mobile panels or virtual keyboard resize the workspace
+  // Re-sync grid dimensions whenever panels, history sidebar, preview banner, or virtual keyboard resize the workspace
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const rafId = requestAnimationFrame(() => {
@@ -850,7 +1040,15 @@ export const AppRoot: React.FC = () => {
       cancelAnimationFrame(rafId);
       clearTimeout(timerId);
     };
-  }, [showMobileEditor, mobileDrawerState.open, dialogs.showMobileResize, visualViewportHeight]);
+  }, [
+    showMobileEditor,
+    mobileDrawerState.open,
+    dialogs.showMobileResize,
+    dialogs.showHistory,
+    previewRevisionId,
+    effectiveActiveSheetId,
+    visualViewportHeight,
+  ]);
 
   const openMobileEditorPanel = useCallback(
     (view: 'edit' | 'functions' = 'edit') => {
@@ -932,12 +1130,16 @@ export const AppRoot: React.FC = () => {
         triggerLiveEditWarning(live);
         return;
       }
-      cellHandlers.handleCellDoubleClick(id);
+      handleEffectiveCellClick(id, false);
+      if (previewRevisionIdRef.current) {
+        notify('Exit preview mode to edit cells.', 'info');
+        return;
+      }
       if (typeof window !== 'undefined' && window.innerWidth < 768) {
         openMobileEditorPanel('edit');
       }
     },
-    [triggerLiveEditWarning, cellHandlers, openMobileEditorPanel]
+    [triggerLiveEditWarning, handleEffectiveCellClick, openMobileEditorPanel, notify]
   );
 
   // Search & Replace Handlers
@@ -1306,24 +1508,36 @@ export const AppRoot: React.FC = () => {
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className="flex-shrink-0 overflow-hidden z-[70]"
           >
-            <div className="bg-amber-50 border-b border-amber-200 px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="bg-[var(--lt-accent-soft)] border-b border-[var(--lt-accent-border)] px-3 md:px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-[var(--lt-text-primary)]">
               <div className="flex items-center gap-2 min-w-0">
-                <Eye size={14} className="text-amber-700 shrink-0" />
+                <Eye size={14} className="text-[var(--lt-accent-text)] shrink-0" />
                 <span className="font-semibold truncate">Previewing snapshot: "{previewRevision.name}"</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                {!dialogs.showHistory && (
+                  <button
+                    type="button"
+                    aria-label="Reopen version history"
+                    onClick={() => dialogs.setShowHistory(true)}
+                    className="px-2 py-1 rounded-md border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-primary)] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Clock size={12} />
+                    <span className="hidden sm:inline">History</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => restoreRevision(previewRevision.id)}
-                  className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold inline-flex items-center gap-1 transition-colors"
+                  className="px-2.5 py-1 rounded-md bg-[var(--lt-accent)] hover:bg-[var(--lt-accent-hover)] text-white font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <RotateCcw size={12} />
                   Restore
                 </button>
                 <button
                   type="button"
-                  onClick={() => setPreviewRevisionId(null)}
-                  className="px-2 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-medium inline-flex items-center gap-1 transition-colors"
+                  aria-label="Exit preview mode"
+                  onClick={() => handlePreviewRevision(null)}
+                  className="px-2 py-1 rounded-md border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-primary)] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <X size={12} />
                   Exit
@@ -1507,6 +1721,8 @@ export const AppRoot: React.FC = () => {
       <main className="flex-1 min-h-0 overflow-hidden relative z-0">
         <Suspense fallback={<GridSkeleton />}>
           <Grid
+            sheetId={activeSheet.id}
+            previewRevisionId={previewRevisionId}
             size={gridSize}
             cells={cells}
             styles={styles}
@@ -1527,7 +1743,7 @@ export const AppRoot: React.FC = () => {
             freezeHeaderRow={freezeHeaderRow}
             onCellClick={handleGridCellClick}
             onSelectAll={guardAction(cellHandlers.handleSelectAll)}
-            onSelectionDrag={cellHandlers.handleSelectionDrag}
+            onSelectionDrag={handleEffectiveSelectionDrag}
             onCellDoubleClick={handleGridCellDoubleClick}
             onCellChange={handleGridCellChange}
             onNavigate={navigationHandlers.handleNavigate}
@@ -1677,7 +1893,7 @@ export const AppRoot: React.FC = () => {
         onResizeRow={guardMutation(resizeHandlers.resizeActiveRow, 'resize rows')}
         onResizeCol={guardMutation(resizeHandlers.resizeActiveCol, 'resize columns')}
         onResetSize={guardMutation(resizeHandlers.handleResetActiveResize, 'reset sizes')}
-        onSwitchSheet={guardAction(setActiveSheetId)}
+        onSwitchSheet={guardAction(effectiveSetActiveSheetId)}
         onAddSheet={guardMutation(cellHandlers.handleAddSheet, 'add sheets')}
         onRenameSheet={guardMutation(handleRenameSheetPrompt, 'rename sheets')}
         onDuplicateSheet={guardMutation(() => cellHandlers.handleDuplicateSheet(activeSheet.id), 'duplicate sheets')}
@@ -1719,7 +1935,7 @@ export const AppRoot: React.FC = () => {
           <SheetTabs
             sheets={displayedSheets}
             activeSheetId={activeSheet.id}
-            onSwitch={guardAction(setActiveSheetId)}
+            onSwitch={guardAction(effectiveSetActiveSheetId)}
             onAdd={guardMutation(cellHandlers.handleAddSheet, 'add sheets')}
             onRename={guardMutation(cellHandlers.handleRenameSheet, 'rename sheets')}
             onDelete={guardMutation(cellHandlers.handleDeleteSheet, 'delete sheets')}
@@ -1770,7 +1986,7 @@ export const AppRoot: React.FC = () => {
         onCreateRevision={(name) => createRevision(name, 'Manual')}
         onRestoreRevision={restoreRevision}
         onDeleteRevision={deleteRevision}
-        onPreviewRevision={(id) => setPreviewRevisionId(id)}
+        onPreviewRevision={handlePreviewRevision}
         activePreviewId={previewRevisionId}
       />
 

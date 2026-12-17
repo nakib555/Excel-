@@ -1,7 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Ban, Check, Eraser } from 'lucide-react';
+import React, { useState } from 'react';
+import { Ban, Check, Eraser, Palette } from 'lucide-react';
 import { cn, getFillPatternCss } from '../../../utils';
 import { CellStyle, FillPatternType } from '../../../types';
+import ColorsStudioModal from '../../color/ColorsStudioModal';
+import { pushRecentColor } from '../../../app/color/colorUtils';
 import GroupBox from './GroupBox';
 import ModernSelect from './ModernSelect';
 import { FILL_PATTERN_OPTIONS, STANDARD_COLORS, THEME_COLORS } from './constants';
@@ -13,7 +15,7 @@ interface FillTabProps {
 }
 
 const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
-  const colorInputRef = useRef<HTMLInputElement>(null);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [hexDraft, setHexDraft] = useState(style.bg || '');
 
   const currentBg = style.bg;
@@ -23,6 +25,9 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
   const selectBg = (hex: string | undefined) => {
     onChange('bg', hex);
     setHexDraft(hex || '');
+    if (hex) {
+      pushRecentColor(hex);
+    }
   };
 
   const handleHexApply = (raw: string) => {
@@ -88,6 +93,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                 <button
                   key={`fill-theme-${hex}-${idx}`}
                   type="button"
+                  data-preserve-fill="true"
+                  data-swatch="true"
                   aria-label={`Fill color ${hex}`}
                   title={hex}
                   onClick={() => selectBg(hex)}
@@ -110,6 +117,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
                 <button
                   key={`fill-std-${hex}-${idx}`}
                   type="button"
+                  data-preserve-fill="true"
+                  data-swatch="true"
                   aria-label={`Standard fill color ${hex}`}
                   title={hex}
                   onClick={() => selectBg(hex)}
@@ -124,20 +133,13 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
           </div>
 
           <div className="flex items-center gap-2 pt-2 border-t border-[var(--lt-border)] mt-auto">
-            <input
-              ref={colorInputRef}
-              type="color"
-              aria-label="Custom fill color picker"
-              value={currentBg && /^#[0-9a-f]{6}$/i.test(currentBg) ? currentBg : '#3B82F6'}
-              onChange={(e) => selectBg(e.target.value.toUpperCase())}
-              className="sr-only"
-            />
             <button
               type="button"
-              onClick={() => colorInputRef.current?.click()}
-              className="h-9 px-3 rounded-lg border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[12px] font-medium text-[var(--lt-text-primary)] transition-colors cursor-pointer"
+              onClick={() => setIsStudioOpen(true)}
+              className="h-9 px-3 rounded-lg border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[12px] font-medium text-[var(--lt-text-primary)] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              More Colors...
+              <Palette size={13} className="text-[var(--lt-accent-text)]" />
+              <span>More Colors...</span>
             </button>
             <input
               type="text"
@@ -148,6 +150,19 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
               className="flex-1 h-9 px-2.5 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] rounded-lg text-[12px] font-mono text-[var(--lt-text-primary)] placeholder:text-[var(--lt-text-muted)] focus:outline-none focus:border-[var(--lt-accent)] focus:ring-2 focus:ring-[var(--lt-accent-ring)]"
             />
           </div>
+
+          <ColorsStudioModal
+            isOpen={isStudioOpen}
+            onClose={() => setIsStudioOpen(false)}
+            title="Fill Color"
+            role="fill"
+            initialColor={currentBg}
+            referenceColor={style.color || '#0F172A'}
+            allowAutomatic
+            automaticLabel="No Color"
+            onApply={(hex) => selectBg(hex)}
+            onResetAutomatic={() => selectBg(undefined)}
+          />
         </div>
       </GroupBox>
 
@@ -217,6 +232,8 @@ const FillTab: React.FC<FillTabProps> = ({ style, onChange, isMobile }) => {
               }}
             >
               <div
+                data-preserve-fill="true"
+                data-swatch="true"
                 className="absolute inset-3 border border-[var(--lt-border-strong)] rounded"
                 style={{ backgroundColor: currentBg || 'transparent' }}
               />

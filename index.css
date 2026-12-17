@@ -93,40 +93,40 @@
 }
 
 [data-theme="halloween"] {
-  --lt-bg-canvas: #120b1e;
-  --lt-bg-surface: #1b112c;
-  --lt-bg-elevated: #25183c;
-  --lt-bg-subtle: #241738;
-  --lt-bg-hover: #332050;
-  --lt-border: #3a2657;
-  --lt-border-subtle: #2a1c42;
-  --lt-border-strong: #54377c;
-  --lt-text-primary: #fdf4ff;
-  --lt-text-secondary: #e2d4f0;
-  --lt-text-muted: #b39cd0;
-  --lt-accent: #f97316;
+  --lt-bg-canvas: #0e0608;
+  --lt-bg-surface: #1b0c10;
+  --lt-bg-elevated: #281318;
+  --lt-bg-subtle: #210f14;
+  --lt-bg-hover: #35181e;
+  --lt-border: #46221c;
+  --lt-border-subtle: #2e1518;
+  --lt-border-strong: #6e3628;
+  --lt-text-primary: #fff3e4;
+  --lt-text-secondary: #e4c3a8;
+  --lt-text-muted: #b68f77;
+  --lt-accent: #ff6b1a;
   --lt-accent-hover: #ea580c;
-  --lt-accent-soft: rgba(249, 115, 22, 0.18);
-  --lt-accent-text: #fdba74;
-  --lt-accent-border: rgba(249, 115, 22, 0.42);
-  --lt-mobile-accent: #f97316;
-  --lt-mobile-accent-hover: #ea580c;
-  --lt-mobile-accent-soft: rgba(249, 115, 22, 0.18);
-  --lt-mobile-accent-text: #fdba74;
-  --lt-ribbon-strip-bg: #160d24;
-  --lt-grid-bg: #140d21;
-  --lt-grid-header-bg: #1e1333;
-  --lt-grid-header-text: #c4b5fd;
-  --lt-grid-header-active-bg: rgba(249, 115, 22, 0.22);
-  --lt-grid-header-active-text: #fdba74;
-  --lt-grid-freeze-line: #f97316;
-  --lt-selection-bg: rgba(249, 115, 22, 0.26);
+  --lt-accent-soft: rgba(255, 107, 26, 0.20);
+  --lt-accent-text: #ff9f5a;
+  --lt-accent-border: rgba(255, 107, 26, 0.45);
+  --lt-mobile-accent: #22c55e;
+  --lt-mobile-accent-hover: #16a34a;
+  --lt-mobile-accent-soft: rgba(34, 197, 94, 0.16);
+  --lt-mobile-accent-text: #86efac;
+  --lt-ribbon-strip-bg: #160a0d;
+  --lt-grid-bg: #12080b;
+  --lt-grid-header-bg: #221015;
+  --lt-grid-header-text: #d7ab8f;
+  --lt-grid-header-active-bg: rgba(255, 107, 26, 0.24);
+  --lt-grid-header-active-text: #ffb17a;
+  --lt-grid-freeze-line: #ff6b1a;
+  --lt-selection-bg: rgba(255, 107, 26, 0.26);
   --lt-selection-text: #fff7ed;
-  --lt-scrollbar-track: #160d24;
-  --lt-scrollbar-thumb: #4c3373;
-  --lt-scrollbar-thumb-hover: #6d4aa3;
-  --lt-skeleton-bg: #25183c;
-  --lt-skeleton-shine: rgba(249, 115, 22, 0.18);
+  --lt-scrollbar-track: #160a0d;
+  --lt-scrollbar-thumb: #5b2e24;
+  --lt-scrollbar-thumb-hover: #814233;
+  --lt-skeleton-bg: #281318;
+  --lt-skeleton-shine: rgba(255, 107, 26, 0.18);
 
   --lattice-accent: var(--lt-accent);
   --lattice-accent-soft: var(--lt-accent-soft);
@@ -219,7 +219,7 @@ html, body, #root {
   min-height: 100%;
   block-size: 100%;
   inline-size: 100%;
-  contain: layout style !important;
+  contain: none !important;
   content-visibility: visible !important;
 }
 
@@ -489,11 +489,31 @@ html, body, #root {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* View Transitions API Circular Wave Theme Reveal */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none !important;
   }
 }
 

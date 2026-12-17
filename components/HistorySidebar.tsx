@@ -68,22 +68,26 @@ const RevisionItem = memo(({
     return (
         <div 
             className={cn(
-                "group relative pl-4 pr-3 py-3 transition-all border-b border-slate-100 last:border-0",
-                isPreviewing ? "bg-blue-50/70" : "hover:bg-slate-50"
+                "group relative pl-4 pr-3 py-3 transition-all border-b border-[var(--lt-border-subtle)] last:border-0",
+                isPreviewing ? "bg-[var(--lt-accent-soft)]" : "hover:bg-[var(--lt-bg-hover)]"
             )}
         >
             {/* Timeline Line */}
-            <div className="absolute left-[19px] top-0 bottom-0 w-[1px] bg-slate-200 -z-10 group-hover:bg-slate-300 transition-colors" />
+            <div className="absolute left-[19px] top-0 bottom-0 w-[1px] bg-[var(--lt-border)] -z-10 group-hover:bg-[var(--lt-border-strong)] transition-colors" />
             
             <div className="flex items-start gap-3">
                 {/* Timeline Dot / Icon */}
                 <div className={cn(
-                    "mt-1 w-5 h-5 rounded-full flex items-center justify-center border-2 shadow-sm z-10 bg-white transition-colors relative",
-                    isPreviewing ? "border-blue-600 text-blue-600 scale-110" : (isAuto ? "border-slate-300 text-slate-400" : "border-blue-500 text-blue-600")
+                    "mt-1 w-5 h-5 rounded-full flex items-center justify-center border-2 shadow-sm z-10 bg-[var(--lt-bg-surface)] transition-colors relative",
+                    isPreviewing
+                      ? "border-[var(--lt-accent)] text-[var(--lt-accent-text)] scale-110"
+                      : isAuto
+                        ? "border-[var(--lt-border-strong)] text-[var(--lt-text-muted)]"
+                        : "border-[var(--lt-accent)] text-[var(--lt-accent-text)]"
                 )}>
                     {isAuto ? <RefreshCw size={10} /> : <Save size={10} />}
                     {isPreviewing && (
-                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-blue-600 rounded-full border-2 border-white" />
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-[var(--lt-accent)] rounded-full border-2 border-[var(--lt-bg-surface)]" />
                     )}
                 </div>
 
@@ -91,28 +95,32 @@ const RevisionItem = memo(({
                     <div className="flex items-center justify-between">
                         <span className={cn(
                             "text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-[4px]",
-                            isPreviewing ? "bg-blue-100 text-blue-700" : (isAuto ? "bg-slate-100 text-slate-500" : "bg-blue-50 text-blue-700")
+                            isPreviewing
+                              ? "bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] border border-[var(--lt-accent-border)]"
+                              : isAuto
+                                ? "bg-[var(--lt-bg-subtle)] text-[var(--lt-text-muted)]"
+                                : "bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]"
                         )}>
                             {isAuto ? "Auto-Save" : "Snapshot"}
                         </span>
-                        <span className="text-[10px] text-slate-400 font-medium tabular-nums">{formatTime(revision.timestamp)}</span>
+                        <span className="text-[10px] text-[var(--lt-text-muted)] font-medium tabular-nums">{formatTime(revision.timestamp)}</span>
                     </div>
                     
-                    <h4 className={cn("text-[13px] font-semibold truncate leading-snug pl-0.5", isPreviewing ? "text-blue-900" : "text-slate-800")}>
+                    <h4 className={cn("text-[13px] font-semibold truncate leading-snug pl-0.5", isPreviewing ? "text-[var(--lt-accent-text)]" : "text-[var(--lt-text-primary)]")}>
                         {revision.name}
                     </h4>
                     
                     {/* Action Buttons */}
                     <div className="flex items-center justify-between mt-2">
                         {isPreviewing ? (
-                            <span className="text-[10px] font-bold text-blue-600 flex items-center gap-1">
+                            <span className="text-[10px] font-bold text-[var(--lt-accent-text)] flex items-center gap-1">
                                 <Eye size={12} /> Previewing
                             </span>
                         ) : (
                             <button 
                                 type="button"
                                 onClick={handlePreview}
-                                className="text-[11px] font-medium text-slate-500 hover:text-blue-600 flex items-center gap-1.5 px-2 py-1 rounded hover:bg-white hover:shadow-sm border border-transparent hover:border-slate-200 transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:translate-y-1 md:group-hover:translate-y-0"
+                                className="text-[11px] font-medium text-[var(--lt-text-secondary)] hover:text-[var(--lt-accent-text)] flex items-center gap-1.5 px-2 py-1 rounded hover:bg-[var(--lt-bg-surface)] hover:shadow-sm border border-transparent hover:border-[var(--lt-border)] transition-all opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 md:translate-y-1 md:group-hover:translate-y-0"
                             >
                                 <Eye size={12} /> Preview
                             </button>
@@ -126,7 +134,8 @@ const RevisionItem = memo(({
                                 <button 
                                     type="button"
                                     onClick={handleDelete}
-                                    className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-white hover:shadow-sm rounded-md transition-all"
+                                    aria-label={`Delete ${revision.name}`}
+                                    className="p-1.5 text-[var(--lt-text-muted)] hover:text-red-500 hover:bg-[var(--lt-bg-surface)] hover:shadow-sm rounded-md transition-all"
                                 >
                                     <Trash2 size={13} />
                                 </button>
@@ -137,7 +146,7 @@ const RevisionItem = memo(({
                                     onClick={handleRestore}
                                     className={cn(
                                         "flex items-center gap-1.5 px-2.5 py-1.5 text-white text-[10px] font-bold rounded-md shadow-sm active:scale-95 transition-all",
-                                        isPreviewing ? "bg-blue-600 hover:bg-blue-700" : "bg-slate-900 hover:bg-slate-800"
+                                        isPreviewing ? "bg-[var(--lt-accent)] hover:bg-[var(--lt-accent-hover)]" : "bg-[var(--lt-text-primary)]/85 hover:bg-[var(--lt-accent)]"
                                     )}
                                 >
                                     <RotateCcw size={11} />
@@ -199,161 +208,176 @@ const HistorySidebar: React.FC<HistorySidebarProps> = ({
   };
 
   return (
-    <>
-        {/* Backdrop for mobile */}
-        <AnimatePresence>
-            {isOpen && (
-                <motion.div 
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    onMouseDown={mobileBackdropHandlers.onMouseDown}
-                    onClick={mobileBackdropHandlers.onClick}
-                    className="fixed inset-0 bg-black/20 z-[90] md:hidden backdrop-blur-sm"
-                />
-            )}
-        </AnimatePresence>
+    <AnimatePresence>
+      {isOpen && (
+        <React.Fragment key="history-sidebar-layer">
+          {/* Backdrop for mobile/tablet */}
+          <motion.div
+            key="history-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onMouseDown={mobileBackdropHandlers.onMouseDown}
+            onClick={mobileBackdropHandlers.onClick}
+            className="fixed inset-0 bg-black/35 z-[90] md:hidden backdrop-blur-[2px]"
+          />
 
-        {/* Sidebar Panel */}
-        <motion.div 
+          {/* Sidebar Panel */}
+          <motion.div
+            key="history-panel"
             ref={sidebarRef}
-            role={isOpen ? "dialog" : undefined}
+            role="dialog"
+            aria-modal="false"
             aria-label="Version History"
             initial={{ x: '100%' }}
-            animate={{ x: isOpen ? 0 : '100%' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-            aria-hidden={!isOpen}
-            className={cn(
-              "fixed right-0 top-0 bottom-0 w-full max-w-[340px] bg-white shadow-2xl z-[100] border-l border-slate-200 flex flex-col",
-              !isOpen && "pointer-events-none invisible"
-            )}
-        >
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+            className="fixed right-0 top-0 bottom-0 w-full max-w-[340px] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] shadow-2xl z-[100] border-l border-[var(--lt-border)] flex flex-col"
+          >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-white flex-shrink-0">
-                <div className="flex items-center gap-2.5 text-slate-800">
-                    <div className="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
-                        <Clock size={18} />
-                    </div>
-                    <div className="flex flex-col">
-                        <span className="font-bold text-[14px] leading-tight">Version History</span>
-                        <span className="text-[10px] text-slate-400 font-medium">Manage snapshots</span>
-                    </div>
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-[var(--lt-border)] bg-[var(--lt-bg-surface)] flex-shrink-0">
+              <div className="flex items-center gap-2.5 text-[var(--lt-text-primary)]">
+                <div className="p-1.5 bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] rounded-lg border border-[var(--lt-accent-border)]">
+                  <Clock size={18} />
                 </div>
-                <Tooltip content="Close">
-                    <button type="button" onClick={onClose} aria-label="Close version history" className="p-1.5 hover:bg-slate-100 rounded-full text-slate-400 hover:text-slate-600 transition-colors">
-                        <X size={16} />
-                    </button>
-                </Tooltip>
+                <div className="flex flex-col">
+                  <span className="font-bold text-[14px] leading-tight">Version History</span>
+                  <span className="text-[10px] text-[var(--lt-text-muted)] font-medium">Manage snapshots</span>
+                </div>
+              </div>
+              <Tooltip content="Close">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close version history"
+                  className="p-1.5 hover:bg-[var(--lt-bg-hover)] rounded-full text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] transition-colors cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </Tooltip>
             </div>
 
             {/* Current Status Banner */}
             {!activePreviewId ? (
-                <div className="px-5 py-3 bg-blue-50/70 border-b border-blue-100 flex items-center gap-2">
-                    <CheckCircle2 size={14} className="text-blue-600" />
-                    <span className="text-xs font-semibold text-blue-900">Viewing Current Version</span>
-                </div>
+              <div className="px-4 sm:px-5 py-2.5 bg-[var(--lt-accent-soft)] border-b border-[var(--lt-accent-border)] flex items-center gap-2">
+                <CheckCircle2 size={14} className="text-[var(--lt-accent-text)] shrink-0" />
+                <span className="text-xs font-semibold text-[var(--lt-accent-text)]">Viewing Current Version</span>
+              </div>
             ) : (
-                <div className="px-5 py-3 bg-amber-50 border-b border-amber-100 flex items-center justify-between animate-in slide-in-from-top-2">
-                    <div className="flex items-center gap-2">
-                        <Eye size={14} className="text-amber-700" />
-                        <span className="text-xs font-semibold text-amber-900">Preview Mode</span>
-                    </div>
-                    <button 
-                        type="button"
-                        onClick={() => onPreviewRevision(null)}
-                        className="text-[10px] font-bold text-amber-800 hover:bg-amber-100 px-2 py-1 rounded transition-colors"
-                    >
-                        Exit
-                    </button>
+              <div className="px-4 sm:px-5 py-2.5 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Eye size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="text-xs font-semibold text-[var(--lt-text-primary)] truncate">Preview Mode</span>
                 </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="md:hidden text-[10px] font-semibold bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] px-2 py-1 rounded transition-colors cursor-pointer"
+                  >
+                    View Sheet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPreviewRevision(null)}
+                    className="text-[10px] font-bold bg-amber-600 text-white hover:bg-amber-700 px-2.5 py-1 rounded transition-colors cursor-pointer"
+                  >
+                    Exit
+                  </button>
+                </div>
+              </div>
             )}
 
             {/* Create Section */}
-            <div className="p-4 border-b border-slate-100 bg-slate-50/30 flex-shrink-0">
-                {!isCreating ? (
-                    <button 
-                        type="button"
-                        onClick={() => setIsCreating(true)}
-                        disabled={!!activePreviewId}
-                        className={cn(
-                            "w-full flex items-center justify-center gap-2 py-2.5 font-semibold rounded-lg border shadow-sm transition-all active:scale-95 text-xs group",
-                            activePreviewId 
-                                ? "bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed"
-                                : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300"
-                        )}
+            <div className="p-4 border-b border-[var(--lt-border)] bg-[var(--lt-bg-subtle)] flex-shrink-0">
+              {!isCreating ? (
+                <button
+                  type="button"
+                  onClick={() => setIsCreating(true)}
+                  disabled={!!activePreviewId}
+                  className={cn(
+                    'w-full flex items-center justify-center gap-2 py-2.5 font-semibold rounded-lg border shadow-sm transition-all active:scale-95 text-xs group',
+                    activePreviewId
+                      ? 'bg-[var(--lt-bg-subtle)] text-[var(--lt-text-muted)] border-[var(--lt-border)] cursor-not-allowed opacity-60'
+                      : 'bg-[var(--lt-bg-surface)] hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-primary)] border-[var(--lt-border)] hover:border-[var(--lt-border-strong)] cursor-pointer'
+                  )}
+                >
+                  <Plus size={14} className="group-hover:scale-110 transition-transform" />
+                  <span>Create Named Version</span>
+                </button>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <input
+                    autoFocus
+                    type="text"
+                    value={newVersionName}
+                    onChange={(e) => setNewVersionName(e.target.value)}
+                    placeholder="Version name (e.g. Before Audit)"
+                    className="w-full px-3 py-2 bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] border border-[var(--lt-border-strong)] focus:border-[var(--lt-accent)] rounded-md text-sm outline-none shadow-sm"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleCreate();
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setIsCreating(false);
+                        setNewVersionName('');
+                      }
+                    }}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCreate}
+                      className="flex-1 py-1.5 bg-[var(--lt-accent)] hover:bg-[var(--lt-accent-hover)] text-white text-xs font-bold rounded transition-colors shadow-sm cursor-pointer"
                     >
-                        <Plus size={14} className="group-hover:scale-110 transition-transform" />
-                        <span>Create Named Version</span>
+                      Save
                     </button>
-                ) : (
-                    <div className="flex flex-col gap-2 animate-in fade-in slide-in-from-top-1">
-                        <input 
-                            autoFocus
-                            type="text" 
-                            value={newVersionName}
-                            onChange={(e) => setNewVersionName(e.target.value)}
-                            placeholder="Version name (e.g. Before Audit)"
-                            className="w-full px-3 py-2 bg-white border border-slate-300 focus:border-blue-600 rounded-md text-sm outline-none shadow-sm"
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleCreate();
-                                if (e.key === 'Escape') {
-                                    e.stopPropagation();
-                                    setIsCreating(false);
-                                    setNewVersionName('');
-                                }
-                            }}
-                        />
-                        <div className="flex gap-2">
-                            <button 
-                                type="button"
-                                onClick={handleCreate}
-                                className="flex-1 py-1.5 bg-blue-600 text-white text-xs font-bold rounded hover:bg-blue-700 transition-colors shadow-sm"
-                            >
-                                Save
-                            </button>
-                            <button 
-                                type="button"
-                                onClick={() => {
-                                    setIsCreating(false);
-                                    setNewVersionName('');
-                                }}
-                                className="flex-1 py-1.5 bg-white border border-slate-200 text-slate-600 text-xs font-bold rounded hover:bg-slate-50 transition-colors"
-                            >
-                                Cancel
-                            </button>
-                        </div>
-                    </div>
-                )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreating(false);
+                        setNewVersionName('');
+                      }}
+                      className="flex-1 py-1.5 bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] text-[var(--lt-text-secondary)] text-xs font-bold rounded hover:bg-[var(--lt-bg-hover)] transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* List */}
-            <div className="flex-1 overflow-y-auto scrollbar-thin bg-white p-0 relative">
-                {revisions.length === 0 ? (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 gap-3 opacity-60">
-                        <div className="w-16 h-16 rounded-full bg-slate-50 flex items-center justify-center">
-                            <CalendarDays size={28} strokeWidth={1.5} />
-                        </div>
-                        <span className="text-xs font-medium">No versions saved yet</span>
-                    </div>
-                ) : (
-                    <div className="flex flex-col pb-4">
-                        {revisions.map((rev, idx) => (
-                            <RevisionItem 
-                                key={rev.id} 
-                                revision={rev} 
-                                idx={idx} 
-                                isLast={idx === revisions.length - 1}
-                                onRestore={onRestoreRevision}
-                                onDelete={onDeleteRevision}
-                                onPreview={onPreviewRevision}
-                                isPreviewing={activePreviewId === rev.id}
-                            />
-                        ))}
-                    </div>
-                )}
+            <div className="flex-1 overflow-y-auto scrollbar-thin bg-[var(--lt-bg-surface)] p-0 relative">
+              {revisions.length === 0 ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--lt-text-muted)] gap-3 opacity-75">
+                  <div className="w-16 h-16 rounded-full bg-[var(--lt-bg-subtle)] flex items-center justify-center">
+                    <CalendarDays size={28} strokeWidth={1.5} />
+                  </div>
+                  <span className="text-xs font-medium">No versions saved yet</span>
+                </div>
+              ) : (
+                <div className="flex flex-col pb-4">
+                  {revisions.map((rev, idx) => (
+                    <RevisionItem
+                      key={rev.id}
+                      revision={rev}
+                      idx={idx}
+                      isLast={idx === revisions.length - 1}
+                      onRestore={onRestoreRevision}
+                      onDelete={onDeleteRevision}
+                      onPreview={onPreviewRevision}
+                      isPreviewing={activePreviewId === rev.id}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-        </motion.div>
-    </>
+          </motion.div>
+        </React.Fragment>
+      )}
+    </AnimatePresence>
   );
 };
 

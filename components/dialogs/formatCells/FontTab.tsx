@@ -1,15 +1,15 @@
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, Search, Palette } from 'lucide-react';
 import { cn } from '../../../utils';
 import { CellStyle, UnderlineStyle } from '../../../types';
+import ColorControlButton from '../../color/ColorControlButton';
+import { getColorName, normalizeHex } from '../../../app/color/colorUtils';
 import ModernSelect from './ModernSelect';
 import ScrollableList from './ScrollableList';
 import GroupBox from './GroupBox';
 import {
   FONT_SIZES,
   SPREADSHEET_FONTS,
-  STANDARD_COLORS,
-  THEME_COLORS,
   UNDERLINE_STYLE_OPTIONS,
 } from './constants';
 
@@ -29,8 +29,6 @@ const FONT_STYLE_OPTIONS = [
 
 const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile, sampleValue = '' }) => {
   const [fontFilter, setFontFilter] = useState('');
-  const [showColorPalette, setShowColorPalette] = useState(false);
-  const nativeColorRef = useRef<HTMLInputElement>(null);
 
   const activeFont = style.fontFamily || 'Calibri';
   const activeSize = style.fontSize || 11;
@@ -232,104 +230,53 @@ const FontTab: React.FC<FontTabProps> = ({ style, onChange, isMobile, sampleValu
 
           <div className="flex flex-col gap-1.5 relative">
             <span className="text-[11.5px] font-semibold text-slate-600">Color:</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-expanded={showColorPalette}
-                onClick={() => setShowColorPalette((v) => !v)}
-                className="flex-1 h-9 bg-white border border-slate-200 hover:border-slate-300 rounded-lg px-3 flex items-center justify-between text-[12.5px] text-slate-800 transition-colors"
-              >
-                <span className="flex items-center gap-2.5">
-                  <span
-                    className="w-4 h-4 rounded-sm border border-slate-300 flex-shrink-0"
-                    style={{ backgroundColor: style.color || '#000000' }}
-                  />
-                  <span className="font-mono text-[12px]">
-                    {!style.color || style.color === '#000000' ? 'Automatic' : style.color}
-                  </span>
-                </span>
-                <Palette size={14} className="text-slate-400" />
-              </button>
-
-              <input
-                ref={nativeColorRef}
-                type="color"
-                aria-label="Custom font color"
-                value={style.color && /^#[0-9a-f]{6}$/i.test(style.color) ? style.color : '#000000'}
-                onChange={(e) => onChange('color', e.target.value.toUpperCase())}
-                className="sr-only"
-              />
-              <button
-                type="button"
-                onClick={() => nativeColorRef.current?.click()}
-                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-medium text-slate-700 transition-colors"
-              >
-                Custom...
-              </button>
-            </div>
-
-            {showColorPalette && (
-              <div className="p-2.5 rounded-xl border border-slate-200 bg-white shadow-lg flex flex-col gap-2.5 z-30">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange('color', undefined);
-                      setShowColorPalette(false);
-                    }}
-                    className="px-2.5 py-1 rounded-md border border-slate-200 hover:bg-slate-50 text-[11.5px] font-medium text-slate-700 flex items-center gap-2"
-                  >
-                    <span className="w-3.5 h-3.5 rounded-sm bg-black border border-slate-300" />
-                    Automatic
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowColorPalette(false)}
-                    className="text-[11px] font-medium text-slate-500 hover:text-slate-800 px-1.5"
-                  >
-                    Done
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-10 gap-1">
-                  {THEME_COLORS.map((hex, i) => (
+            <ColorControlButton
+              title="Font Color"
+              role="font"
+              currentColor={style.color}
+              referenceColor={style.bg && style.bg !== 'transparent' ? style.bg : '#FFFFFF'}
+              allowAutomatic
+              automaticLabel="Automatic"
+              onSelectColor={(hex) => onChange('color', hex)}
+              onResetAutomatic={() => onChange('color', undefined)}
+            >
+              {({ triggerRef, isPopoverOpen, togglePopover, openStudio }) => {
+                const normColor = normalizeHex(style.color);
+                return (
+                  <div className="flex items-center gap-2">
                     <button
-                      key={`font-theme-${hex}-${i}`}
+                      ref={triggerRef}
                       type="button"
-                      aria-label={`Font color ${hex}`}
-                      onClick={() => {
-                        onChange('color', hex);
-                        setShowColorPalette(false);
-                      }}
-                      className={cn(
-                        'aspect-square rounded-[2px] border border-slate-200/80 transition-transform duration-150 hover:scale-110',
-                        style.color === hex && 'ring-2 ring-blue-600 ring-offset-1'
-                      )}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
+                      aria-expanded={isPopoverOpen}
+                      aria-label="Font Color"
+                      onClick={togglePopover}
+                      className="flex-1 h-9 bg-white border border-slate-200 hover:border-slate-300 rounded-lg px-3 flex items-center justify-between text-[12.5px] text-slate-800 transition-colors cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          data-preserve-fill="true"
+                          data-swatch="true"
+                          className="w-4 h-4 rounded-sm border border-slate-300 flex-shrink-0"
+                          style={{ backgroundColor: normColor || '#000000' }}
+                        />
+                        <span className="font-mono text-[12px] truncate">
+                          {normColor ? `${getColorName(normColor)} (${normColor})` : 'Automatic'}
+                        </span>
+                      </span>
+                      <Palette size={14} className="text-slate-400 shrink-0" />
+                    </button>
 
-                <div className="grid grid-cols-10 gap-1 pt-1 border-t border-slate-100">
-                  {STANDARD_COLORS.map((hex, i) => (
                     <button
-                      key={`font-std-${hex}-${i}`}
                       type="button"
-                      aria-label={`Standard font color ${hex}`}
-                      onClick={() => {
-                        onChange('color', hex);
-                        setShowColorPalette(false);
-                      }}
-                      className={cn(
-                        'aspect-square rounded-[2px] border border-slate-200/80 transition-transform duration-150 hover:scale-110',
-                        style.color === hex && 'ring-2 ring-blue-600 ring-offset-1'
-                      )}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+                      onClick={openStudio}
+                      className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-medium text-slate-700 transition-colors cursor-pointer"
+                    >
+                      Custom...
+                    </button>
+                  </div>
+                );
+              }}
+            </ColorControlButton>
           </div>
         </div>
 
