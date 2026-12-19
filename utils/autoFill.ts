@@ -3,6 +3,101 @@ import { adjustFormulaReferences } from './evaluator';
 import { getCellId, parseCellId } from './helpers';
 
 export type AutoFillMode = 'auto' | 'copy' | 'series' | 'formatsOnly' | 'valuesOnly';
+export type AutoFillAxis = 'vertical' | 'horizontal';
+
+export interface AutoFillGridBounds {
+  minRow: number;
+  maxRow: number;
+  minCol: number;
+  maxCol: number;
+}
+
+export interface ResolveAutoFillAxisOptions {
+  currentAxis: AutoFillAxis | null;
+  vCells: number;
+  hCells: number;
+  vExcursionPx: number;
+  hExcursionPx: number;
+  lockDeadzonePx?: number;
+  switchLeadPx?: number;
+  switchRatio?: number;
+  releaseExcursionPx?: number;
+}
+
+/**
+ * Resolves the active AutoFill drag axis using sticky hysteresis so diagonal
+ * finger wobble never flickers between vertical and horizontal fill previews.
+ */
+export const resolveAutoFillAxis = ({
+  currentAxis,
+  vCells,
+  hCells,
+  vExcursionPx,
+  hExcursionPx,
+  lockDeadzonePx = 8,
+  switchLeadPx = 28,
+  switchRatio = 1.45,
+  releaseExcursionPx = 10,
+}: ResolveAutoFillAxisOptions): AutoFillAxis | null => {
+  const safeVCells = Number.isFinite(vCells) ? Math.max(0, vCells) : 0;
+  const safeHCells = Number.isFinite(hCells) ? Math.max(0, hCells) : 0;
+  const safeVPx = Number.isFinite(vExcursionPx) ? Math.max(0, vExcursionPx) : 0;
+  const safeHPx = Number.isFinite(hExcursionPx) ? Math.max(0, hExcursionPx) : 0;
+
+  if (safeVCells === 0 && safeHCells === 0) return null;
+
+  // Release lock if user drags back inside/near the source selection
+  if (currentAxis && safeVPx <= releaseExcursionPx && safeHPx <= releaseExcursionPx) {
+    if (safeVCells > 0 && safeHCells === 0) return 'vertical';
+    if (safeHCells > 0 && safeVCells === 0) return 'horizontal';
+    return safeVPx >= safeHPx ? 'vertical' : 'horizontal';
+  }
+
+  // Only one axis extends outside the source bounds
+  if (safeVCells > 0 && safeHCells === 0) return 'vertical';
+  if (safeHCells > 0 && safeVCells === 0) return 'horizontal';
+
+  // Initial lock: wait for slight deadzone preference, then pick dominant excursion
+  if (!currentAxis) {
+    if (Math.abs(safeVPx - safeHPx) >= lockDeadzonePx) {
+      return safeVPx >= safeHPx ? 'vertical' : 'horizontal';
+    }
+    return safeVPx >= safeHPx ? 'vertical' : 'horizontal';
+  }
+
+  // Already locked: require a decisive lead & ratio to cross over to the other axis
+  if (currentAxis === 'vertical') {
+    if (safeHPx >= safeVPx + switchLeadPx && safeHPx >= Math.max(1, safeVPx) * switchRatio) {
+      return 'horizontal';
+    }
+    return 'vertical';
+  }
+
+  if (safeVPx >= safeHPx + switchLeadPx && safeVPx >= Math.max(1, safeHPx) * switchRatio) {
+    return 'vertical';
+  }
+  return 'horizontal';
+};
+
+/**
+ * Computes the AutoFill target bounds extending strictly along the resolved axis.
+ */
+export const computeAutoFillTargetBounds = (
+  source: AutoFillGridBounds,
+  hoverRow: number,
+  hoverCol: number,
+  axis: AutoFillAxis | null
+): AutoFillGridBounds => {
+  let { minRow, maxRow, minCol, maxCol } = source;
+  if (axis === 'vertical') {
+    if (hoverRow > maxRow) maxRow = hoverRow;
+    else if (hoverRow < minRow) minRow = hoverRow;
+  } else if (axis === 'horizontal') {
+    if (hoverCol > maxCol) maxCol = hoverCol;
+    else if (hoverCol < minCol) minCol = hoverCol;
+  }
+  return { minRow, maxRow, minCol, maxCol };
+};
 
 const SHORT_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const FULL_MONTHS = [

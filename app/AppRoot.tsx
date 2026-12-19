@@ -27,6 +27,7 @@ import {
   isCellLockedOnProtectedSheet,
   isFormulaHiddenOnProtectedSheet,
   cn,
+  clampZoom,
   FormulaPointSession
 } from '../utils';
 import { ApplyStyleOptions, CellData, CellStyle, Revision, Sheet } from '../types';
@@ -789,7 +790,7 @@ export const AppRoot: React.FC = () => {
     [setGridSize, gridSize]
   );
 
-  const handleZoomWheel = useCallback((d: number) => setZoom((p) => Math.max(0.25, Math.min(4, p + d))), [setZoom]);
+  const handleZoomWheel = useCallback((d: number) => setZoom((p) => clampZoom(p + d)), [setZoom]);
 
   const handleFormulaSessionChange = useCallback((next: FormulaPointSession | null) => {
     formulaSessionRef.current = next;

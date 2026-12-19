@@ -9,7 +9,7 @@ import {
   Keyboard
 } from 'lucide-react';
 import { Tooltip } from './shared';
-import { cn } from '../utils';
+import { cn, formatZoomPercent, stepZoom, clampZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
 
 interface StatusBarProps {
   selectionCount: number;
@@ -46,9 +46,10 @@ const StatusBar: React.FC<StatusBarProps> = ({
   isLiveEditing = false,
   onBlockedWhileEditing
 }) => {
-  const displayZoom = Math.round(zoom * 100);
-  const handleZoomIn = () => onZoomChange(Math.min(4, (displayZoom + 10) / 100));
-  const handleZoomOut = () => onZoomChange(Math.max(0.25, (displayZoom - 10) / 100));
+  const displayZoom = formatZoomPercent(zoom);
+  const handleZoomIn = () => onZoomChange(stepZoom(zoom, ZOOM_STEP_PCT));
+  const handleZoomOut = () => onZoomChange(stepZoom(zoom, -ZOOM_STEP_PCT));
+  const sliderPct = Math.max(0, Math.min(100, ((displayZoom - ZOOM_MIN_PCT) / (ZOOM_MAX_PCT - ZOOM_MIN_PCT)) * 100));
 
   return (
     <footer
@@ -201,7 +202,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               type="button"
               aria-label="Zoom out"
               onClick={handleZoomOut}
-              disabled={zoom <= 0.25}
+              disabled={displayZoom <= ZOOM_MIN_PCT}
               className="p-1 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Minus size={13} />
@@ -212,16 +213,16 @@ const StatusBar: React.FC<StatusBarProps> = ({
             <div className="absolute left-0 right-0 h-1 bg-[var(--lt-border)] rounded-full overflow-hidden">
               <div
                 className="h-full bg-[var(--lt-accent)]"
-                style={{ width: `${((displayZoom - 25) / 375) * 100}%` }}
+                style={{ width: `${sliderPct}%` }}
               />
             </div>
             <input
               type="range"
-              min="25"
-              max="400"
+              min={ZOOM_MIN_PCT}
+              max={ZOOM_MAX_PCT}
               step="1"
               value={displayZoom}
-              onChange={(e) => onZoomChange(Number(e.target.value) / 100)}
+              onChange={(e) => onZoomChange(clampZoom(Number(e.target.value) / 100))}
               aria-label="Zoom level"
               className="w-full h-4 opacity-0 cursor-pointer z-10"
             />
@@ -230,6 +231,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
           <Tooltip content="Reset Zoom to 100%" side="top">
             <button
               type="button"
+              aria-label={`Reset zoom (${displayZoom}%)`}
               onClick={() => onZoomChange(1)}
               className="min-w-[2.5rem] md:min-w-[2.75rem] text-center font-mono font-semibold text-[var(--lt-text-primary)] tabular-nums text-[11px] hover:bg-[var(--lt-bg-hover)] rounded py-0.5 transition-colors cursor-pointer"
             >
@@ -242,7 +244,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
               type="button"
               aria-label="Zoom in"
               onClick={handleZoomIn}
-              disabled={zoom >= 4}
+              disabled={displayZoom >= ZOOM_MAX_PCT}
               className="p-1 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] rounded disabled:opacity-30 transition-colors cursor-pointer"
             >
               <Plus size={13} />

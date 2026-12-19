@@ -86,7 +86,7 @@ import {
   Check,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
-import { cn } from '../utils';
+import { cn, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
 import { useTheme } from '../app/theme/ThemeProvider';
 import { THEME_OPTIONS, getThemeOption, WorkspaceTheme } from '../app/theme/themeConfig';
 import FontSelector from './tabs/Home/Font/FontSelector';
@@ -1175,16 +1175,24 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
 
               <StripDivider />
 
-              <ToolIconBtn onClick={() => onZoomChange?.(Math.max(0.25, zoom - 0.1))} title="Zoom Out">
+              <ToolIconBtn
+                onClick={() => onZoomChange?.(stepZoom(zoom, -ZOOM_STEP_PCT))}
+                disabled={formatZoomPercent(zoom) <= ZOOM_MIN_PCT}
+                title="Zoom Out"
+              >
                 <ZoomOut size={14} />
               </ToolIconBtn>
-              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums px-1.5">
-                {Math.round(zoom * 100)}%
+              <span className="text-xs font-mono font-semibold text-slate-700 tabular-nums px-1.5 min-w-[3.2rem] text-center">
+                {formatZoomPercent(zoom)}%
               </span>
-              <ToolIconBtn onClick={() => onZoomChange?.(Math.min(4, zoom + 0.1))} title="Zoom In">
+              <ToolIconBtn
+                onClick={() => onZoomChange?.(stepZoom(zoom, ZOOM_STEP_PCT))}
+                disabled={formatZoomPercent(zoom) >= ZOOM_MAX_PCT}
+                title="Zoom In"
+              >
                 <ZoomIn size={14} />
               </ToolIconBtn>
-              <ToolIconBtn onClick={() => onZoomChange?.(1)} active={Math.round(zoom * 100) === 100} title="Reset Zoom to 100%">
+              <ToolIconBtn onClick={() => onZoomChange?.(1)} active={formatZoomPercent(zoom) === 100} title="Reset Zoom to 100%">
                 <Maximize2 size={13} />
                 <span>100%</span>
               </ToolIconBtn>

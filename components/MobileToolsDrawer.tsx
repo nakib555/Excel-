@@ -108,7 +108,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
-import { cn, useOverlayLayer } from '../utils';
+import { cn, useOverlayLayer, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
 import { useTheme } from '../app/theme/ThemeProvider';
 import { THEME_OPTIONS, WorkspaceTheme } from '../app/theme/themeConfig';
 import ModernSelect from './dialogs/formatCells/ModernSelect';
@@ -1914,11 +1914,26 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               </div>
             </ToolSection>
 
-            <ToolSection icon={<ZoomIn size={13} />} title={`Zoom (${Math.round(zoom * 100)}%)`}>
+            <ToolSection icon={<ZoomIn size={13} />} title={`Zoom (${formatZoomPercent(zoom)}%)`}>
               <div className="grid grid-cols-3 gap-1.5">
-                <ActionBtn icon={<ZoomOut size={15} />} label="Zoom Out" onClick={() => onZoomChange(Math.max(0.25, Number((zoom - 0.1).toFixed(2))))} />
-                <ActionBtn icon={<Maximize2 size={15} />} label="Reset 100%" active={Math.round(zoom * 100) === 100} onClick={() => onZoomChange(1)} />
-                <ActionBtn icon={<ZoomIn size={15} />} label="Zoom In" onClick={() => onZoomChange(Math.min(4, Number((zoom + 0.1).toFixed(2))))} />
+                <ActionBtn
+                  icon={<ZoomOut size={15} />}
+                  label="Zoom Out"
+                  disabled={formatZoomPercent(zoom) <= ZOOM_MIN_PCT}
+                  onClick={() => onZoomChange(stepZoom(zoom, -ZOOM_STEP_PCT))}
+                />
+                <ActionBtn
+                  icon={<Maximize2 size={15} />}
+                  label="Reset 100%"
+                  active={formatZoomPercent(zoom) === 100}
+                  onClick={() => onZoomChange(1)}
+                />
+                <ActionBtn
+                  icon={<ZoomIn size={15} />}
+                  label="Zoom In"
+                  disabled={formatZoomPercent(zoom) >= ZOOM_MAX_PCT}
+                  onClick={() => onZoomChange(stepZoom(zoom, ZOOM_STEP_PCT))}
+                />
               </div>
               <SubSection label="Quick Scale Presets">
                 <div className="grid grid-cols-4 gap-1.5">
@@ -1929,13 +1944,13 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       onClick={() => onZoomChange(presetZoom)}
                       className={cn(
                         'min-h-[38px] rounded-xl border text-xs font-mono font-semibold tabular-nums inline-flex items-center justify-center gap-1 cursor-pointer',
-                        Math.round(zoom * 100) === Math.round(presetZoom * 100)
+                        formatZoomPercent(zoom) === formatZoomPercent(presetZoom)
                           ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32]'
                           : 'bg-slate-50/70 border-slate-200 text-slate-700'
                       )}
                     >
-                      <ZoomIn size={11} className={Math.round(zoom * 100) === Math.round(presetZoom * 100) ? 'text-[#107c41]' : 'text-slate-400'} />
-                      <span>{Math.round(presetZoom * 100)}%</span>
+                      <ZoomIn size={11} className={formatZoomPercent(zoom) === formatZoomPercent(presetZoom) ? 'text-[#107c41]' : 'text-slate-400'} />
+                      <span>{formatZoomPercent(presetZoom)}%</span>
                     </button>
                   ))}
                 </div>

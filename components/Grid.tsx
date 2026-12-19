@@ -47,7 +47,11 @@ import {
   shouldSuppressLiveFormulaError,
   explainFormulaError,
   computeAutoFillPatches,
+  resolveAutoFillAxis,
+  computeAutoFillTargetBounds,
+  AutoFillAxis,
   AutoFillMode,
+  getScaledGridMetrics,
   FormulaPointSession,
   FormulaReferenceSpan,
   useOverlayLayer,
@@ -67,9 +71,8 @@ import SelectionQuickActions from './SelectionQuickActions';
 import { useTheme } from '../app/theme/ThemeProvider';
 import { getContrastTextForHex } from '../app/theme/themeConfig';
 
-import 'react-data-grid/lib/styles.css';
-
 const FilterMenu = lazy(() => import('./menus/FilterMenu'));
+const DEFAULT_COLUMN_OPTIONS = { minWidth: 12 };
 
 interface GridProps {
   size: GridSize;
@@ -187,7 +190,7 @@ const FillHandle = ({
   size,
   isTouch,
 }: {
-  onFillStart: (ctrlKey?: boolean) => void;
+  onFillStart: (x: number, y: number, ctrlKey?: boolean) => void;
   onFillMove: (x: number, y: number, ctrlKey?: boolean) => void;
   onFillEnd: (ctrlKey?: boolean) => void;
   onFillDoubleClick?: () => void;
@@ -215,7 +218,7 @@ const FillHandle = ({
           (('ctrlKey' in event && event.ctrlKey) || ('metaKey' in event && event.metaKey))
       );
 
-      if (first) onFillStart(isCtrl);
+      if (first) onFillStart(x, y, isCtrl);
       if (down) onFillMove(x, y, isCtrl);
       if (last) onFillEnd(isCtrl);
     },
@@ -232,6 +235,10 @@ const FillHandle = ({
       onDoubleClick={(e) => {
         e.stopPropagation();
         onFillDoubleClick?.();
+      }}
+      onPointerCancel={(e) => {
+        e.stopPropagation();
+        onFillEnd(false);
       }}
       className="absolute z-[75] pointer-events-auto cursor-crosshair touch-none fill-handle flex items-center justify-center group"
       style={{
@@ -326,7 +333,7 @@ interface SelectionOverlayProps {
   showHandles?: boolean;
   canMove?: boolean;
   dimensionBadge?: string | null;
-  onFillStart: (ctrlKey?: boolean) => void;
+  onFillStart: (x: number, y: number, ctrlKey?: boolean) => void;
   onFillMove: (x: number, y: number, ctrlKey?: boolean) => void;
   onFillEnd: (ctrlKey?: boolean) => void;
   onFillDoubleClick?: () => void;
@@ -362,8 +369,9 @@ const SelectionOverlay = memo(
     let rawWidth: number;
     let rawHeight: number;
 
-    const headerHeight = headerHeightPx ?? 32 * scale;
-    const rowHeaderWidth = 46 * scale;
+    const metrics = getScaledGridMetrics(scale);
+    const headerHeight = headerHeightPx ?? metrics.headerRowHeightPx;
+    const rowHeaderWidth = metrics.rowHeaderWidthPx;
 
     if (domRect) {
       rawTop = domRect.top;
@@ -775,12 +783,13 @@ const CustomCellRenderer = memo(
     const cssRotation = rotation ? -rotation : 0;
     const hasRotation = rotation !== 0;
 
+    const metrics = getScaledGridMetrics(scale, DEFAULT_ROW_HEIGHT);
     const indent = style.indent || 0;
-    const indentPx = indent * 10 * scale;
-    const paddingLeft = style.align === 'right' ? 6 * scale : 6 * scale + indentPx;
-    const paddingRight = style.align === 'right' ? 6 * scale + indentPx : 6 * scale;
+    const indentPx = Math.round(indent * 10 * metrics.scale);
+    const paddingLeft = style.align === 'right' ? metrics.cellPadX : metrics.cellPadX + indentPx;
+    const paddingRight = style.align === 'right' ? metrics.cellPadX + indentPx : metrics.cellPadX;
 
-    const fontSize = Math.max(scale < 0.6 ? 7 : 10, (style.fontSize || 13) * scale);
+    const fontSize = metrics.getCellFontSizePx(style.fontSize);
 
     // Compute exact spanned dimensions if this is a merged master cell
     let mergedWidthPx: number | undefined;
@@ -788,19 +797,19 @@ const CustomCellRenderer = memo(
     if (masterSpan) {
       let wSum = 0;
       for (let c = masterSpan.minCol; c <= masterSpan.maxCol; c++) {
-        wSum += (columnWidths[numToChar(c)] || DEFAULT_COL_WIDTH) * scale;
+        wSum += Math.round((columnWidths[numToChar(c)] || DEFAULT_COL_WIDTH) * metrics.scale);
       }
       let hSum = 0;
       for (let r = masterSpan.minRow; r <= masterSpan.maxRow; r++) {
         if (!hiddenRowSet.has(r)) {
-          hSum += (rowHeights[r] || DEFAULT_ROW_HEIGHT) * scale;
+          hSum += Math.round((rowHeights[r] || DEFAULT_ROW_HEIGHT) * metrics.scale);
         }
       }
       mergedWidthPx = wSum;
-      mergedHeightPx = Math.max((rowHeights[masterSpan.minRow] || DEFAULT_ROW_HEIGHT) * scale, hSum);
+      mergedHeightPx = Math.max(Math.round((rowHeights[masterSpan.minRow] || DEFAULT_ROW_HEIGHT) * metrics.scale), hSum);
     }
 
-    const effectiveCellWidth = mergedWidthPx ?? (columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * scale;
+    const effectiveCellWidth = mergedWidthPx ?? Math.round((columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * metrics.scale);
     if (!isEditing && !isRemoteLiveEditing && style.align === 'fill' && displayValue) {
       const approxCharW = Math.max(4, fontSize * 0.54);
       const repeatCount = Math.max(1, Math.min(48, Math.ceil(effectiveCellWidth / Math.max(6, displayValue.length * approxCharW)) + 1));
@@ -822,7 +831,7 @@ const CustomCellRenderer = memo(
     const isFilterSet = Boolean(
       columnFilters[colIdx] && (columnFilters[colIdx].selectedValues !== null || columnFilters[colIdx].condition)
     );
-    const rightActionInset = showFilter || hasListValidation ? 22 * scale : 0;
+    const rightActionInset = metrics.getRightActionInsetPx(showFilter || hasListValidation);
 
     const effectiveUnderline = style.underlineStyle || (style.underline ? 'single' : 'none');
     const isAccountingUnderline = effectiveUnderline === 'singleAccounting' || effectiveUnderline === 'doubleAccounting';
@@ -844,10 +853,11 @@ const CustomCellRenderer = memo(
     const baseStyle: React.CSSProperties = {
       width: mergedWidthPx ? `${mergedWidthPx}px` : '100%',
       height: mergedHeightPx ? `${mergedHeightPx}px` : '100%',
+      boxSizing: 'border-box',
       paddingLeft: verticalText ? 0 : `${paddingLeft}px`,
       paddingRight: verticalText ? 0 : `${paddingRight + rightActionInset}px`,
-      paddingTop: style.wrapText ? `${3 * scale}px` : undefined,
-      paddingBottom: style.wrapText ? `${3 * scale}px` : undefined,
+      paddingTop: style.wrapText ? `${metrics.cellWrapPadY}px` : `${metrics.cellPadY}px`,
+      paddingBottom: style.wrapText ? `${metrics.cellWrapPadY}px` : `${metrics.cellPadY}px`,
       display: 'flex',
       alignItems: resolvedAlignItems,
       justifyContent: resolvedJustify,
@@ -860,7 +870,7 @@ const CustomCellRenderer = memo(
       fontFamily: style.fontFamily || '"DM Sans", "Plus Jakarta Sans", system-ui, sans-serif',
       fontVariantNumeric: 'tabular-nums',
       fontSize: `${fontSize}px`,
-      lineHeight: 1.25,
+      lineHeight: metrics.getCellLineHeight(Boolean(style.wrapText)),
       fontWeight: style.bold ? '700' : '400',
       fontStyle: style.italic ? 'italic' : 'normal',
       textDecorationLine: decorationLines.length > 0 ? decorationLines.join(' ') : 'none',
@@ -899,10 +909,10 @@ const CustomCellRenderer = memo(
     };
 
     const getBorderCss = (b: CellBorder): string => {
-      const thinW = Math.max(1, 1 * scale);
-      const medW = Math.max(2, 2 * scale);
-      const thickW = Math.max(3, 3 * scale);
-      const dblW = Math.max(3, 3 * scale);
+      const thinW = metrics.borderThinPx;
+      const medW = metrics.borderMedPx;
+      const thickW = metrics.borderThickPx;
+      const dblW = metrics.borderThickPx;
       const width =
         b.style === 'medium'
           ? `${medW}px`
@@ -1138,8 +1148,8 @@ const CustomCellRenderer = memo(
             title={cellErrorExplanation}
             className="absolute top-0 left-0 w-0 h-0 border-r-transparent border-t-rose-600 z-[20] pointer-events-auto cursor-help"
             style={{
-              borderRightWidth: `${7 * scale}px`,
-              borderTopWidth: `${7 * scale}px`,
+              borderRightWidth: `${metrics.errorTrianglePx}px`,
+              borderTopWidth: `${metrics.errorTrianglePx}px`,
             }}
           />
         )}
@@ -1163,8 +1173,8 @@ const CustomCellRenderer = memo(
         />
 
         {isEditing ? (() => {
-          const cellWidthPx = mergedWidthPx ?? (columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * scale;
-          const cellHeightPx = mergedHeightPx ?? (rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale;
+          const cellWidthPx = mergedWidthPx ?? Math.round((columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * metrics.scale);
+          const cellHeightPx = mergedHeightPx ?? Math.round((rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * metrics.scale);
           const cellLeftRel = cellRef.current
             ? cellRef.current.getBoundingClientRect().left -
               (cellRef.current.closest('[role="grid"]')?.getBoundingClientRect().left ?? 0)
@@ -1323,15 +1333,16 @@ const CustomCellRenderer = memo(
                 onCellChange(cellId, e.target.checked ? 'TRUE' : 'FALSE');
               }}
               aria-label={`Checkbox ${cellId}`}
-              className="w-4 h-4 accent-blue-600 rounded border-slate-300 cursor-pointer"
+              className="accent-blue-600 rounded border-slate-300 cursor-pointer"
+              style={{ width: metrics.checkboxSizePx, height: metrics.checkboxSizePx }}
             />
           </div>
         ) : (
           <div
             dir={style.textDirection === 'rtl' ? 'rtl' : style.textDirection === 'ltr' ? 'ltr' : undefined}
             className={cn(
-              'relative z-[6] w-full flex',
-              style.wrapText || isRemoteLiveEditing ? 'min-h-full whitespace-pre-wrap break-words' : 'h-full items-center truncate',
+              'relative z-[6] w-full flex min-w-0',
+              style.wrapText || isRemoteLiveEditing ? 'min-h-full whitespace-pre-wrap break-words' : 'h-full items-center',
               isRemoteLiveEditing && 'bg-blue-50/75 text-blue-900 rounded-[2px] px-0.5 ring-1 ring-blue-300/80'
             )}
             style={{
@@ -1353,13 +1364,15 @@ const CustomCellRenderer = memo(
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-blue-600 underline hover:text-blue-800 truncate inline-flex items-center gap-1"
+                className="text-blue-600 underline hover:text-blue-800 max-w-full overflow-hidden text-ellipsis whitespace-nowrap inline-flex items-center gap-1"
               >
-                <span>{displayValue || cellData?.link}</span>
+                <span className="truncate">{displayValue || cellData?.link}</span>
               </a>
             ) : (
               <span
                 className={cn(
+                  'min-w-0',
+                  !style.wrapText && !isRemoteLiveEditing && !verticalText && !hasRotation && 'max-w-full overflow-hidden text-ellipsis whitespace-nowrap',
                   isAccountingUnderline && 'w-full pb-[1px]',
                   style.align === 'fill' && 'block w-full overflow-hidden'
                 )}
@@ -1394,7 +1407,7 @@ const CustomCellRenderer = memo(
             title={safeHref}
             className="absolute top-1 right-1 text-blue-600 opacity-70 hover:opacity-100 z-[15]"
           >
-            <ExternalLink size={Math.max(10, 10 * scale)} />
+            <ExternalLink size={metrics.linkIconSizePx} />
           </a>
         )}
 
@@ -1419,11 +1432,11 @@ const CustomCellRenderer = memo(
                 : 'bg-white/95 border-slate-300 text-slate-500 hover:border-blue-500 hover:text-blue-600'
             )}
             style={{
-              width: Math.max(16, 17 * scale),
-              height: Math.max(16, 17 * scale)
+              width: metrics.actionBtnSizePx,
+              height: metrics.actionBtnSizePx,
             }}
           >
-            {isFilterSet ? <FilterIcon size={Math.max(9, 10 * scale)} /> : <ChevronDown size={Math.max(10, 11 * scale)} />}
+            {isFilterSet ? <FilterIcon size={metrics.filterIconSizePx} /> : <ChevronDown size={metrics.actionIconSizePx} />}
           </button>
         )}
 
@@ -1440,9 +1453,13 @@ const CustomCellRenderer = memo(
                 e.stopPropagation();
                 setShowValidationMenu((prev) => !prev);
               }}
-              className="absolute right-0.5 top-1/2 -translate-y-1/2 z-[26] w-5 h-5 flex items-center justify-center rounded bg-blue-50 border border-blue-200 text-blue-600 hover:bg-blue-100 transition-colors"
+              className="absolute right-0.5 top-1/2 -translate-y-1/2 z-[26] flex items-center justify-center rounded bg-blue-50 border border-blue-200 text-blue-600 hover:bg-blue-100 transition-colors"
+              style={{
+                width: metrics.actionBtnSizePx,
+                height: metrics.actionBtnSizePx,
+              }}
             >
-              <ChevronDown size={12} />
+              <ChevronDown size={metrics.actionIconSizePx} />
             </button>
 
             {typeof document !== 'undefined' &&
@@ -1501,8 +1518,8 @@ const CustomCellRenderer = memo(
             <div
               className="absolute top-0 right-0 w-0 h-0 border-l-transparent border-t-rose-500 z-[20] cursor-help hover:scale-125 transition-transform"
               style={{
-                borderLeftWidth: `${6 * scale}px`,
-                borderTopWidth: `${6 * scale}px`
+                borderLeftWidth: `${metrics.commentTrianglePx}px`,
+                borderTopWidth: `${metrics.commentTrianglePx}px`
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1613,6 +1630,7 @@ const Grid: React.FC<GridProps> = ({
   onRowResize,
   onSelectionDrag,
   onExpandGrid,
+  onZoom,
   onFill,
   onAutoFit,
   onAutoFitRow,
@@ -1668,7 +1686,9 @@ const Grid: React.FC<GridProps> = ({
   const [viewportWidth, setViewportWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
-  const [containerHeight, setContainerHeight] = useState<number>(600);
+  const [containerHeight, setContainerHeight] = useState<number>(0);
+  const [isZoomInteracting, setIsZoomInteracting] = useState(false);
+  const lastScaleRef = useRef<number>(scale);
   const lastAutoExpandRowsRef = useRef<number>(-1);
   const gridRef = useRef<DataGridHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1699,6 +1719,10 @@ const Grid: React.FC<GridProps> = ({
   const fillStartRangeRef = useRef<string[] | null>(null);
   const fillTargetRangeRef = useRef<string[] | null>(null);
   const fillSeriesKeyRef = useRef(false);
+  const fillAxisLockRef = useRef<AutoFillAxis | null>(null);
+  const fillStartXYRef = useRef<{ x: number; y: number } | null>(null);
+  const fillTargetKeyRef = useRef<string>('');
+  const lastFillPointerRef = useRef<{ x: number; y: number; ctrlKey: boolean } | null>(null);
   const [lastFillAction, setLastFillAction] = useState<{
     source: CellId[];
     target: CellId[];
@@ -2320,20 +2344,25 @@ const Grid: React.FC<GridProps> = ({
 
   const scrollNearEdge = useCallback((clientX: number, clientY: number) => {
     const gridEl = gridRef.current?.element;
-    if (!gridEl) return;
+    if (!gridEl) return false;
     const rect = gridEl.getBoundingClientRect();
-    const EDGE = 40;
-    const SPEED = 16;
+    const EDGE = isTouch ? 52 : 40;
+    const SPEED = isTouch ? 14 : 16;
+    const metrics = getScaledGridMetrics(scale, DEFAULT_ROW_HEIGHT);
+    const topInset = metrics.headerRowHeightPx + 4;
+    const leftInset = metrics.rowHeaderWidthPx + 2;
     let dx = 0;
     let dy = 0;
-    if (clientY < rect.top + 36 + EDGE) dy = -SPEED;
+    if (clientY < rect.top + topInset + EDGE) dy = -SPEED;
     else if (clientY > rect.bottom - EDGE) dy = SPEED;
-    if (clientX < rect.left + 48 + EDGE) dx = -SPEED;
+    if (clientX < rect.left + leftInset + EDGE) dx = -SPEED;
     else if (clientX > rect.right - EDGE) dx = SPEED;
     if (dx !== 0 || dy !== 0) {
       gridEl.scrollBy(dx, dy);
+      return true;
     }
-  }, []);
+    return false;
+  }, [isTouch, scale]);
 
   const activePointTargetSpan = useMemo(() => {
     if (!isFormulaPointingEnabled && !formulaSession?.isPickingOnGrid) return null;
@@ -2459,7 +2488,7 @@ const Grid: React.FC<GridProps> = ({
     }
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const checkViewport = () => {
       setIsTouch(window.matchMedia('(pointer: coarse)').matches);
       setViewportWidth(window.innerWidth);
@@ -2476,31 +2505,33 @@ const Grid: React.FC<GridProps> = ({
     window.addEventListener('pointerdown', onPointerDown, { passive: true });
 
     let ro: ResizeObserver | null = null;
-    let rafId = 0;
     const el = containerRef.current;
     if (el) {
-      setContainerHeight(el.clientHeight || window.innerHeight);
+      const measure = () => {
+        const nextH = Math.round(el.clientHeight || el.getBoundingClientRect().height);
+        const nextW = Math.round(el.clientWidth || el.getBoundingClientRect().width);
+        if (nextH > 0) setContainerHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+        if (nextW > 0) setViewportWidth((prev) => (Math.abs(prev - nextW) >= 1 ? nextW : prev));
+      };
+      measure();
       if (typeof ResizeObserver !== 'undefined') {
         ro = new ResizeObserver((entries) => {
           const entry = entries[0];
           if (!entry) return;
           const nextH = Math.round(entry.contentRect.height);
           const nextW = Math.round(entry.contentRect.width);
-          setContainerHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+          if (nextH > 0) {
+            setContainerHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+          }
           if (nextW > 0) {
             setViewportWidth((prev) => (Math.abs(prev - nextW) >= 1 ? nextW : prev));
           }
-          if (rafId) cancelAnimationFrame(rafId);
-          rafId = requestAnimationFrame(() => {
-            window.dispatchEvent(new Event('resize'));
-          });
         });
         ro.observe(el);
       }
     }
 
     return () => {
-      if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
       window.removeEventListener('resize', checkViewport);
       window.removeEventListener('pointerdown', onPointerDown);
@@ -2516,7 +2547,11 @@ const Grid: React.FC<GridProps> = ({
         gridEl.scrollTop = 0;
         gridEl.scrollLeft = 0;
       }
-      window.dispatchEvent(new Event('resize'));
+      const cEl = containerRef.current;
+      if (cEl) {
+        const nextH = Math.round(cEl.clientHeight || cEl.getBoundingClientRect().height);
+        if (nextH > 0) setContainerHeight((prev) => (Math.abs(prev - nextH) >= 1 ? nextH : prev));
+      }
     });
     return () => cancelAnimationFrame(rafId);
   }, [dataGridInstanceKey]);
@@ -2738,7 +2773,7 @@ const Grid: React.FC<GridProps> = ({
                 ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
                 : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
             )}
-            style={{ fontSize: `${11 * scale}px` }}
+            style={{ fontSize: `${Math.max(4, Math.round(11 * scale))}px` }}
             onPointerDown={(e) => {
               if ((e.target as Element).closest('[data-row-resize-handle]')) return;
               if (e.pointerType !== 'touch' && e.button === 0) {
@@ -2800,7 +2835,8 @@ const Grid: React.FC<GridProps> = ({
       {
         key: 'row-header',
         name: '',
-        width: 46 * scale,
+        width: Math.max(12, Math.round(46 * scale)),
+        minWidth: 12,
         frozen: true,
         resizable: false,
         renderCell: (props: RenderCellProps<{ id: number }, { id: number }>) => renderRowHeaderCell(props.row.id),
@@ -2872,7 +2908,8 @@ const Grid: React.FC<GridProps> = ({
           key: i.toString(),
           name: colChar,
           resizable: false,
-          width: currentColWidth * scale,
+          width: Math.max(18, Math.round(currentColWidth * scale)),
+          minWidth: 18,
           renderCell: (props: RenderCellProps<{ id: number }, { id: number }>) => (
             <CustomCellRenderer row={props.row} column={props.column} {...sharedRendererProps} />
           ),
@@ -2893,7 +2930,7 @@ const Grid: React.FC<GridProps> = ({
                       ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
                       : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
                   )}
-                  style={{ fontSize: `${12 * scale}px` }}
+                  style={{ fontSize: `${Math.max(4, Math.round(12 * scale))}px` }}
                   onPointerDown={(e) => {
                     if ((e.target as Element).closest('[data-col-resize-handle]')) return;
                     if (e.pointerType !== 'touch' && e.button === 0) {
@@ -3018,19 +3055,51 @@ const Grid: React.FC<GridProps> = ({
 
   rowsListRef.current = rows;
 
+  const gridMetrics = getScaledGridMetrics(scale, DEFAULT_ROW_HEIGHT);
+  const headerRowHeightPx = gridMetrics.headerRowHeightPx;
+  const rowHeaderWidthPx = gridMetrics.rowHeaderWidthPx;
+  const defaultRowHeightPx = gridMetrics.defaultRowHeightPx;
+  const summaryRowHeightPx = Math.max(7, Math.round((rowHeights[0] || DEFAULT_ROW_HEIGHT) * gridMetrics.scale));
+
+  const uniformRowHeightPx = useMemo(() => {
+    for (let i = 0; i < rows.length; i++) {
+      const h = Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale);
+      if (h !== defaultRowHeightPx) return null;
+    }
+    return defaultRowHeightPx;
+  }, [rows, rowHeights, scale, defaultRowHeightPx]);
+
+  const dynamicRowHeightFn = useCallback(
+    (row: { id: number }) => Math.round((rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale),
+    [rowHeights, scale]
+  );
+
+  // Guard against react-data-grid@7.0.0-beta.61 omitting a space between repeat(...) and gridTemplateRows
+  // when rowHeight is a function and topSummaryRows is empty (freezeHeaderRow === false).
+  useLayoutEffect(() => {
+    const gridEl = gridRef.current?.element;
+    if (!gridEl) return;
+    const raw = gridEl.style.getPropertyValue('grid-template-rows');
+    if (!raw) return;
+    const normalized = raw.replace(/\)(?=\S)/g, ') ');
+    if (normalized !== raw) {
+      gridEl.style.setProperty('grid-template-rows', normalized);
+    }
+  }, [rows, rowHeights, scale, freezeHeaderRow, headerRowHeightPx, dataGridInstanceKey, containerHeight]);
+
   // Ensure grid rows always cover the full viewport height (e.g. when zoomed out or rows filtered/hidden)
   useEffect(() => {
     if (!onExpandGrid || containerHeight <= 0) return;
-    let totalHeight = 32 * scale;
+    let totalHeight = headerRowHeightPx;
     for (let i = 0; i < rows.length; i++) {
-      totalHeight += (rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale;
+      totalHeight += Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale);
       if (totalHeight >= containerHeight + 120) return;
     }
     if (lastAutoExpandRowsRef.current !== size.rows && size.rows < 50000) {
       lastAutoExpandRowsRef.current = size.rows;
       onExpandGrid('row');
     }
-  }, [rows, rowHeights, scale, containerHeight, size.rows, onExpandGrid]);
+  }, [rows, rowHeights, scale, headerRowHeightPx, containerHeight, size.rows, onExpandGrid]);
 
   useEffect(() => {
     if (centerActiveCell && activeCell && gridRef.current) {
@@ -3102,31 +3171,55 @@ const Grid: React.FC<GridProps> = ({
     let y = 0;
     for (let r = 0; r < effectiveSelectionBounds.minRow; r++) {
       if (!hiddenRowSet.has(r)) {
-        y += (rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale;
+        y += Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale);
       }
     }
     let h = 0;
     for (let r = effectiveSelectionBounds.minRow; r <= effectiveSelectionBounds.maxRow; r++) {
       if (!hiddenRowSet.has(r)) {
-        h += (rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale;
+        h += Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale);
       }
     }
 
     let x = 0;
     for (let c = 0; c < effectiveSelectionBounds.minCol; c++) {
-      x += (columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale;
+      x += Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale);
     }
     let w = 0;
     for (let c = effectiveSelectionBounds.minCol; c <= effectiveSelectionBounds.maxCol; c++) {
-      w += (columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale;
+      w += Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale);
     }
 
     return { x, y, w, h };
   }, [effectiveSelectionBounds, rowHeights, columnWidths, hiddenRowSet, scale]);
 
+  // Keep selection overlay transition disabled briefly whenever zoom changes so it snaps cleanly with cells
+  useLayoutEffect(() => {
+    if (lastScaleRef.current === scale) return;
+    lastScaleRef.current = scale;
+    setIsZoomInteracting(true);
+    const timer = window.setTimeout(() => setIsZoomInteracting(false), 120);
+    return () => window.clearTimeout(timer);
+  }, [scale]);
+
+  // Wire Ctrl/Cmd + Wheel zoom (desktop mouse & trackpad pinch-to-zoom)
+  useEffect(() => {
+    if (!onZoom) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      const step = e.deltaY < 0 ? 0.1 : -0.1;
+      onZoom(step);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [onZoom]);
+
   // Synchronize selection box + color-coded formula reference highlights with rendered DOM cells
   useLayoutEffect(() => {
-    let animId: number;
     const updateRect = () => {
       if (!containerRef.current) {
         setDomSelectionRect(null);
@@ -3206,7 +3299,9 @@ const Grid: React.FC<GridProps> = ({
       }
     };
 
-    animId = requestAnimationFrame(updateRect);
+    // Run synchronously so zoom & scroll keep SelectionOverlay locked pixel-for-pixel to cells
+    updateRect();
+    const animId = requestAnimationFrame(updateRect);
     return () => cancelAnimationFrame(animId);
   }, [
     effectiveSelectionBounds,
@@ -3246,29 +3341,10 @@ const Grid: React.FC<GridProps> = ({
     }
   }, []);
 
-  const handleFillStart = useCallback(
-    (ctrlKey = false) => {
-      if (selectionRange && selectionRange.length > 0) {
-        isFillingRef.current = true;
-        fillStartRangeRef.current = selectionRange;
-        fillTargetRangeRef.current = selectionRange;
-        fillSeriesKeyRef.current = ctrlKey;
-        setFillSeriesKeyActive(ctrlKey);
-        setIsFilling(true);
-        setFillStartRange(selectionRange);
-        setFillTargetRange(selectionRange);
-        setFillPreviewRect(null);
-        setShowFillOptionsMenu(false);
-      }
-    },
-    [selectionRange]
-  );
-
-  const handleFillMove = useCallback(
+  const applyFillPointer = useCallback(
     (x: number, y: number, ctrlKey = false) => {
-      scrollNearEdge(x, y);
       fillSeriesKeyRef.current = ctrlKey;
-      setFillSeriesKeyActive(ctrlKey);
+      setFillSeriesKeyActive((prev) => (prev === ctrlKey ? prev : ctrlKey));
 
       const activeStart = fillStartRangeRef.current;
       if (!activeStart || !selectionBounds) return;
@@ -3307,37 +3383,72 @@ const Grid: React.FC<GridProps> = ({
         const selRight = selLeft + domSelectionRect.width;
         vExcursion = y > selBottom ? y - selBottom : y < selTop ? selTop - y : 0;
         hExcursion = x > selRight ? x - selRight : x < selLeft ? selLeft - x : 0;
+      } else if (fillStartXYRef.current) {
+        vExcursion = Math.abs(y - fillStartXYRef.current.y);
+        hExcursion = Math.abs(x - fillStartXYRef.current.x);
       }
 
       const vCells = hRow > maxRow ? hRow - maxRow : hRow < minRow ? minRow - hRow : 0;
       const hCells = hCol > maxCol ? hCol - maxCol : hCol < minCol ? minCol - hCol : 0;
 
-      let tMinR = minRow;
-      let tMaxR = maxRow;
-      let tMinC = minCol;
-      let tMaxC = maxCol;
+      const resolvedAxis = resolveAutoFillAxis({
+        currentAxis: fillAxisLockRef.current,
+        vCells,
+        hCells,
+        vExcursionPx: vExcursion,
+        hExcursionPx: hExcursion,
+      });
+      fillAxisLockRef.current = resolvedAxis;
 
-      if (vCells > 0 || hCells > 0) {
-        // Excel locks AutoFill drag to a single dominant axis (vertical OR horizontal), preventing
-        // accidental adjacent-column bleed from grabbing the bottom-right corner Fill Handle.
-        const chooseVertical = vCells > 0 && (hCells === 0 || vExcursion >= hExcursion);
-        if (chooseVertical) {
-          if (hRow > maxRow) tMaxR = hRow;
-          else if (hRow < minRow) tMinR = hRow;
-        } else if (hCells > 0) {
-          if (hCol > maxCol) tMaxC = hCol;
-          else if (hCol < minCol) tMinC = hCol;
+      const nextBounds = computeAutoFillTargetBounds(selectionBounds, hRow, hCol, resolvedAxis);
+      const startId = getCellId(nextBounds.minCol, nextBounds.minRow);
+      const endId = getCellId(nextBounds.maxCol, nextBounds.maxRow);
+      const nextKey = `${startId}:${endId}`;
+      if (nextKey === fillTargetKeyRef.current) {
+        if (resolvedAxis !== null) {
+          updateFillPreviewOverlay(fillTargetRangeRef.current, activeStart);
         }
+        return;
       }
 
-      const startId = getCellId(tMinC, tMinR);
-      const endId = getCellId(tMaxC, tMaxR);
+      fillTargetKeyRef.current = nextKey;
       const nextTarget = getRange(startId, endId);
       fillTargetRangeRef.current = nextTarget;
       setFillTargetRange(nextTarget);
       updateFillPreviewOverlay(nextTarget, activeStart);
     },
-    [selectionBounds, domSelectionRect, scrollNearEdge, updateFillPreviewOverlay]
+    [selectionBounds, domSelectionRect, updateFillPreviewOverlay]
+  );
+
+  const handleFillStart = useCallback(
+    (x: number, y: number, ctrlKey = false) => {
+      if (selectionRange && selectionRange.length > 0) {
+        isFillingRef.current = true;
+        fillStartRangeRef.current = selectionRange;
+        fillTargetRangeRef.current = selectionRange;
+        fillSeriesKeyRef.current = ctrlKey;
+        fillAxisLockRef.current = null;
+        fillStartXYRef.current = { x, y };
+        fillTargetKeyRef.current = '';
+        lastFillPointerRef.current = { x, y, ctrlKey };
+        setFillSeriesKeyActive(ctrlKey);
+        setIsFilling(true);
+        setFillStartRange(selectionRange);
+        setFillTargetRange(selectionRange);
+        setFillPreviewRect(null);
+        setShowFillOptionsMenu(false);
+      }
+    },
+    [selectionRange]
+  );
+
+  const handleFillMove = useCallback(
+    (x: number, y: number, ctrlKey = false) => {
+      lastFillPointerRef.current = { x, y, ctrlKey };
+      scrollNearEdge(x, y);
+      applyFillPointer(x, y, ctrlKey);
+    },
+    [scrollNearEdge, applyFillPointer]
   );
 
   const handleFillEnd = useCallback(
@@ -3357,6 +3468,10 @@ const Grid: React.FC<GridProps> = ({
       fillStartRangeRef.current = null;
       fillTargetRangeRef.current = null;
       fillSeriesKeyRef.current = false;
+      fillAxisLockRef.current = null;
+      fillStartXYRef.current = null;
+      fillTargetKeyRef.current = '';
+      lastFillPointerRef.current = null;
       setFillSeriesKeyActive(false);
       setIsFilling(false);
       setFillStartRange(null);
@@ -3365,6 +3480,72 @@ const Grid: React.FC<GridProps> = ({
     },
     [onFill]
   );
+
+  // Continuous edge auto-scroll loop + robust cancellation cleanup so AutoFill preview never gets stuck
+  useEffect(() => {
+    if (!isFilling) return;
+    let rafId = 0;
+    const tick = () => {
+      if (!isFillingRef.current) return;
+      const pt = lastFillPointerRef.current;
+      if (pt) {
+        const scrolled = scrollNearEdge(pt.x, pt.y);
+        if (scrolled) {
+          applyFillPointer(pt.x, pt.y, pt.ctrlKey);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    const cancelFill = () => {
+      if (!isFillingRef.current) return;
+      isFillingRef.current = false;
+      fillStartRangeRef.current = null;
+      fillTargetRangeRef.current = null;
+      fillSeriesKeyRef.current = false;
+      fillAxisLockRef.current = null;
+      fillStartXYRef.current = null;
+      fillTargetKeyRef.current = '';
+      lastFillPointerRef.current = null;
+      setFillSeriesKeyActive(false);
+      setIsFilling(false);
+      setFillStartRange(null);
+      setFillTargetRange(null);
+      setFillPreviewRect(null);
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) cancelFill();
+    };
+    window.addEventListener('pointercancel', cancelFill);
+    window.addEventListener('blur', cancelFill);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('pointercancel', cancelFill);
+      window.removeEventListener('blur', cancelFill);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [isFilling, scrollNearEdge, applyFillPointer]);
+
+  // Clear any active AutoFill overlay when switching sheets, revisions, or zoom scale
+  useEffect(() => {
+    if (!isFillingRef.current) return;
+    isFillingRef.current = false;
+    fillStartRangeRef.current = null;
+    fillTargetRangeRef.current = null;
+    fillSeriesKeyRef.current = false;
+    fillAxisLockRef.current = null;
+    fillStartXYRef.current = null;
+    fillTargetKeyRef.current = '';
+    lastFillPointerRef.current = null;
+    setFillSeriesKeyActive(false);
+    setIsFilling(false);
+    setFillStartRange(null);
+    setFillTargetRange(null);
+    setFillPreviewRect(null);
+  }, [dataGridInstanceKey, scale]);
 
   // Excel Double-Click / Double-Tap Fill Handle: fill down matching adjacent populated column extent
   const handleFillDoubleClick = useCallback(() => {
@@ -3732,7 +3913,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }}
       className={cn(
-        'w-full h-full text-sm bg-white select-none relative overflow-hidden',
+        'w-full h-full text-sm bg-[var(--lt-grid-bg)] select-none relative overflow-hidden',
         !showGridlines && 'lattice-no-gridlines',
         !isTouch && isFormulaPointingEnabled && 'touch-none'
       )}
@@ -3743,9 +3924,9 @@ const Grid: React.FC<GridProps> = ({
         {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => {
           const headerHeight =
             freezeHeaderRow && span.minRow >= 1
-              ? (32 + (rowHeights[0] || DEFAULT_ROW_HEIGHT)) * scale
-              : 32 * scale;
-          const rowHeaderWidth = 46 * scale;
+              ? headerRowHeightPx + summaryRowHeightPx
+              : headerRowHeightPx;
+          const rowHeaderWidth = rowHeaderWidthPx;
           const right = left + width;
           const bottom = top + height;
           if (bottom <= headerHeight || right <= rowHeaderWidth) return null;
@@ -3836,12 +4017,13 @@ const Grid: React.FC<GridProps> = ({
         scale={scale}
         headerHeightPx={
           freezeHeaderRow && effectiveSelectionBounds && effectiveSelectionBounds.minRow >= 1
-            ? (32 + (rowHeights[0] || DEFAULT_ROW_HEIGHT)) * scale
-            : 32 * scale
+            ? headerRowHeightPx + summaryRowHeightPx
+            : headerRowHeightPx
         }
         isScrolling={isScrolling}
         isInteracting={
           isScrolling ||
+          isZoomInteracting ||
           isMouseDragging ||
           Boolean(resizingHandle) ||
           Boolean(headerDrag) ||
@@ -3869,10 +4051,13 @@ const Grid: React.FC<GridProps> = ({
           const containerW = containerRef.current?.clientWidth ?? 800;
           const bottomReserve = showSelectionQuickBar ? 92 : 36;
           const anchorTop = Math.max(
-            36,
+            headerRowHeightPx + 4,
             Math.min(containerH - bottomReserve, domSelectionRect.top + domSelectionRect.height + 4)
           );
-          const anchorLeft = Math.max(52, Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2));
+          const anchorLeft = Math.max(
+            rowHeaderWidthPx + 6,
+            Math.min(containerW - 48, domSelectionRect.left + domSelectionRect.width - 2)
+          );
           const openUpward = anchorTop > containerH - 180;
           return (
             <motion.div
@@ -3992,12 +4177,18 @@ const Grid: React.FC<GridProps> = ({
         ref={gridRef}
         columns={columns}
         rows={rows}
+        defaultColumnOptions={DEFAULT_COLUMN_OPTIONS}
         topSummaryRows={topSummaryRows}
-        summaryRowHeight={(rowHeights[0] || DEFAULT_ROW_HEIGHT) * scale}
-        rowHeight={(row) => (rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale}
-        headerRowHeight={32 * scale}
+        summaryRowHeight={summaryRowHeightPx}
+        rowHeight={uniformRowHeightPx !== null ? uniformRowHeightPx : dynamicRowHeightFn}
+        headerRowHeight={headerRowHeightPx}
         className={cn(isDark ? 'rdg-dark' : 'rdg-light', 'fill-grid h-full', !showGridlines && 'lattice-no-gridlines')}
-        style={{ blockSize: '100%', border: 'none' }}
+        style={{
+          height: containerHeight > 0 ? `${containerHeight}px` : '100%',
+          blockSize: containerHeight > 0 ? `${containerHeight}px` : '100%',
+          minHeight: containerHeight > 0 ? `${containerHeight}px` : '100%',
+          border: 'none',
+        }}
         rowKeyGetter={(r) => r.id}
         onScroll={handleScroll}
       />

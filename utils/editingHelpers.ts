@@ -96,7 +96,7 @@ export const computeInlineEditorBox = ({
 
   let maxWidthPx = defaultCap;
   if (typeof cellLeftInContainer === 'number') {
-    const rowHeaderReserve = 48 * scale;
+    const rowHeaderReserve = Math.round(46 * scale);
     if (anchor === 'left') {
       maxWidthPx = Math.max(safeCellW, Math.min(defaultCap, safeContainerW - cellLeftInContainer - 12));
     } else if (anchor === 'right') {
