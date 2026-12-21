@@ -6,6 +6,7 @@ import {
   Scaling,
   Undo2,
   Redo2,
+  Calculator,
   Keyboard
 } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -14,7 +15,15 @@ import { cn, formatZoomPercent, stepZoom, clampZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT,
 interface StatusBarProps {
   selectionCount: number;
   activeSelectionRef?: string;
-  stats: { sum: number; count: number; average: number; hasNumeric: boolean } | null;
+  stats: {
+    sum: number;
+    count: number;
+    numericCount?: number;
+    average: number;
+    min?: number;
+    max?: number;
+    hasNumeric: boolean;
+  } | null;
   zoom: number;
   onZoomChange: (value: number) => void;
   showGridlines?: boolean;
@@ -25,6 +34,7 @@ interface StatusBarProps {
   canUndo?: boolean;
   canRedo?: boolean;
   onOpenShortcuts?: () => void;
+  onRecalculate?: () => void;
   isLiveEditing?: boolean;
   onBlockedWhileEditing?: () => void;
 }
@@ -43,6 +53,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
   canUndo,
   canRedo,
   onOpenShortcuts,
+  onRecalculate,
   isLiveEditing = false,
   onBlockedWhileEditing
 }) => {
@@ -121,6 +132,19 @@ const StatusBar: React.FC<StatusBarProps> = ({
             <span>Shortcuts</span>
           </button>
         </Tooltip>
+
+        {onRecalculate && (
+          <Tooltip content="Calculate Now (F9)" side="top">
+            <button
+              type="button"
+              onClick={onRecalculate}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[var(--lt-text-muted)] hover:text-[var(--lt-accent-text)] hover:bg-[var(--lt-bg-hover)] transition-colors"
+            >
+              <Calculator size={12} />
+              <span>Calculate</span>
+            </button>
+          </Tooltip>
+        )}
       </div>
 
       {/* Left (Mobile): Selection ref + summary stats */}
@@ -135,9 +159,14 @@ const StatusBar: React.FC<StatusBarProps> = ({
               Cnt <strong className="text-[var(--lt-text-primary)]">{stats.count}</strong>
             </span>
             {stats.hasNumeric && (
-              <span className="text-[var(--lt-text-muted)] shrink-0">
-                Sum <strong className="text-[var(--lt-mobile-accent-text)]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
-              </span>
+              <>
+                <span className="text-[var(--lt-text-muted)] shrink-0">
+                  Avg <strong className="text-[var(--lt-text-primary)]">{stats.average.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+                </span>
+                <span className="text-[var(--lt-text-muted)] shrink-0">
+                  Sum <strong className="text-[var(--lt-mobile-accent-text)]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</strong>
+                </span>
+              </>
             )}
           </>
         )}
@@ -146,24 +175,46 @@ const StatusBar: React.FC<StatusBarProps> = ({
       {/* Right: Desktop/Tablet Selection Summary + Mobile/Tablet Resize + Zoom Controls */}
       <div className="flex items-center gap-2 md:gap-4 shrink-0">
         {stats && (
-          <div className="hidden md:flex items-center gap-2 text-slate-600 font-mono tabular-nums text-[11px]">
+          <div className="hidden md:flex items-center gap-2 text-[var(--lt-text-secondary)] font-mono tabular-nums text-[11px]">
             {stats.hasNumeric && (
-              <span>
-                <span className="text-slate-400 font-sans uppercase text-[10px] mr-1">Avg</span>
-                <span className="font-semibold text-slate-800">{stats.average.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-              </span>
+              <>
+                <span>
+                  <span className="text-[var(--lt-text-muted)] font-sans uppercase text-[10px] mr-1">Avg</span>
+                  <span className="font-semibold text-[var(--lt-text-primary)]">{stats.average.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                </span>
+                <span className="text-[var(--lt-border-strong)]">·</span>
+              </>
             )}
-            {stats.hasNumeric && <span className="text-slate-300">·</span>}
             <span>
-              <span className="text-slate-400 font-sans uppercase text-[10px] mr-1">Count</span>
-              <span className="font-semibold text-slate-800">{stats.count}</span>
+              <span className="text-[var(--lt-text-muted)] font-sans uppercase text-[10px] mr-1">Count</span>
+              <span className="font-semibold text-[var(--lt-text-primary)]">{stats.count}</span>
             </span>
-            {stats.hasNumeric && <span className="text-slate-300">·</span>}
             {stats.hasNumeric && (
-              <span>
-                <span className="text-slate-400 font-sans uppercase text-[10px] mr-1">Sum</span>
-                <span className="font-semibold text-blue-700">{stats.sum.toLocaleString()}</span>
-              </span>
+              <>
+                {typeof stats.min === 'number' && (
+                  <>
+                    <span className="text-[var(--lt-border-strong)]">·</span>
+                    <span className="hidden lg:inline">
+                      <span className="text-[var(--lt-text-muted)] font-sans uppercase text-[10px] mr-1">Min</span>
+                      <span className="font-semibold text-[var(--lt-text-primary)]">{stats.min.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                    </span>
+                  </>
+                )}
+                {typeof stats.max === 'number' && (
+                  <>
+                    <span className="hidden lg:inline text-[var(--lt-border-strong)]">·</span>
+                    <span className="hidden lg:inline">
+                      <span className="text-[var(--lt-text-muted)] font-sans uppercase text-[10px] mr-1">Max</span>
+                      <span className="font-semibold text-[var(--lt-text-primary)]">{stats.max.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                    </span>
+                  </>
+                )}
+                <span className="text-[var(--lt-border-strong)]">·</span>
+                <span>
+                  <span className="text-[var(--lt-text-muted)] font-sans uppercase text-[10px] mr-1">Sum</span>
+                  <span className="font-semibold text-[var(--lt-accent-text)]">{stats.sum.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                </span>
+              </>
             )}
           </div>
         )}
@@ -231,7 +282,7 @@ const StatusBar: React.FC<StatusBarProps> = ({
           <Tooltip content="Reset Zoom to 100%" side="top">
             <button
               type="button"
-              aria-label={`Reset zoom (${displayZoom}%)`}
+              aria-label={`${displayZoom}% — Reset zoom to 100%`}
               onClick={() => onZoomChange(1)}
               className="min-w-[2.5rem] md:min-w-[2.75rem] text-center font-mono font-semibold text-[var(--lt-text-primary)] tabular-nums text-[11px] hover:bg-[var(--lt-bg-hover)] rounded py-0.5 transition-colors cursor-pointer"
             >

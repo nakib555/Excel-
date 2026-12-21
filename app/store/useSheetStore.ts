@@ -10,6 +10,7 @@ import {
   parseCellId,
   getCellId,
   syncWorkbookToHyperFormula,
+  recalculateSheetWithSpills,
   hasWorkbookContentChanged,
   resolveValidActiveSheetId,
   sanitizeRestoredSheets,
@@ -17,17 +18,9 @@ import {
 
 export const WORKBOOK_STORAGE_KEY = 'lattice_workbook_v1';
 
-const recalcFormulaValuesInSheets = (sheets: Sheet[]) => {
+const recalcFormulaValuesInSheets = (sheets: Sheet[], gridSize: GridSize = { rows: INITIAL_ROWS, cols: INITIAL_COLS }) => {
   sheets.forEach((sheet) => {
-    Object.keys(sheet.cells || {}).forEach((cid) => {
-      const cell = sheet.cells[cid];
-      if (cell?.raw?.startsWith('=')) {
-        sheet.cells[cid] = {
-          ...cell,
-          value: getCellValueFromHF(cid, sheet.name),
-        };
-      }
-    });
+    sheet.cells = recalculateSheetWithSpills(sheet.cells || {}, sheet.name, gridSize, sheet.merges || []);
   });
 };
 
@@ -151,18 +144,13 @@ export const useSheetStore = create<SheetState>()(
               ...(nextCells[id] || { id }),
               raw: rawValue,
               value: calculatedValue,
+              isSpill: undefined,
+              spillSource: undefined,
             };
 
-            Object.keys(nextCells).forEach((cid) => {
-              if (nextCells[cid].raw?.startsWith('=')) {
-                nextCells[cid] = {
-                  ...nextCells[cid],
-                  value: getCellValueFromHF(cid, activeSheet.name),
-                };
-              }
-            });
+            const resolvedCells = recalculateSheetWithSpills(nextCells, activeSheet.name, prev.gridSize, sheet.merges || []);
 
-            return { ...sheet, cells: nextCells };
+            return { ...sheet, cells: resolvedCells };
           }),
         }));
       },
@@ -188,36 +176,18 @@ export const useSheetStore = create<SheetState>()(
               ...(nextCells[cellId] || { id: cellId }),
               raw: value,
               value,
+              isSpill: undefined,
+              spillSource: undefined,
             };
           });
         });
 
-        if (overwriteSheet) {
-          syncWorkbookToHyperFormula([{ name: activeSheet.name, cells: nextCells }], {
-            clearSheetContents: true,
-          });
-        } else {
-          Object.values(nextCells).forEach((cell) => {
-            if (!cell.raw?.startsWith('=')) updateCellInHF(cell.id, cell.raw || '', activeSheet.name);
-          });
-          Object.values(nextCells).forEach((cell) => {
-            if (cell.raw?.startsWith('=')) updateCellInHF(cell.id, cell.raw, activeSheet.name);
-          });
-        }
-
-        Object.keys(nextCells).forEach((cid) => {
-          if (nextCells[cid].raw?.startsWith('=')) {
-            nextCells[cid] = {
-              ...nextCells[cid],
-              value: getCellValueFromHF(cid, activeSheet.name),
-            };
-          }
-        });
+        const resolvedCells = recalculateSheetWithSpills(nextCells, activeSheet.name, state.gridSize, activeSheet.merges || []);
 
         set((prev) => ({
           sheets: prev.sheets.map((sheet) => {
             if (sheet.id !== prev.activeSheetId) return sheet;
-            return { ...sheet, cells: nextCells };
+            return { ...sheet, cells: resolvedCells };
           }),
         }));
       },

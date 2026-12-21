@@ -36,7 +36,9 @@ import {
   formatSelectionReference,
   hasWorkbookContentChanged,
   resolveValidActiveSheetId,
-  sanitizeRestoredSheets
+  sanitizeRestoredSheets,
+  isValidNamedRangeName,
+  sanitizeNamedRanges,
 } from './workbookHelpers';
 import { computeAutoFitColumnWidth, computeAutoFitRowHeight } from './resizeHelpers';
 import {
@@ -54,7 +56,13 @@ import {
   renameSheetInHF,
   deleteSheetInHF,
   syncWorkbookToHyperFormula,
-  previewFormulaInHF
+  previewFormulaInHF,
+  recalculateSheetWithSpills,
+  syncNamedRangesToHF,
+  traceFormulaPrecedents,
+  traceFormulaDependents,
+  evaluateFormulaSteps,
+  parseImageCellValue,
 } from './evaluator';
 import { sanitizeImportedSheetName, validateXlsxImportFile } from './xlsx';
 import { FUNCTION_NAMES } from '../app/constants/functionDefinitions';
@@ -1003,6 +1011,192 @@ test('getFillPatternCss and sheet/cell protection helpers work deterministically
   assert.equal(restored[0].isProtected, true);
 });
 
+test('Modern Excel functions: LET, LAMBDA, MAP, REDUCE, SCAN, BYROW, BYCOL, MAKEARRAY, REGEX*, VDB, IMAGE, FREQUENCY, GROUPBY, PIVOTBY', () => {
+  const s = 'ModernExcelSheet';
+  syncWorkbookToHyperFormula(
+    [
+      {
+        name: s,
+        cells: {
+          A1: { id: 'A1', raw: '10', value: '10' },
+          A2: { id: 'A2', raw: '20', value: '20' },
+          A3: { id: 'A3', raw: '30', value: '30' },
+          B1: { id: 'B1', raw: 'North', value: 'North' },
+          B2: { id: 'B2', raw: 'South', value: 'South' },
+          B3: { id: 'B3', raw: 'North', value: 'North' },
+          C1: { id: 'C1', raw: 'Q1', value: 'Q1' },
+          C2: { id: 'C2', raw: 'Q1', value: 'Q1' },
+          C3: { id: 'C3', raw: 'Q2', value: 'Q2' },
+        },
+      },
+    ],
+    { clearSheetContents: true }
+  );
 
+  // Named expressions: scalar constant + named LAMBDA
+  syncNamedRangesToHF(
+    [
+      { name: 'TaxRate', ref: '0.1' },
+      { name: 'DoubleIt', ref: '=LAMBDA(x, x*2)' },
+    ],
+    [{ id: 's1', name: s, cells: {} }]
+  );
 
+  updateCellInHF('D1', '=A1*TaxRate', s);
+  assert.equal(getCellValueFromHF('D1', s), '1');
 
+  updateCellInHF('D2', '=DoubleIt(15)', s);
+  assert.equal(getCellValueFromHF('D2', s), '30');
+
+  updateCellInHF('D3', '=LET(x, A1+A2, y, x*2, y+5)', s);
+  assert.equal(getCellValueFromHF('D3', s), '65');
+
+  updateCellInHF('D4', '=LAMBDA(a, b, a*a + b)(3, 4)', s);
+  assert.equal(getCellValueFromHF('D4', s), '13');
+
+  updateCellInHF('D5', '=SUM(MAP(A1:A3, LAMBDA(v, v*2)))', s);
+  assert.equal(getCellValueFromHF('D5', s), '120');
+
+  updateCellInHF('D6', '=REDUCE(100, A1:A3, LAMBDA(acc, v, acc+v))', s);
+  assert.equal(getCellValueFromHF('D6', s), '160');
+
+  updateCellInHF('D7', '=INDEX(SCAN(0, A1:A3, LAMBDA(acc, v, acc+v)), 3, 1)', s);
+  assert.equal(getCellValueFromHF('D7', s), '60');
+
+  updateCellInHF('D8', '=INDEX(BYROW(A1:A3, LAMBDA(r, SUM(r))), 2, 1)', s);
+  assert.equal(getCellValueFromHF('D8', s), '20');
+
+  updateCellInHF('D9', '=INDEX(BYCOL(A1:A3, LAMBDA(c, AVERAGE(c))), 1, 1)', s);
+  assert.equal(getCellValueFromHF('D9', s), '20');
+
+  updateCellInHF('D10', '=INDEX(MAKEARRAY(2, 3, LAMBDA(r, c, r*10+c)), 2, 3)', s);
+  assert.equal(getCellValueFromHF('D10', s), '23');
+
+  // Regex functions
+  updateCellInHF('E1', '=REGEXTEST("Order #4281", "\\d{4}")', s);
+  assert.equal(getCellValueFromHF('E1', s), 'TRUE');
+  updateCellInHF('E2', '=REGEXEXTRACT("Order #4281", "\\d+")', s);
+  assert.equal(getCellValueFromHF('E2', s), '4281');
+  updateCellInHF('E3', '=REGEXREPLACE("foo-123-bar", "\\d+", "999")', s);
+  assert.equal(getCellValueFromHF('E3', s), 'foo-999-bar');
+
+  // VDB & FREQUENCY & IMAGE
+  updateCellInHF('E4', '=ROUND(VDB(2400, 300, 10, 0, 1), 2)', s);
+  assert.equal(getCellValueFromHF('E4', s), '480');
+
+  updateCellInHF('E5', '=IMAGE("https://example.com/logo.png", "Logo", 1)', s);
+  const imgParsed = parseImageCellValue(getCellValueFromHF('E5', s));
+  assert.equal(imgParsed?.url, 'https://example.com/logo.png');
+  assert.equal(imgParsed?.alt, 'Logo');
+  assert.equal(imgParsed?.sizing, 1);
+
+  updateCellInHF('F1', '15', s);
+  updateCellInHF('F2', '25', s);
+  updateCellInHF('E6', '=INDEX(FREQUENCY(A1:A3, F1:F2), 2, 1)', s);
+  assert.equal(getCellValueFromHF('E6', s), '1');
+
+  // GROUPBY & PIVOTBY
+  updateCellInHF('E7', '=INDEX(GROUPBY(B1:B3, A1:A3, SUM), 1, 2)', s);
+  assert.ok(['40', '20'].includes(getCellValueFromHF('E7', s)));
+
+  updateCellInHF('E8', '=INDEX(PIVOTBY(B1:B3, C1:C3, A1:A3, SUM), 4, 2)', s);
+  assert.equal(getCellValueFromHF('E8', s), '30');
+  updateCellInHF('E9', '=INDEX(PIVOTBY(B1:B3, C1:C3, A1:A3, SUM), 2, 3)', s);
+  assert.equal(getCellValueFromHF('E9', s), '30');
+
+  // Clean up named ranges after test
+  syncNamedRangesToHF([], []);
+});
+
+test('recalculateSheetWithSpills spills dynamic arrays, supports B1# operator, and raises #SPILL! on obstruction', () => {
+  const s = 'SpillSheet';
+  const baseCells = {
+    A1: { id: 'A1', raw: '=SEQUENCE(3)', value: '' },
+    C1: { id: 'C1', raw: '=SUM(A1#)', value: '' },
+  };
+  const spilled = recalculateSheetWithSpills(baseCells, s);
+  assert.equal(spilled.A1?.value, '1');
+  assert.equal(spilled.A2?.value, '2');
+  assert.equal(spilled.A2?.isSpill, true);
+  assert.equal(spilled.A2?.spillSource, 'A1');
+  assert.equal(spilled.A3?.value, '3');
+  assert.equal(spilled.A3?.isSpill, true);
+  assert.equal(spilled.C1?.value, '6');
+
+  // Block A2 with user input -> A1 should become #SPILL! and A3 spill cleared
+  const blockedCells = {
+    A1: { id: 'A1', raw: '=SEQUENCE(3)', value: '' },
+    A2: { id: 'A2', raw: 'Blocker', value: 'Blocker' },
+  };
+  const blocked = recalculateSheetWithSpills(blockedCells, s);
+  assert.equal(blocked.A1?.value, '#SPILL!');
+  assert.equal(blocked.A2?.raw, 'Blocker');
+  assert.equal(blocked.A3, undefined);
+});
+
+test('Formula auditing utilities trace precedents, dependents, and evaluation steps accurately', () => {
+  const cells = {
+    A1: { id: 'A1', raw: '5', value: '5' },
+    A2: { id: 'A2', raw: '10', value: '10' },
+    B1: { id: 'B1', raw: '2', value: '2' },
+    C1: { id: 'C1', raw: '=SUM(A1:A2)*B1', value: '30' },
+    D1: { id: 'D1', raw: '=C1+1', value: '31' },
+  };
+  syncWorkbookToHyperFormula([{ name: 'AuditSheet', cells }], { clearSheetContents: true });
+
+  const prec = traceFormulaPrecedents(cells.C1.raw, cells);
+  assert.deepEqual(prec.cells, ['B1']);
+  assert.deepEqual(prec.ranges, [{ startCol: 0, startRow: 0, endCol: 0, endRow: 1 }]);
+
+  const depsOfA2 = traceFormulaDependents('A2', cells);
+  assert.deepEqual(depsOfA2, ['C1']);
+
+  const depsOfC1 = traceFormulaDependents('C1', cells);
+  assert.deepEqual(depsOfC1, ['D1']);
+
+  const steps = evaluateFormulaSteps(cells.C1.raw, cells, 'AuditSheet');
+  assert.ok(steps.length >= 2);
+  assert.equal(steps[steps.length - 1]?.evaluated, '30');
+});
+
+test('NamedRange validators and freezePanes sanitization protect workbook integrity', () => {
+  assert.equal(isValidNamedRangeName('Tax_Rate.2026'), true);
+  assert.equal(isValidNamedRangeName('A1'), false);
+  assert.equal(isValidNamedRangeName('R1C1'), false);
+  assert.equal(isValidNamedRangeName('TRUE'), false);
+  assert.equal(isValidNamedRangeName('__proto__'), false);
+
+  const sanitizedNames = sanitizeNamedRanges([
+    { name: 'ValidName', ref: 'A1:A5' },
+    { name: 'ValidName', ref: 'B1:B5' }, // duplicate scope/name skipped
+    { name: 'A1', ref: 'B1:B5' }, // invalid cell-like name skipped
+    { name: 'DoubleFn', ref: '=LAMBDA(x, x*2)', sheetId: 'sheet_1' },
+  ]);
+  assert.equal(sanitizedNames.length, 2);
+  assert.equal(sanitizedNames[0]?.name, 'ValidName');
+  assert.equal(sanitizedNames[1]?.sheetId, 'sheet_1');
+
+  const sheetA: Sheet = {
+    id: 's_freeze',
+    name: 'FreezeSheet',
+    cells: {},
+    styles: {},
+    merges: [],
+    tables: {},
+    validations: {},
+    dependentsMap: {},
+    activeCell: 'A1',
+    selectionAnchor: 'A1',
+    selectionRange: ['A1'],
+    columnWidths: {},
+    rowHeights: {},
+  };
+  assert.equal(hasWorkbookContentChanged([sheetA], [{ ...sheetA, freezePanes: { rows: 2, cols: 1 } }]), true);
+
+  const restored = sanitizeRestoredSheets([
+    { ...sheetA, freezePanes: { rows: 3, cols: 2 } },
+    { ...sheetA, id: 's_bad', freezePanes: { rows: -5, cols: 0 } },
+  ]);
+  assert.deepEqual(restored[0]?.freezePanes, { rows: 3, cols: 2 });
+  assert.equal(restored[1]?.freezePanes, undefined);
+});

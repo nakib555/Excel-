@@ -37,7 +37,7 @@ export const generateSparseData = (sheetName: string): { cells: Record<CellId, C
       { id: "D4", val: "=B4*C4", style: { format: 'currency', decimalPlaces: 0 } },
       
       { id: "C5", val: "Grand Total", style: { bold: true, align: 'right' } }, 
-      { id: "D5", val: "=SUM(D2:D4)", style: { bold: true, color: '#059669', bg: '#ecfdf5', format: 'currency', decimalPlaces: 0 } },
+      { id: "D5", val: "=SUM(D2:D4)", style: { bold: true, color: '#047857', bg: '#ecfdf5', format: 'currency', decimalPlaces: 0 } },
     ];
 
     dataset.forEach(s => {

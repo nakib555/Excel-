@@ -39,7 +39,10 @@ const AutoSum: React.FC<AutoSumProps> = ({ onAutoSum }) => {
                     </div>
                     
                     {/* Split Button: Dropdown Arrow - Let bubble to SmartDropdown wrapper */}
-                    <button 
+                    <button
+                        type="button"
+                        aria-label="More AutoSum functions"
+                        aria-expanded={open}
                         className={`h-6 w-4 flex items-center justify-center rounded-r-md hover:bg-slate-200 transition-colors ${open ? 'bg-slate-200' : ''}`}
                     >
                         <ChevronDown size={10} className="text-slate-600" />

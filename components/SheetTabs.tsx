@@ -169,7 +169,8 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
   }, [activeSheetId]);
 
   return (
-    <div
+    <nav
+      aria-label="Worksheet tabs"
       data-live-edit-guard="true"
       onMouseDownCapture={(e) => {
         if (isLiveEditing) {
@@ -376,7 +377,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
         </AnimatePresence>,
         document.body
       )}
-    </div>
+    </nav>
   );
 };
 

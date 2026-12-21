@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { CellId, CellStyle } from '../../types';
 
@@ -12,6 +13,9 @@ interface UseKeyboardShortcutsProps {
   onNavigate: (dir: any, isShift: boolean) => void;
   onEnterOrTabNavigate?: (dir: 'up' | 'down' | 'left' | 'right') => void;
   onJumpToEdge?: (dir: any, isShift: boolean) => void;
+  onJumpHome?: (isShift: boolean) => void;
+  onJumpCtrlHome?: () => void;
+  onJumpCtrlEnd?: () => void;
   onSmartSelectAll?: () => void;
   onSelectColumns?: () => void;
   onSelectRows?: () => void;
@@ -25,6 +29,10 @@ interface UseKeyboardShortcutsProps {
   onOpenFormatDialog?: () => void;
   onToggleStyle?: (key: keyof CellStyle, val: any) => void;
   onFillDirection?: (dir: 'down' | 'up' | 'left' | 'right') => void;
+  onToggleShowFormulas?: () => void;
+  onToggleFilter?: () => void;
+  onOpenNameManager?: () => void;
+  onRecalculateWorkbook?: () => void;
 }
 
 const isFormElement = (target: EventTarget | null): boolean => {
@@ -65,6 +73,9 @@ export const useKeyboardShortcuts = ({
   onNavigate,
   onEnterOrTabNavigate,
   onJumpToEdge,
+  onJumpHome,
+  onJumpCtrlHome,
+  onJumpCtrlEnd,
   onSmartSelectAll,
   onSelectColumns,
   onSelectRows,
@@ -77,10 +88,92 @@ export const useKeyboardShortcuts = ({
   onFindReplace,
   onOpenFormatDialog,
   onToggleStyle,
-  onFillDirection
+  onFillDirection,
+  onToggleShowFormulas,
+  onToggleFilter,
+  onOpenNameManager,
+  onRecalculateWorkbook,
 }: UseKeyboardShortcutsProps) => {
   const shouldIgnoreGridShortcut = (target: EventTarget | null) =>
     isModalOpen || isLiveEditing || isInteractiveOrOverlayTarget(target);
+
+  // Native keydown listener for Excel shortcuts whose keys collide or vary across layouts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key;
+
+      // F9: Calculate Now (allowed even outside grid focus, unless inside modal)
+      if (key === 'F9' && !isModalOpen && !isInteractiveOrOverlayTarget(e.target)) {
+        e.preventDefault();
+        onRecalculateWorkbook?.();
+        return;
+      }
+
+      // Ctrl+F3: Name Manager
+      if (mod && key === 'F3') {
+        if (isModalOpen || isLiveEditing || isFormElement(e.target)) return;
+        e.preventDefault();
+        onOpenNameManager?.();
+        return;
+      }
+
+      if (shouldIgnoreGridShortcut(e.target)) return;
+
+      // Home / Shift+Home / Ctrl+Home / Ctrl+End
+      if (key === 'Home') {
+        e.preventDefault();
+        if (mod) onJumpCtrlHome?.();
+        else onJumpHome?.(e.shiftKey);
+        return;
+      }
+      if (key === 'End' && mod) {
+        e.preventDefault();
+        onJumpCtrlEnd?.();
+        return;
+      }
+
+      // Ctrl+; (Insert Date) and Ctrl+Shift+; (Insert Time)
+      if (mod && (key === ';' || key === ':' || e.code === 'Semicolon')) {
+        if (!activeCell) return;
+        e.preventDefault();
+        const now = new Date();
+        const val = e.shiftKey
+          ? now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          : now.toISOString().slice(0, 10);
+        onCellChange(activeCell, val);
+        return;
+      }
+
+      // Ctrl+` (Toggle Show Formulas)
+      if (mod && !e.shiftKey && (key === '`' || e.code === 'Backquote')) {
+        e.preventDefault();
+        onToggleShowFormulas?.();
+        return;
+      }
+
+      // Ctrl+Shift+L (Toggle Column Filters)
+      if (mod && e.shiftKey && (key.toUpperCase() === 'L' || e.code === 'KeyL')) {
+        e.preventDefault();
+        onToggleFilter?.();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    isModalOpen,
+    isLiveEditing,
+    activeCell,
+    onCellChange,
+    onJumpHome,
+    onJumpCtrlHome,
+    onJumpCtrlEnd,
+    onToggleShowFormulas,
+    onToggleFilter,
+    onOpenNameManager,
+    onRecalculateWorkbook,
+  ]);
 
   // Delete / Backspace
   useHotkeys(

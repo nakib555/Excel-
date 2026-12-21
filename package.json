@@ -5,11 +5,16 @@
   "description": "A high-performance, feature-rich spreadsheet application inspired by Excel.",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
     "build": "vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "lint": "eslint . --quiet"
+    "lint": "eslint . --quiet",
+    "test": "tsx --test utils/*.test.ts",
+    "audit:a11y": "node scripts/audit-a11y.mjs",
+    "audit:lighthouse": "node scripts/audit-lighthouse.mjs",
+    "mcp:devtools": "node scripts/run-mcp.mjs devtools",
+    "mcp:playwright": "node scripts/run-mcp.mjs playwright"
   },
   "dependencies": {
     "@formulajs/formulajs": "^4.4.4",
@@ -34,16 +39,21 @@
     "zustand": "^5.0.10"
   },
   "devDependencies": {
+    "@playwright/mcp": "^0.0.88",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.19",
+    "axe-core": "^4.14.1",
     "babel-plugin-react-compiler": "latest",
+    "chrome-devtools-mcp": "^1.17.0",
+    "chrome-launcher": "^1.2.3",
     "eslint": "^9.9.0",
     "eslint-plugin-react-compiler": "latest",
     "eslint-plugin-react-hooks": "latest",
     "eslint-plugin-react-refresh": "^0.4.9",
     "globals": "^15.9.0",
+    "lighthouse": "^13.9.1",
     "postcss": "^8.4.38",
     "tailwindcss": "^3.4.3",
     "tailwindcss-animate": "^1.0.7",

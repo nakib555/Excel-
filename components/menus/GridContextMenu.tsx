@@ -24,9 +24,17 @@ import {
   Grid as GridIcon,
   LayoutGrid,
   Square,
-  Check
+  Check,
+  Plus,
+  Filter,
+  Tag,
+  ClipboardList,
+  FunctionSquare,
+  Palette,
+  FlipHorizontal2,
 } from 'lucide-react';
 import { MergeExecutionOptions, MergeType } from '../../types';
+import { PasteSpecialMode } from '../../app/handlers/clipboard.handlers';
 import { cn, usePointPosition, useSmartPosition, useOverlayLayer } from '../../utils';
 
 interface GridContextMenuProps {
@@ -45,6 +53,13 @@ interface GridContextMenuProps {
   onCut?: () => void;
   onCopy?: () => void;
   onPaste?: () => void;
+  onPasteSpecial?: (mode: PasteSpecialMode) => void;
+  onInsertRow?: () => void;
+  onInsertColumn?: () => void;
+  onDeleteRow?: () => void;
+  onDeleteColumn?: () => void;
+  onDefineName?: () => void;
+  onFilterByValue?: () => void;
   onClear?: (type?: 'all' | 'formats' | 'contents') => void;
   onOpenFormatCells?: (tab?: string) => void;
   onInsertComment?: () => void;
@@ -115,16 +130,24 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   onCut,
   onCopy,
   onPaste,
+  onPasteSpecial,
+  onInsertRow,
+  onInsertColumn,
+  onDeleteRow,
+  onDeleteColumn,
+  onDefineName,
+  onFilterByValue,
   onClear,
   onOpenFormatCells,
   onInsertComment
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
+  const pasteSpecialBtnRef = useRef<HTMLButtonElement>(null);
   const numberBtnRef = useRef<HTMLButtonElement>(null);
   const alignBtnRef = useRef<HTMLButtonElement>(null);
   const mergeBtnRef = useRef<HTMLButtonElement>(null);
 
-  const [activeSubMenu, setActiveSubMenu] = useState<'number' | 'align' | 'merge' | null>(null);
+  const [activeSubMenu, setActiveSubMenu] = useState<'pasteSpecial' | 'number' | 'align' | 'merge' | null>(null);
   const [isTouchOrCompact, setIsTouchOrCompact] = useState(false);
   const subMenuTimerRef = useRef<number | null>(null);
 
@@ -137,7 +160,7 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
     }
   };
 
-  const openDesktopSubMenu = (sub: 'number' | 'align' | 'merge') => {
+  const openDesktopSubMenu = (sub: 'pasteSpecial' | 'number' | 'align' | 'merge') => {
     clearSubMenuTimer();
     setActiveSubMenu(sub);
   };
@@ -150,8 +173,8 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
   };
 
   const menuPosition = usePointPosition(isOpen, { x, y }, menuRef, {
-    width: 232,
-    height: showMergeControls ? 410 : 340
+    width: 236,
+    height: showMergeControls ? 540 : 470
   });
 
   useEffect(() => {
@@ -225,6 +248,35 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
       window.removeEventListener('wheel', handleWheel);
     };
   }, [isOpen, onClose]);
+
+  const pasteSpecialItems = (
+    <>
+      <div className="px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-slate-400">
+        Paste Special
+      </div>
+      {(
+        [
+          { mode: 'values' as const, label: 'Values Only', icon: <Hash size={13} className="text-blue-600" /> },
+          { mode: 'formulas' as const, label: 'Formulas Only', icon: <FunctionSquare size={13} className="text-emerald-600" /> },
+          { mode: 'formats' as const, label: 'Formatting Only', icon: <Palette size={13} className="text-indigo-600" /> },
+          { mode: 'transpose' as const, label: 'Transpose (Flip)', icon: <FlipHorizontal2 size={13} className="text-amber-600" /> },
+        ] as const
+      ).map((item) => (
+        <button
+          key={item.mode}
+          type="button"
+          onClick={() => {
+            onPasteSpecial?.(item.mode);
+            onClose();
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 cursor-pointer text-left"
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </>
+  );
 
   const numberItems = (
     <>
@@ -490,7 +542,110 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
           </div>
           <span className="text-[10px] text-slate-400 font-mono">Ctrl+V</span>
         </button>
+
+        {onPasteSpecial && (
+          <div
+            className="relative"
+            onMouseEnter={() => { if (!isTouchOrCompact) openDesktopSubMenu('pasteSpecial'); }}
+            onMouseLeave={() => { if (!isTouchOrCompact) scheduleCloseSubMenu(); }}
+          >
+            <button
+              ref={pasteSpecialBtnRef}
+              type="button"
+              onClick={() => {
+                clearSubMenuTimer();
+                setActiveSubMenu((prev) => (prev === 'pasteSpecial' ? null : 'pasteSpecial'));
+              }}
+              className={cn(
+                'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors text-left cursor-pointer',
+                activeSubMenu === 'pasteSpecial' ? 'bg-blue-50 text-blue-900 font-semibold' : 'hover:bg-slate-100 text-slate-700'
+              )}
+            >
+              <div className="flex items-center gap-2.5">
+                <ClipboardList size={13} className="text-blue-600" />
+                <span>Paste Special</span>
+              </div>
+              {isTouchOrCompact ? (
+                <ChevronDown size={12} className={cn('text-slate-400 transition-transform', activeSubMenu === 'pasteSpecial' && 'rotate-180')} />
+              ) : (
+                <ChevronRight size={12} className="text-slate-400" />
+              )}
+            </button>
+
+            <AnimatePresence initial={false}>
+              {isTouchOrCompact && activeSubMenu === 'pasteSpecial' && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: 'auto' }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="pl-3 pr-1 py-1 bg-slate-50 rounded-lg my-1 space-y-0.5 overflow-hidden"
+                >
+                  {pasteSpecialItems}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {!isTouchOrCompact && (
+              <ContextSubmenuPortal
+                isOpen={isOpen && activeSubMenu === 'pasteSpecial'}
+                anchorRef={pasteSpecialBtnRef}
+                onMouseEnter={clearSubMenuTimer}
+                onMouseLeave={scheduleCloseSubMenu}
+              >
+                {pasteSpecialItems}
+              </ContextSubmenuPortal>
+            )}
+          </div>
+        )}
       </div>
+
+      {(onInsertRow || onInsertColumn || onDeleteRow || onDeleteColumn) && (
+        <>
+          <div className="border-t border-slate-100 my-1" />
+          <div className="py-0.5 grid grid-cols-2 gap-0.5 px-0.5">
+            {onInsertRow && (
+              <button
+                type="button"
+                onClick={() => { onInsertRow(); onClose(); }}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 text-[11px] text-left cursor-pointer"
+              >
+                <Plus size={12} className="text-blue-600 shrink-0" />
+                <span>Insert Row</span>
+              </button>
+            )}
+            {onInsertColumn && (
+              <button
+                type="button"
+                onClick={() => { onInsertColumn(); onClose(); }}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 text-slate-700 text-[11px] text-left cursor-pointer"
+              >
+                <Plus size={12} className="text-blue-600 shrink-0" />
+                <span>Insert Col</span>
+              </button>
+            )}
+            {onDeleteRow && (
+              <button
+                type="button"
+                onClick={() => { onDeleteRow(); onClose(); }}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-rose-50 text-rose-700 text-[11px] text-left cursor-pointer"
+              >
+                <Trash2 size={12} className="text-rose-500 shrink-0" />
+                <span>Delete Row</span>
+              </button>
+            )}
+            {onDeleteColumn && (
+              <button
+                type="button"
+                onClick={() => { onDeleteColumn(); onClose(); }}
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-rose-50 text-rose-700 text-[11px] text-left cursor-pointer"
+              >
+                <Trash2 size={12} className="text-rose-500 shrink-0" />
+                <span>Delete Col</span>
+              </button>
+            )}
+          </div>
+        </>
+      )}
 
       {showMergeControls && (
         <>
@@ -692,6 +847,28 @@ const GridContextMenu: React.FC<GridContextMenuProps> = ({
         <MessageSquarePlus size={13} className="text-amber-500" />
         <span>Insert Note / Comment</span>
       </button>
+
+      {onDefineName && (
+        <button
+          type="button"
+          onClick={() => { onDefineName(); onClose(); }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-slate-700 transition-colors text-left cursor-pointer"
+        >
+          <Tag size={13} className="text-blue-600" />
+          <span>Define Name...</span>
+        </button>
+      )}
+
+      {onFilterByValue && (
+        <button
+          type="button"
+          onClick={() => { onFilterByValue(); onClose(); }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 text-slate-700 transition-colors text-left cursor-pointer"
+        >
+          <Filter size={13} className="text-emerald-600" />
+          <span>Filter by Cell Value</span>
+        </button>
+      )}
 
       <button
         type="button"

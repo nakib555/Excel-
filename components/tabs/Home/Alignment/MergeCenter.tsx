@@ -30,8 +30,11 @@ const MergeCenter: React.FC<MergeCenterProps> = ({ onMerge }) => {
                 onToggle={() => setOpen(!open)}
                 contentWidth="w-48"
                 trigger={
-                    <button 
-                        className={`h-6 w-4 flex items-center justify-center rounded-r-md hover:bg-slate-200 transition-colors ${open ? 'bg-slate-200' : ''}`}
+                    <button
+                        type="button"
+                        aria-label="Merge options"
+                        aria-expanded={open}
+                        className={`h-6 w-6 flex items-center justify-center rounded-r-md hover:bg-slate-200 transition-colors ${open ? 'bg-slate-200' : ''}`}
                     >
                         <ChevronDown size={10} className="text-slate-600" />
                     </button>

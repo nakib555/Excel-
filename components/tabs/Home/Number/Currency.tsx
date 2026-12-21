@@ -54,7 +54,10 @@ const Currency: React.FC<CurrencyProps> = ({ currentStyle, onToggleStyle, onOpen
                 onToggle={() => setOpen(!open)}
                 contentWidth="w-64"
                 trigger={
-                    <button 
+                    <button
+                        type="button"
+                        aria-label="More accounting currency formats"
+                        aria-expanded={open}
                         onClick={() => setOpen(!open)}
                         className={`h-6 w-3 flex items-center justify-center rounded-r-md hover:bg-slate-200 transition-colors ${open ? 'bg-slate-200' : ''}`}
                     >

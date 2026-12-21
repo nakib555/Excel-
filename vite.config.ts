@@ -23,9 +23,26 @@ export default defineConfig(({ command }) => ({
   server: {
     host: '0.0.0.0',
     port: 3000,
+    warmup: {
+      clientFiles: ['./index.tsx', './app/AppRoot.tsx', './components/Grid.tsx'],
+    },
     watch: {
       ignored: ['**/.aistudio/**', '**/dist/**', '**/.playwright-cli/**'],
     },
+  },
+  optimizeDeps: {
+    include: [
+      'react',
+      'react-dom',
+      'react-data-grid',
+      'hyperformula',
+      '@formulajs/formulajs',
+      'framer-motion',
+      'lucide-react',
+      'zustand',
+      'zundo',
+      'xlsx',
+    ],
   },
   base: '/',
   resolve: {

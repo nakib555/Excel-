@@ -8,8 +8,37 @@ import {
   ArraySize,
 } from 'hyperformula';
 import * as formulajs from '@formulajs/formulajs';
-import { CellData, CellId } from '../types';
-import { getCellId, parseCellId } from './helpers';
+import { CellData, CellId, NamedRange } from '../types';
+import { expandBoundsWithMerges, getCellId, parseCellId } from './helpers';
+
+export const IMAGE_CELL_MARKER_PREFIX = '__LATTICE_IMAGE__';
+
+export interface ParsedImageCell {
+  url: string;
+  alt: string;
+  sizing: number;
+  width?: number;
+  height?: number;
+}
+
+export const parseImageCellValue = (val: string | undefined | null): ParsedImageCell | null => {
+  if (!val || typeof val !== 'string' || !val.startsWith(IMAGE_CELL_MARKER_PREFIX)) return null;
+  try {
+    const parsed = JSON.parse(val.slice(IMAGE_CELL_MARKER_PREFIX.length));
+    if (parsed && typeof parsed.url === 'string') {
+      return {
+        url: parsed.url,
+        alt: typeof parsed.alt === 'string' ? parsed.alt : '',
+        sizing: typeof parsed.sizing === 'number' ? parsed.sizing : 0,
+        width: typeof parsed.width === 'number' ? parsed.width : undefined,
+        height: typeof parsed.height === 'number' ? parsed.height : undefined,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
 
 const toFlatValues = (arg: unknown): unknown[] => {
   if (arg instanceof SimpleRangeValue) {
@@ -324,15 +353,27 @@ class LatticeExcelPlugin extends FunctionPlugin {
     UNIQUE: {
       method: 'uniqueFn',
       arraySizeMethod: 'uniqueFnArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
         { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
       ],
     },
+    FILTER: {
+      method: 'filterFn',
+      arraySizeMethod: 'filterArraySize',
+      arrayFunction: true,
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.ANY, optionalArg: true },
+      ],
+    },
     SORT: {
       method: 'sortFn',
       arraySizeMethod: 'sortFnArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
@@ -343,6 +384,7 @@ class LatticeExcelPlugin extends FunctionPlugin {
     SORTBY: {
       method: 'sortbyFn',
       arraySizeMethod: 'sortFnArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE },
@@ -374,16 +416,22 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     VSTACK: {
       method: 'vstackFn',
+      arraySizeMethod: 'vstackArraySize',
+      arrayFunction: true,
       parameters: [{ argumentType: FunctionArgumentType.ANY }],
       repeatLastArgs: 1,
     },
     HSTACK: {
       method: 'hstackFn',
+      arraySizeMethod: 'hstackArraySize',
+      arrayFunction: true,
       parameters: [{ argumentType: FunctionArgumentType.ANY }],
       repeatLastArgs: 1,
     },
     TAKE: {
       method: 'takeFn',
+      arraySizeMethod: 'takeArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
@@ -392,6 +440,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     DROP: {
       method: 'dropFn',
+      arraySizeMethod: 'dropArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
@@ -400,6 +450,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     CHOOSECOLS: {
       method: 'chooseColsFn',
+      arraySizeMethod: 'chooseColsArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER },
@@ -408,6 +460,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     CHOOSEROWS: {
       method: 'chooseRowsFn',
+      arraySizeMethod: 'chooseRowsArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER },
@@ -416,6 +470,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     EXPAND: {
       method: 'expandFn',
+      arraySizeMethod: 'expandArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER },
@@ -425,6 +481,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     TOCOL: {
       method: 'tocolFn',
+      arraySizeMethod: 'tocolArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
@@ -433,6 +491,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     TOROW: {
       method: 'torowFn',
+      arraySizeMethod: 'torowArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
@@ -441,6 +501,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     WRAPROWS: {
       method: 'wraprowsFn',
+      arraySizeMethod: 'wraprowsArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER },
@@ -449,10 +511,50 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     WRAPCOLS: {
       method: 'wrapcolsFn',
+      arraySizeMethod: 'wrapcolsArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.NUMBER },
         { argumentType: FunctionArgumentType.ANY, optionalArg: true },
+      ],
+    },
+    GROUPBY: {
+      method: 'groupbyFn',
+      arraySizeMethod: 'groupbyArraySize',
+      arrayFunction: true,
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.ANY },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
+      ],
+    },
+    PIVOTBY: {
+      method: 'pivotbyFn',
+      arraySizeMethod: 'pivotbyArraySize',
+      arrayFunction: true,
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.ANY },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
+      ],
+    },
+    PERCENTOF: {
+      method: 'percentofFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
       ],
     },
 
@@ -495,6 +597,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     TEXTSPLIT: {
       method: 'textsplitFn',
+      arraySizeMethod: 'textsplitArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.STRING },
         { argumentType: FunctionArgumentType.ANY, optionalArg: true },
@@ -503,6 +607,46 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
         { argumentType: FunctionArgumentType.ANY, optionalArg: true },
       ],
+    },
+    REGEXMATCH: {
+      method: 'regexTestFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    REGEXTEST: {
+      method: 'regexTestFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    REGEXREPLACE: {
+      method: 'regexReplaceFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    REGEXEXTRACT: {
+      method: 'regexExtractFn',
+      arraySizeMethod: 'regexExtractArraySize',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ASC: {
+      method: 'ascFn',
+      parameters: [{ argumentType: FunctionArgumentType.STRING }],
     },
     VALUETOTEXT: {
       method: 'valuetotextFn',
@@ -592,6 +736,7 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     'MODE.MULT': {
       method: 'modeMultFn',
+      arraySizeMethod: 'modeMultArraySize',
       parameters: [{ argumentType: FunctionArgumentType.ANY }],
       repeatLastArgs: 1,
     },
@@ -686,6 +831,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     TREND: {
       method: 'trendFn',
+      arraySizeMethod: 'trendArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
@@ -695,6 +842,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     GROWTH: {
       method: 'growthFn',
+      arraySizeMethod: 'trendArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
@@ -704,6 +853,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     LINEST: {
       method: 'linestFn',
+      arraySizeMethod: 'linestArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
@@ -713,6 +864,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     LOGEST: {
       method: 'logestFn',
+      arraySizeMethod: 'linestArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
@@ -734,6 +887,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
     },
     FREQUENCY: {
       method: 'frequencyFn',
+      arraySizeMethod: 'frequencyArraySize',
+      arrayFunction: true,
       parameters: [
         { argumentType: FunctionArgumentType.RANGE },
         { argumentType: FunctionArgumentType.RANGE },
@@ -880,6 +1035,18 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
       ],
     },
+    VDB: {
+      method: 'vdbFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.BOOLEAN, optionalArg: true },
+      ],
+    },
 
     // --- Database ---
     DSUM: {
@@ -979,7 +1146,7 @@ class LatticeExcelPlugin extends FunctionPlugin {
       ],
     },
 
-    // --- Information ---
+    // --- Information, Rich & Functional Placeholders ---
     N: {
       method: 'nFn',
       parameters: [{ argumentType: FunctionArgumentType.ANY }],
@@ -991,6 +1158,74 @@ class LatticeExcelPlugin extends FunctionPlugin {
     'ERROR.TYPE': {
       method: 'errorTypeFn',
       parameters: [{ argumentType: FunctionArgumentType.ANY }],
+    },
+    CELL: {
+      method: 'cellFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.RANGE, optionalArg: true },
+      ],
+    },
+    INFO: {
+      method: 'infoFn',
+      parameters: [{ argumentType: FunctionArgumentType.STRING }],
+    },
+    IMAGE: {
+      method: 'imageFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.STRING, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ISOMITTED: {
+      method: 'isOmittedFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+    },
+    LET: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    LAMBDA: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    MAP: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    REDUCE: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    SCAN: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    BYROW: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    BYCOL: {
+      method: 'passthroughFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    MAKEARRAY: {
+      method: 'passthroughFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.ANY },
+      ],
     },
   };
 
@@ -1228,7 +1463,49 @@ class LatticeExcelPlugin extends FunctionPlugin {
 
   uniqueFnArraySize(ast: any, state: any) {
     if (!ast?.args?.length) return ArraySize.scalar();
-    return this.arraySizeForAst(ast.args[0], state);
+    const s = this.arraySizeForAst(ast.args[0], state);
+    return new ArraySize(Math.max(1, s.width), Math.max(1, s.height), false);
+  }
+
+  filterFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('FILTER'),
+      (range: SimpleRangeValue, include: SimpleRangeValue, ifEmpty?: unknown) => {
+        const m = toMatrixValues(range);
+        const f = toMatrixValues(include);
+        const outRows: any[][] = [];
+        if (f.length === 1 && f[0].length === (m[0]?.length || 0) && m.length > 1) {
+          // Column-wise filter (1 row include across multiple columns)
+          const keepCols: number[] = [];
+          for (let c = 0; c < f[0].length; c++) {
+            const v = f[0][c];
+            if (v === true || (typeof v === 'number' && v !== 0)) keepCols.push(c);
+          }
+          if (keepCols.length === 0) {
+            return (ifEmpty !== undefined ? ifEmpty : new CellError(ErrorType.NA)) as any;
+          }
+          return SimpleRangeValue.onlyValues(m.map((r) => keepCols.map((c) => r[c] as any)));
+        }
+        for (let r = 0; r < m.length; r++) {
+          const flag = f[r]?.[0];
+          if (flag === true || (typeof flag === 'number' && flag !== 0)) {
+            outRows.push(m[r] as any[]);
+          }
+        }
+        if (outRows.length === 0) {
+          return (ifEmpty !== undefined ? ifEmpty : new CellError(ErrorType.NA)) as any;
+        }
+        return SimpleRangeValue.onlyValues(outRows);
+      }
+    );
+  }
+
+  filterArraySize(ast: any, state: any) {
+    if (!ast?.args?.length) return ArraySize.scalar();
+    const s = this.arraySizeForAst(ast.args[0], state);
+    return new ArraySize(Math.max(1, s.width), Math.max(1, s.height), false);
   }
 
   sortFn(ast: any, state: any) {
@@ -1257,7 +1534,8 @@ class LatticeExcelPlugin extends FunctionPlugin {
 
   sortFnArraySize(ast: any, state: any) {
     if (!ast?.args?.length) return ArraySize.scalar();
-    return this.arraySizeForAst(ast.args[0], state);
+    const s = this.arraySizeForAst(ast.args[0], state);
+    return new ArraySize(Math.max(1, s.width), Math.max(1, s.height), false);
   }
 
   sortbyFn(ast: any, state: any) {
@@ -1313,7 +1591,7 @@ class LatticeExcelPlugin extends FunctionPlugin {
   sequenceArraySize(ast: any, _state: any) {
     const r = typeof ast?.args?.[0]?.value === 'number' ? Math.max(1, Math.floor(ast.args[0].value)) : 1;
     const c = typeof ast?.args?.[1]?.value === 'number' ? Math.max(1, Math.floor(ast.args[1].value)) : 1;
-    return new ArraySize(Math.min(200, c), Math.min(5000, r));
+    return new ArraySize(Math.min(200, c), Math.min(5000, r), false);
   }
 
   randarrayFn(ast: any, state: any) {
@@ -1351,11 +1629,25 @@ class LatticeExcelPlugin extends FunctionPlugin {
     });
   }
 
+  vstackArraySize(ast: any, state: any) {
+    const sizes = (ast?.args || []).map((a: any) => this.arraySizeForAst(a, state));
+    const width = Math.max(1, ...sizes.map((s: ArraySize) => s.width));
+    const height = Math.max(1, sizes.reduce((sum: number, s: ArraySize) => sum + s.height, 0));
+    return new ArraySize(width, height, false);
+  }
+
   hstackFn(ast: any, state: any) {
     return this.runFunction(ast.args, state, this.metadata('HSTACK'), (...args: unknown[]) => {
       const matrices = args.map(toMatrixValues);
       return callFjs('HSTACK', ...matrices);
     });
+  }
+
+  hstackArraySize(ast: any, state: any) {
+    const sizes = (ast?.args || []).map((a: any) => this.arraySizeForAst(a, state));
+    const width = Math.max(1, sizes.reduce((sum: number, s: ArraySize) => sum + s.width, 0));
+    const height = Math.max(1, ...sizes.map((s: ArraySize) => s.height));
+    return new ArraySize(width, height, false);
   }
 
   takeFn(ast: any, state: any) {
@@ -1368,6 +1660,15 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  takeArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    const rArg = ast?.args?.[1]?.value;
+    const cArg = ast?.args?.[2]?.value;
+    const height = typeof rArg === 'number' ? Math.max(1, Math.min(src.height, Math.abs(Math.trunc(rArg)))) : Math.max(1, src.height);
+    const width = typeof cArg === 'number' ? Math.max(1, Math.min(src.width, Math.abs(Math.trunc(cArg)))) : Math.max(1, src.width);
+    return new ArraySize(width, height, false);
+  }
+
   dropFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1376,6 +1677,11 @@ class LatticeExcelPlugin extends FunctionPlugin {
       (range: SimpleRangeValue, rows?: number, cols?: number) =>
         callFjs('DROP', toMatrixValues(range), rows, cols)
     );
+  }
+
+  dropArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, src.width), Math.max(1, src.height), false);
   }
 
   chooseColsFn(ast: any, state: any) {
@@ -1388,6 +1694,11 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  chooseColsArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, (ast?.args?.length || 2) - 1), Math.max(1, src.height), false);
+  }
+
   chooseRowsFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1398,6 +1709,11 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  chooseRowsArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, src.width), Math.max(1, (ast?.args?.length || 2) - 1), false);
+  }
+
   expandFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1406,6 +1722,13 @@ class LatticeExcelPlugin extends FunctionPlugin {
       (range: SimpleRangeValue, rows: number, cols?: number, padWith?: unknown) =>
         callFjs('EXPAND', toMatrixValues(range), rows, cols, padWith)
     );
+  }
+
+  expandArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    const r = typeof ast?.args?.[1]?.value === 'number' ? Math.max(src.height, Math.floor(ast.args[1].value)) : src.height;
+    const c = typeof ast?.args?.[2]?.value === 'number' ? Math.max(src.width, Math.floor(ast.args[2].value)) : src.width;
+    return new ArraySize(Math.max(1, c), Math.max(1, r), false);
   }
 
   tocolFn(ast: any, state: any) {
@@ -1441,6 +1764,11 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  tocolArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(1, Math.max(1, src.width * src.height), false);
+  }
+
   torowFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1474,6 +1802,11 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  torowArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, src.width * src.height), 1, false);
+  }
+
   wraprowsFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1494,6 +1827,13 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  wraprowsArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    const wrapCount = typeof ast?.args?.[1]?.value === 'number' ? Math.max(1, Math.floor(ast.args[1].value)) : 1;
+    const total = Math.max(1, src.width * src.height);
+    return new ArraySize(wrapCount, Math.max(1, Math.ceil(total / wrapCount)), false);
+  }
+
   wrapcolsFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1509,6 +1849,222 @@ class LatticeExcelPlugin extends FunctionPlugin {
           out[idx % count][Math.floor(idx / count)] = v;
         });
         return SimpleRangeValue.onlyValues(out as any[][]);
+      }
+    );
+  }
+
+  wrapcolsArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    const wrapCount = typeof ast?.args?.[1]?.value === 'number' ? Math.max(1, Math.floor(ast.args[1].value)) : 1;
+    const total = Math.max(1, src.width * src.height);
+    return new ArraySize(Math.max(1, Math.ceil(total / wrapCount)), wrapCount, false);
+  }
+
+  groupbyFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('GROUPBY'),
+      (
+        rowFields: SimpleRangeValue,
+        values: SimpleRangeValue,
+        aggFn: unknown,
+        fieldHeaders = 0,
+        totalDepth = 1,
+        sortOrder = 1
+      ) => {
+        const rMat = toMatrixValues(rowFields);
+        const vMat = toMatrixValues(values);
+        if (rMat.length === 0 || rMat.length !== vMat.length) return new CellError(ErrorType.VALUE);
+
+        const aggName = String(aggFn ?? 'SUM').toUpperCase();
+        const hasHeaders = fieldHeaders === 1 || fieldHeaders === 3 || (fieldHeaders === 0 && typeof rMat[0]?.[0] === 'string' && typeof vMat[0]?.[0] === 'number' === false);
+        const startIdx = hasHeaders ? 1 : 0;
+
+        const computeAgg = (nums: number[], all: unknown[], totalNums: number[]): number => {
+          if (aggName === 'COUNTA') return all.filter((x) => !isBlankCellVal(x)).length;
+          if (aggName === 'COUNT') return nums.length;
+          if (aggName === 'AVERAGE' || aggName === 'AVG') return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+          if (aggName === 'MIN') return nums.length ? Math.min(...nums) : 0;
+          if (aggName === 'MAX') return nums.length ? Math.max(...nums) : 0;
+          if (aggName === 'MEDIAN') {
+            if (!nums.length) return 0;
+            const s = [...nums].sort((a, b) => a - b);
+            const mid = Math.floor(s.length / 2);
+            return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
+          }
+          if (aggName === 'PERCENTOF') {
+            const grand = totalNums.reduce((a, b) => a + b, 0);
+            return grand !== 0 ? nums.reduce((a, b) => a + b, 0) / grand : 0;
+          }
+          return nums.reduce((a, b) => a + b, 0);
+        };
+
+        const groups = new Map<string, { keys: unknown[]; vals: unknown[][] }>();
+        const colCount = vMat[0]?.length || 1;
+        const allColNums: number[][] = Array.from({ length: colCount }, () => []);
+
+        for (let r = startIdx; r < rMat.length; r++) {
+          const keys = rMat[r];
+          const gKey = JSON.stringify(keys);
+          if (!groups.has(gKey)) {
+            groups.set(gKey, { keys, vals: Array.from({ length: colCount }, () => []) });
+          }
+          const bucket = groups.get(gKey)!;
+          for (let c = 0; c < colCount; c++) {
+            const v = vMat[r][c];
+            bucket.vals[c].push(v);
+            if (typeof v === 'number' && Number.isFinite(v)) allColNums[c].push(v);
+          }
+        }
+
+        const outRows: unknown[][] = [];
+        if (hasHeaders && fieldHeaders !== 2) {
+          outRows.push([...rMat[0], ...vMat[0]]);
+        }
+
+        const entries = Array.from(groups.values());
+        if (sortOrder !== 0) {
+          const dir = sortOrder < 0 ? -1 : 1;
+          entries.sort((a, b) => compareLoose(a.keys[0], b.keys[0]) * dir);
+        }
+
+        for (const entry of entries) {
+          const aggRow = entry.vals.map((colVals, c) => {
+            const nums = colVals.filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+            return computeAgg(nums, colVals, allColNums[c]);
+          });
+          outRows.push([...entry.keys, ...aggRow]);
+        }
+
+        if (totalDepth !== 0) {
+          const totalRow: unknown[] = rMat[0].map((_, idx) => (idx === 0 ? 'Total' : ''));
+          for (let c = 0; c < colCount; c++) {
+            const allColRaw = entries.flatMap((e) => e.vals[c]);
+            totalRow.push(computeAgg(allColNums[c], allColRaw, allColNums[c]));
+          }
+          if (totalDepth < 0) outRows.splice(hasHeaders && fieldHeaders !== 2 ? 1 : 0, 0, totalRow);
+          else outRows.push(totalRow);
+        }
+
+        return SimpleRangeValue.onlyValues(outRows as any[][]);
+      }
+    );
+  }
+
+  groupbyArraySize(ast: any, state: any) {
+    const r = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    const v = ast?.args?.[1] ? this.arraySizeForAst(ast.args[1], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, r.width + v.width), Math.max(1, r.height + 1), false);
+  }
+
+  pivotbyFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('PIVOTBY'),
+      (
+        rowFields: SimpleRangeValue,
+        colFields: SimpleRangeValue,
+        values: SimpleRangeValue,
+        aggFn: unknown,
+        fieldHeaders = 0,
+        rowTotalDepth = 1
+      ) => {
+        const rMat = toMatrixValues(rowFields);
+        const cMat = toMatrixValues(colFields);
+        const vMat = toMatrixValues(values);
+        if (rMat.length === 0 || rMat.length !== cMat.length || rMat.length !== vMat.length) {
+          return new CellError(ErrorType.VALUE);
+        }
+        const aggName = String(aggFn ?? 'SUM').toUpperCase();
+        const hasHeaders = fieldHeaders === 1 || fieldHeaders === 3 || (fieldHeaders === 0 && typeof vMat[0]?.[0] !== 'number');
+        const startIdx = hasHeaders ? 1 : 0;
+
+        const rowKeysList: string[] = [];
+        const colKeysList: string[] = [];
+        const rowLabels = new Map<string, unknown>();
+        const colLabels = new Map<string, unknown>();
+        const cellBuckets = new Map<string, unknown[]>();
+        const allNums: number[] = [];
+
+        for (let i = startIdx; i < rMat.length; i++) {
+          const rk = String(rMat[i][0] ?? '');
+          const ck = String(cMat[i][0] ?? '');
+          if (!rowLabels.has(rk)) {
+            rowLabels.set(rk, rMat[i][0]);
+            rowKeysList.push(rk);
+          }
+          if (!colLabels.has(ck)) {
+            colLabels.set(ck, cMat[i][0]);
+            colKeysList.push(ck);
+          }
+          const cellKey = `${rk}\u0000${ck}`;
+          if (!cellBuckets.has(cellKey)) cellBuckets.set(cellKey, []);
+          const val = vMat[i][0];
+          cellBuckets.get(cellKey)!.push(val);
+          if (typeof val === 'number' && Number.isFinite(val)) allNums.push(val);
+        }
+
+        const aggList = (vals: unknown[]): number => {
+          const nums = vals.filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+          if (aggName === 'COUNTA') return vals.filter((x) => !isBlankCellVal(x)).length;
+          if (aggName === 'COUNT') return nums.length;
+          if (aggName === 'AVERAGE' || aggName === 'AVG') return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+          if (aggName === 'MIN') return nums.length ? Math.min(...nums) : 0;
+          if (aggName === 'MAX') return nums.length ? Math.max(...nums) : 0;
+          if (aggName === 'PERCENTOF') {
+            const grand = allNums.reduce((a, b) => a + b, 0);
+            return grand !== 0 ? nums.reduce((a, b) => a + b, 0) / grand : 0;
+          }
+          return nums.reduce((a, b) => a + b, 0);
+        };
+
+        const headerLabel = hasHeaders ? String(rMat[0][0] ?? '') : '';
+        const headerRow: unknown[] = [headerLabel, ...colKeysList.map((ck) => colLabels.get(ck)), ...(rowTotalDepth !== 0 ? ['Total'] : [])];
+        const outRows: unknown[][] = [headerRow];
+
+        for (const rk of rowKeysList) {
+          const rowValsAll: unknown[] = [];
+          const rowCells = colKeysList.map((ck) => {
+            const bucket = cellBuckets.get(`${rk}\u0000${ck}`) || [];
+            rowValsAll.push(...bucket);
+            return bucket.length ? aggList(bucket) : 0;
+          });
+          if (rowTotalDepth !== 0) rowCells.push(aggList(rowValsAll));
+          outRows.push([rowLabels.get(rk), ...rowCells]);
+        }
+
+        if (rowTotalDepth !== 0) {
+          const totalRow: unknown[] = ['Total'];
+          for (const ck of colKeysList) {
+            const colBucket = rowKeysList.flatMap((rk) => cellBuckets.get(`${rk}\u0000${ck}`) || []);
+            totalRow.push(aggList(colBucket));
+          }
+          totalRow.push(aggList(allNums));
+          outRows.push(totalRow);
+        }
+
+        return SimpleRangeValue.onlyValues(outRows as any[][]);
+      }
+    );
+  }
+
+  pivotbyArraySize(ast: any, state: any) {
+    const r = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(3, r.width + 4), Math.max(2, r.height + 2), false);
+  }
+
+  percentofFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('PERCENTOF'),
+      (subset: SimpleRangeValue, total: SimpleRangeValue) => {
+        const sSum = toNumericFlat([subset]).reduce((a, b) => a + b, 0);
+        const tSum = toNumericFlat([total]).reduce((a, b) => a + b, 0);
+        if (tSum === 0) return new CellError(ErrorType.DIV_BY_ZERO);
+        return sSum / tSum;
       }
     );
   }
@@ -1652,6 +2208,99 @@ class LatticeExcelPlugin extends FunctionPlugin {
         return SimpleRangeValue.onlyValues(padded as any[][]);
       }
     );
+  }
+
+  textsplitArraySize(ast: any, _state: any) {
+    const rawText = typeof ast?.args?.[0]?.value === 'string' ? ast.args[0].value : '';
+    const colDelim = typeof ast?.args?.[1]?.value === 'string' ? ast.args[1].value : '';
+    const rowDelim = typeof ast?.args?.[2]?.value === 'string' ? ast.args[2].value : '';
+    const rows = rowDelim ? rawText.split(rowDelim) : [rawText];
+    const cols = Math.max(1, ...rows.map((r) => (colDelim ? r.split(colDelim).length : 1)));
+    return new ArraySize(cols, Math.max(1, rows.length), false);
+  }
+
+  regexTestFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('REGEXTEST'),
+      (text: string, pattern: string, caseSensitivity = 0) => {
+        try {
+          const rx = new RegExp(String(pattern ?? ''), caseSensitivity === 1 ? 'i' : '');
+          return rx.test(String(text ?? ''));
+        } catch {
+          return new CellError(ErrorType.VALUE);
+        }
+      }
+    );
+  }
+
+  regexReplaceFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('REGEXREPLACE'),
+      (text: string, pattern: string, replacement: string, occurrence = 0, caseSensitivity = 0) => {
+        try {
+          const flags = (occurrence === 0 ? 'g' : '') + (caseSensitivity === 1 ? 'i' : '');
+          const rx = new RegExp(String(pattern ?? ''), flags);
+          const input = String(text ?? '');
+          const rep = String(replacement ?? '');
+          if (occurrence === 0) return input.replace(rx, rep);
+          const matches = Array.from(input.matchAll(new RegExp(String(pattern ?? ''), 'g' + (caseSensitivity === 1 ? 'i' : ''))));
+          if (matches.length === 0) return input;
+          const idx = occurrence > 0 ? occurrence - 1 : matches.length + occurrence;
+          if (idx < 0 || idx >= matches.length) return input;
+          const m = matches[idx];
+          const start = m.index ?? 0;
+          return input.slice(0, start) + m[0].replace(new RegExp(String(pattern ?? ''), caseSensitivity === 1 ? 'i' : ''), rep) + input.slice(start + m[0].length);
+        } catch {
+          return new CellError(ErrorType.VALUE);
+        }
+      }
+    );
+  }
+
+  regexExtractFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('REGEXEXTRACT'),
+      (text: string, pattern: string, returnMode = 0, caseSensitivity = 0) => {
+        try {
+          const input = String(text ?? '');
+          const iFlag = caseSensitivity === 1 ? 'i' : '';
+          if (returnMode === 1) {
+            const matches = Array.from(input.matchAll(new RegExp(String(pattern ?? ''), 'g' + iFlag))).map((m) => m[0]);
+            if (matches.length === 0) return new CellError(ErrorType.NA);
+            return SimpleRangeValue.onlyValues([matches as any[]]);
+          }
+          const rx = new RegExp(String(pattern ?? ''), iFlag);
+          const m = input.match(rx);
+          if (!m) return new CellError(ErrorType.NA);
+          if (returnMode === 2 && m.length > 1) {
+            return SimpleRangeValue.onlyValues([m.slice(1).map((g) => g ?? '') as any[]]);
+          }
+          return m[1] !== undefined && returnMode === 0 && !pattern.includes('(?:') ? (m.length > 1 ? m[1] : m[0]) : m[0];
+        } catch {
+          return new CellError(ErrorType.VALUE);
+        }
+      }
+    );
+  }
+
+  regexExtractArraySize(ast: any, _state: any) {
+    const mode = typeof ast?.args?.[2]?.value === 'number' ? ast.args[2].value : 0;
+    if (mode === 1 || mode === 2) return new ArraySize(8, 1, false);
+    return new ArraySize(1, 1, false);
+  }
+
+  ascFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('ASC'), (text: string) => {
+      return String(text ?? '').replace(/[\uFF01-\uFF5E]/g, (ch) =>
+        String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+      ).replace(/\u3000/g, ' ');
+    });
   }
 
   valuetotextFn(ast: any, state: any) {
@@ -1814,6 +2463,10 @@ class LatticeExcelPlugin extends FunctionPlugin {
     });
   }
 
+  modeMultArraySize(_ast: any, _state: any) {
+    return new ArraySize(1, 4, false);
+  }
+
   percentileIncFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -1968,6 +2621,16 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  trendArraySize(ast: any, state: any) {
+    const target = ast?.args?.[2] ? this.arraySizeForAst(ast.args[2], state) : (ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar());
+    return new ArraySize(Math.max(1, target.width), Math.max(1, target.height), false);
+  }
+
+  linestArraySize(ast: any, _state: any) {
+    const stats = ast?.args?.[3]?.value === true;
+    return new ArraySize(2, stats ? 5 : 1, false);
+  }
+
   logestFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -2013,9 +2676,20 @@ class LatticeExcelPlugin extends FunctionPlugin {
       ast.args,
       state,
       this.metadata('FREQUENCY'),
-      (dataRange: SimpleRangeValue, binsRange: SimpleRangeValue) =>
-        callFjs('FREQUENCY', toNumericFlat([dataRange]), toNumericFlat([binsRange]))
+      (dataRange: SimpleRangeValue, binsRange: SimpleRangeValue) => {
+        const counts = callFjs('FREQUENCY', toNumericFlat([dataRange]), toNumericFlat([binsRange]));
+        if (counts instanceof CellError) return counts;
+        if (Array.isArray(counts)) {
+          return SimpleRangeValue.onlyValues(counts.map((c) => [c]) as any[][]);
+        }
+        return counts;
+      }
     );
+  }
+
+  frequencyArraySize(ast: any, state: any) {
+    const bins = ast?.args?.[1] ? this.arraySizeForAst(ast.args[1], state) : ArraySize.scalar();
+    return new ArraySize(1, Math.max(1, bins.height * bins.width + 1), false);
   }
 
   probFn(ast: any, state: any) {
@@ -2223,6 +2897,60 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  vdbFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('VDB'),
+      (
+        cost: number,
+        salvage: number,
+        life: number,
+        startPeriod: number,
+        endPeriod: number,
+        factor = 2,
+        noSwitch = false
+      ) => {
+        if (
+          cost < 0 ||
+          salvage < 0 ||
+          life <= 0 ||
+          startPeriod < 0 ||
+          endPeriod < startPeriod ||
+          endPeriod > life ||
+          factor <= 0
+        ) {
+          return new CellError(ErrorType.NUM);
+        }
+        if (startPeriod === endPeriod) return 0;
+
+        const depForPeriod = (pIdx: number, currentBook: number): number => {
+          const remainingLife = life - pIdx;
+          if (remainingLife <= 0 || currentBook <= salvage) return 0;
+          const ddb = Math.min(currentBook - salvage, (currentBook * factor) / life);
+          if (noSwitch) return Math.max(0, ddb);
+          const sln = Math.max(0, (currentBook - salvage) / remainingLife);
+          return Math.max(ddb, sln);
+        };
+
+        let book = cost;
+        let totalDep = 0;
+        const maxPeriod = Math.ceil(endPeriod);
+
+        for (let p = 0; p < maxPeriod; p++) {
+          const dep = depForPeriod(p, book);
+          const overlapStart = Math.max(p, startPeriod);
+          const overlapEnd = Math.min(p + 1, endPeriod);
+          if (overlapEnd > overlapStart) {
+            totalDep += dep * (overlapEnd - overlapStart);
+          }
+          book -= dep;
+        }
+        return totalDep;
+      }
+    );
+  }
+
   // --- Database Implementations ---
   dbFn(ast: any, state: any) {
     const fnName = String(ast?.procedureName || 'DSUM').toUpperCase();
@@ -2343,6 +3071,116 @@ class LatticeExcelPlugin extends FunctionPlugin {
     }
     return new CellError(ErrorType.NA);
   }
+
+  cellFn(ast: any, state: any) {
+    const infoRaw = ast?.args?.[0] ? this.evaluateAst(ast.args[0], state) : '';
+    const infoType = String(
+      infoRaw instanceof SimpleRangeValue ? infoRaw.valuesFromTopLeftCorner().flat()[0] ?? '' : infoRaw ?? ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const refAst = ast?.args?.[1];
+    let targetCol = state?.formulaAddress?.col ?? 0;
+    let targetRow = state?.formulaAddress?.row ?? 0;
+
+    if (refAst?.reference) {
+      targetCol = refAst.reference.col ?? targetCol;
+      targetRow = refAst.reference.row ?? targetRow;
+    } else if (refAst?.start) {
+      targetCol = refAst.start.col ?? targetCol;
+      targetRow = refAst.start.row ?? targetRow;
+    }
+
+    const colName = getCellId(targetCol, 0).replace(/[0-9]/g, '');
+    const addressStr = `$${colName}$${targetRow + 1}`;
+
+    if (infoType === 'address') return addressStr;
+    if (infoType === 'col') return targetCol + 1;
+    if (infoType === 'row') return targetRow + 1;
+    if (infoType === 'prefix') return '';
+    if (infoType === 'format') return 'G';
+    if (infoType === 'width') return 11;
+
+    const evaluatedRef = refAst ? this.evaluateAst(refAst, state) : undefined;
+    const val =
+      evaluatedRef instanceof SimpleRangeValue
+        ? evaluatedRef.valuesFromTopLeftCorner().flat()[0]
+        : evaluatedRef;
+
+    if (infoType === 'contents') {
+      if (val === undefined || val === null) return '';
+      return val as any;
+    }
+    if (infoType === 'type') {
+      if (val === undefined || val === null || val === '') return 'b';
+      if (typeof val === 'string') return 'l';
+      return 'v';
+    }
+    if (infoType === 'filename') return 'LatticeWorkbook.xlsx';
+    return new CellError(ErrorType.VALUE);
+  }
+
+  infoFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('INFO'), (typeText: string) => {
+      const key = String(typeText ?? '').trim().toLowerCase();
+      switch (key) {
+        case 'system':
+          return 'pcdos';
+        case 'osversion':
+          return 'Windows (64-bit) NT 10.00';
+        case 'release':
+          return '16.0';
+        case 'recalc':
+          return 'Automatic';
+        case 'numfile':
+          return Math.max(1, hfInstance?.getSheetNames().length || 1);
+        case 'origin':
+          return '$A$1';
+        case 'directory':
+          return '/';
+        default:
+          return new CellError(ErrorType.VALUE);
+      }
+    });
+  }
+
+  imageFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('IMAGE'),
+      (source: string, altText = '', sizing = 0, height?: number, width?: number) => {
+        const url = String(source ?? '').trim();
+        if (!/^https?:\/\//i.test(url) && !/^data:image\//i.test(url)) {
+          return new CellError(ErrorType.VALUE);
+        }
+        return `${IMAGE_CELL_MARKER_PREFIX}${JSON.stringify({
+          url,
+          alt: String(altText ?? ''),
+          sizing: typeof sizing === 'number' && Number.isFinite(sizing) ? sizing : 0,
+          height: typeof height === 'number' && Number.isFinite(height) && height > 0 ? height : undefined,
+          width: typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : undefined,
+        })}`;
+      }
+    );
+  }
+
+  isOmittedFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('ISOMITTED'), (val: unknown) => {
+      return val === '__LATTICE_OMITTED__';
+    });
+  }
+
+  passthroughFn(ast: any, state: any) {
+    const fnName = String(ast?.procedureName || '').toUpperCase();
+    if (fnName === 'LAMBDA') {
+      return new CellError(ErrorType.VALUE);
+    }
+    return this.runFunction(ast.args, state, this.metadata(fnName || 'LET'), (...args: any[]): any => {
+      return args.length > 0 ? args[args.length - 1] : '';
+    });
+  }
 }
 
 const pluginTranslations: Record<string, string> = {};
@@ -2378,13 +3216,116 @@ const sheetIdMap = new Map<string, number>();
 export const getSupportedFormulaNames = (): string[] =>
   hfInstance.getRegisteredFunctionNames().slice().sort();
 
-// --- HELPERS ---
+// --- NAMED RANGES & MODERN EXCEL PREPROCESSOR (LET / LAMBDA / MAP / REDUCE / SCAN / BYROW / BYCOL / MAKEARRAY) ---
+
+let activeNamedRanges: NamedRange[] = [];
+const namedLambdasMap = new Map<string, string>();
+const activeSpillRangesMap = new Map<string, { sheetName: string; endId: CellId }>();
+
+export const setActiveSpillRanges = (
+  sheetName: string,
+  spills: Array<{ originId: CellId; endId: CellId }>
+) => {
+  for (const [k, v] of Array.from(activeSpillRangesMap.entries())) {
+    if (v.sheetName === sheetName) activeSpillRangesMap.delete(k);
+  }
+  for (const s of spills) {
+    activeSpillRangesMap.set(`${sheetName}!${s.originId.toUpperCase()}`, {
+      sheetName,
+      endId: s.endId,
+    });
+  }
+};
+
+export const syncNamedRangesToHF = (
+  namedRanges: NamedRange[],
+  sheets: Array<{ id?: string; name: string; cells: Record<CellId, CellData> }> = []
+) => {
+  activeNamedRanges = Array.isArray(namedRanges) ? namedRanges : [];
+  namedLambdasMap.clear();
+
+  try {
+    const existing = hfInstance.listNamedExpressions();
+    for (const name of existing) {
+      if (name !== 'TRUE' && name !== 'FALSE') {
+        try {
+          hfInstance.removeNamedExpression(name);
+        } catch {
+          // ignore removal errors
+        }
+      }
+    }
+  } catch {
+    // ignore if listNamedExpressions not available
+  }
+
+  for (const nr of activeNamedRanges) {
+    const upperName = nr.name.trim().toUpperCase();
+    if (!upperName || upperName === 'TRUE' || upperName === 'FALSE') continue;
+    const rawRef = nr.ref.trim();
+    if (!rawRef) continue;
+
+    if (/^=?\s*LAMBDA\s*\(/i.test(rawRef)) {
+      const normalizedLambda = rawRef.startsWith('=') ? rawRef.slice(1).trim() : rawRef;
+      namedLambdasMap.set(upperName, normalizedLambda);
+      continue;
+    }
+
+    let expr = rawRef.startsWith('=') ? rawRef : `=${rawRef}`;
+    if (!expr.includes('!') && nr.sheetId) {
+      const targetSheet = sheets.find((s) => s.id === nr.sheetId || s.name === nr.sheetId);
+      if (targetSheet) {
+        const safeSheetName = /^[A-Za-z0-9_]+$/.test(targetSheet.name)
+          ? targetSheet.name
+          : `'${targetSheet.name.replace(/'/g, "''")}'`;
+        const body = expr.slice(1).trim();
+        if (/^\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/i.test(body)) {
+          expr = `=${safeSheetName}!${body}`;
+        }
+      }
+    }
+
+    try {
+      hfInstance.addNamedExpression(upperName, expr);
+    } catch {
+      // ignore invalid named expression syntax
+    }
+  }
+};
+
+const findMatchingParen = (text: string, openIdx: number): number => {
+  let depth = 1;
+  let inQuotes = false;
+  let braceDepth = 0;
+  for (let i = openIdx + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        i++;
+        continue;
+      }
+      inQuotes = !inQuotes;
+    } else if (!inQuotes) {
+      if (ch === '{') braceDepth++;
+      else if (ch === '}' && braceDepth > 0) braceDepth--;
+      else if (braceDepth === 0) {
+        if (ch === '(') depth++;
+        else if (ch === ')') {
+          depth--;
+          if (depth === 0) return i;
+        }
+      }
+    }
+  }
+  return -1;
+};
 
 const splitTopLevelArgs = (inner: string): string[] => {
   if (!inner.trim()) return [];
   const args: string[] = [];
   let current = '';
   let depth = 0;
+  let braceDepth = 0;
   let inQuotes = false;
   for (let i = 0; i < inner.length; i++) {
     const ch = inner[i];
@@ -2399,7 +3340,9 @@ const splitTopLevelArgs = (inner: string): string[] => {
     } else if (!inQuotes) {
       if (ch === '(') depth++;
       else if (ch === ')' && depth > 0) depth--;
-      else if (ch === ',' && depth === 0) {
+      else if (ch === '{') braceDepth++;
+      else if (ch === '}' && braceDepth > 0) braceDepth--;
+      else if (ch === ',' && depth === 0 && braceDepth === 0) {
         args.push(current);
         current = '';
         continue;
@@ -2411,6 +3354,511 @@ const splitTopLevelArgs = (inner: string): string[] => {
   }
   args.push(current);
   return args;
+};
+
+const substituteFormulaIdentifiers = (
+  expr: string,
+  bindings: Record<string, string>
+): string => {
+  const keys = Object.keys(bindings);
+  if (keys.length === 0) return expr;
+
+  const lookup = new Map<string, string>();
+  for (const k of keys) {
+    lookup.set(k.toUpperCase(), bindings[k]);
+  }
+
+  let out = '';
+  let i = 0;
+  let inQuotes = false;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (ch === '"') {
+      if (inQuotes && expr[i + 1] === '"') {
+        out += '""';
+        i += 2;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (!inQuotes && /[A-Za-z_]/.test(ch)) {
+      const prev = i > 0 ? expr[i - 1] : '';
+      if (!/[A-Za-z0-9_.$!]/.test(prev)) {
+        let j = i + 1;
+        while (j < expr.length && /[A-Za-z0-9_.]/.test(expr[j])) j++;
+        const ident = expr.slice(i, j);
+        const afterWs = expr.slice(j).match(/^\s*/)?.[0] || '';
+        const nextChar = expr[j + afterWs.length] || '';
+        const replacement = lookup.get(ident.toUpperCase());
+
+        // Replace identifier unless it is clearly a function invocation (unless it's a bound callable lambda) or sheet qualifier
+        if (replacement !== undefined && nextChar !== '!' && (nextChar !== '(' || /^\s*LAMBDA\s*\(/i.test(replacement))) {
+          const trimmedRep = replacement.trim();
+          const isRangeOrRefOrLiteral =
+            /^(?:(?:'(?:''|[^'])*'|[A-Za-z0-9_]+)!)?\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?$/i.test(trimmedRep) ||
+            /^"(?:[^"]|"")*"$/.test(trimmedRep) ||
+            /^-?\d+(?:\.\d+)?$/.test(trimmedRep) ||
+            /^(?:TRUE|FALSE)$/i.test(trimmedRep) ||
+            (/^\{.*\}$/.test(trimmedRep)) ||
+            (/^\(.*\)$/.test(trimmedRep));
+
+          out += isRangeOrRefOrLiteral ? trimmedRep : `(${trimmedRep})`;
+          i = j;
+          continue;
+        }
+        out += ident;
+        i = j;
+        continue;
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+};
+
+const toExcelLiteral = (val: unknown): string => {
+  if (val === null || val === undefined || val === '') return '""';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '#NUM!';
+    return String(val);
+  }
+  if (typeof val === 'boolean') return val ? 'TRUE' : 'FALSE';
+  if (val instanceof CellError) return val.message || '#VALUE!';
+  if (typeof val === 'object' && val !== null && 'value' in (val as any)) {
+    return String((val as any).value || '#VALUE!');
+  }
+  return `"${String(val).replace(/"/g, '""')}"`;
+};
+
+const matrixToInlineArray = (mat: unknown[][]): string => {
+  if (mat.length === 0) return '""';
+  if (mat.length === 1 && mat[0].length === 1) return toExcelLiteral(mat[0][0]);
+  const rowStrs = mat.map((row) => row.map(toExcelLiteral).join(','));
+  return `{${rowStrs.join(';')}}`;
+};
+
+const parseLambdaDef = (
+  rawLambdaExpr: string
+): { params: string[]; body: string } | null => {
+  const trimmed = rawLambdaExpr.trim();
+  const m = trimmed.match(/^LAMBDA\s*\(/i);
+  if (!m) return null;
+  const openIdx = m[0].length - 1;
+  const closeIdx = findMatchingParen(trimmed, openIdx);
+  if (closeIdx !== trimmed.length - 1) return null;
+  const args = splitTopLevelArgs(trimmed.slice(openIdx + 1, closeIdx));
+  if (args.length < 1) return null;
+  const body = args[args.length - 1].trim();
+  const params = args.slice(0, -1).map((p) => p.trim());
+  return { params, body };
+};
+
+const resolveArraySourceGrid = (
+  expr: string,
+  sheetId: number,
+  depth: number
+): { refsMatrix?: string[][]; valuesMatrix: unknown[][] } => {
+  const trimmed = expr.trim();
+  const rangeMatch = trimmed.match(
+    /^((?:(?:'(?:''|[^'])*'|[A-Za-z0-9_]+)!))?(\$?[A-Z]+\$?\d+):(\$?[A-Z]+\$?\d+)$/i
+  );
+  if (rangeMatch) {
+    const prefix = rangeMatch[1] || '';
+    const start = parseCellId(rangeMatch[2].replace(/\$/g, '').toUpperCase());
+    const end = parseCellId(rangeMatch[3].replace(/\$/g, '').toUpperCase());
+    if (start && end) {
+      const r0 = Math.min(start.row, end.row);
+      const r1 = Math.max(start.row, end.row);
+      const c0 = Math.min(start.col, end.col);
+      const c1 = Math.max(start.col, end.col);
+      const refsMatrix: string[][] = [];
+      for (let r = r0; r <= r1; r++) {
+        const rowRefs: string[] = [];
+        for (let c = c0; c <= c1; c++) {
+          rowRefs.push(`${prefix}${getCellId(c, r)}`);
+        }
+        refsMatrix.push(rowRefs);
+      }
+      const rawRes = hfInstance.calculateFormula(`=${trimmed}`, sheetId);
+      const valuesMatrix = Array.isArray(rawRes)
+        ? (Array.isArray(rawRes[0]) ? (rawRes as unknown[][]) : [rawRes as unknown[]])
+        : [[rawRes]];
+      return { refsMatrix, valuesMatrix };
+    }
+  }
+
+  const singleRef = trimmed.match(/^((?:(?:'(?:''|[^'])*'|[A-Za-z0-9_]+)!))?(\$?[A-Z]+\$?\d+)$/i);
+  if (singleRef) {
+    const rawRes = hfInstance.calculateFormula(`=${trimmed}`, sheetId);
+    const valuesMatrix = Array.isArray(rawRes)
+      ? (Array.isArray(rawRes[0]) ? (rawRes as unknown[][]) : [rawRes as unknown[]])
+      : [[rawRes]];
+    return { refsMatrix: [[trimmed]], valuesMatrix };
+  }
+
+  const prep = preprocessModernExcelFormulas('=' + trimmed, sheetId, depth + 1);
+  const evalRes = hfInstance.calculateFormula(prep, sheetId);
+  if (Array.isArray(evalRes)) {
+    const valuesMatrix = Array.isArray(evalRes[0])
+      ? (evalRes as unknown[][])
+      : (evalRes as unknown[]).map((v) => [v]);
+    return { valuesMatrix };
+  }
+  return { valuesMatrix: [[evalRes]] };
+};
+
+const ETA_AGG_FUNCTIONS = new Set(['SUM', 'AVERAGE', 'AVG', 'COUNT', 'COUNTA', 'MIN', 'MAX', 'MEDIAN', 'PERCENTOF']);
+
+export const preprocessModernExcelFormulas = (
+  formula: string,
+  sheetId: number = 0,
+  depth: number = 0
+): string => {
+  if (!formula.startsWith('=') || depth > 12) return formula;
+
+  // Replace active spill references like B1# or Sheet1!B1#
+  let working = formula;
+  if (working.includes('#')) {
+    const activeSheetName = hfInstance.getSheetName(sheetId) || 'Sheet1';
+    working = working.replace(
+      /(^|[^A-Z0-9_."])((?:(?:'(?:''|[^'])*'|[A-Za-z0-9_]+)!))?(\$?[A-Z]+\$?\d+)#/gi,
+      (full, prefix, sheetPart, cellPart) => {
+        const cleanCell = cellPart.replace(/\$/g, '').toUpperCase();
+        const targetSheet = sheetPart
+          ? sheetPart.slice(0, -1).replace(/^'(.*)'$/, '$1').replace(/''/g, "'")
+          : activeSheetName;
+        const entry = activeSpillRangesMap.get(`${targetSheet}!${cleanCell}`);
+        if (!entry) return full;
+        return `${prefix}${sheetPart || ''}${cleanCell}:${entry.endId}`;
+      }
+    );
+  }
+
+  const quickPattern = /\b(LET|LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|OFFSET|GROUPBY|PIVOTBY)\b/i;
+  const hasNamedLambda = namedLambdasMap.size > 0;
+  if (!quickPattern.test(working) && !hasNamedLambda) {
+    return working;
+  }
+
+  let out = '';
+  let i = 0;
+  let inQuotes = false;
+
+  while (i < working.length) {
+    const ch = working[i];
+    if (ch === '"') {
+      if (inQuotes && working[i + 1] === '"') {
+        out += '""';
+        i += 2;
+        continue;
+      }
+      inQuotes = !inQuotes;
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (!inQuotes && /[A-Za-z_]/.test(ch)) {
+      const prevChar = i > 0 ? working[i - 1] : '';
+      if (!/[A-Za-z0-9_.$]/.test(prevChar)) {
+        const callMatch = working.slice(i).match(/^([A-Za-z_][A-Za-z0-9_.]*)\s*\(/);
+        if (callMatch) {
+          const fnUpper = callMatch[1].toUpperCase();
+          const openIdx = i + callMatch[0].length - 1;
+          const closeIdx = findMatchingParen(working, openIdx);
+
+          if (closeIdx !== -1) {
+            const inner = working.slice(openIdx + 1, closeIdx);
+            const rawArgs = splitTopLevelArgs(inner);
+
+            // 1. Named LAMBDA function call
+            if (namedLambdasMap.has(fnUpper)) {
+              const lambdaExpr = namedLambdasMap.get(fnUpper)!;
+              const expanded = `${lambdaExpr}(${inner})`;
+              const res = preprocessModernExcelFormulas('=' + expanded, sheetId, depth + 1).slice(1);
+              out += res;
+              i = closeIdx + 1;
+              continue;
+            }
+
+            // 2. LET(name1, val1, ..., calc)
+            if (fnUpper === 'LET') {
+              if (rawArgs.length >= 3 && rawArgs.length % 2 === 1) {
+                const env: Record<string, string> = {};
+                for (let k = 0; k < rawArgs.length - 1; k += 2) {
+                  const varName = rawArgs[k].trim();
+                  const boundValRaw = substituteFormulaIdentifiers(rawArgs[k + 1].trim(), env);
+                  const boundVal = preprocessModernExcelFormulas('=' + boundValRaw, sheetId, depth + 1).slice(1);
+                  env[varName] = boundVal;
+                }
+                const calcExpr = substituteFormulaIdentifiers(rawArgs[rawArgs.length - 1].trim(), env);
+                const resolvedCalc = preprocessModernExcelFormulas('=' + calcExpr, sheetId, depth + 1).slice(1);
+                out += resolvedCalc;
+              } else {
+                out += '#VALUE!';
+              }
+              i = closeIdx + 1;
+              continue;
+            }
+
+            // 3. Direct LAMBDA(...)(args...)
+            if (fnUpper === 'LAMBDA') {
+              const afterWs = working.slice(closeIdx + 1).match(/^\s*/)?.[0] || '';
+              const nextParenStart = closeIdx + 1 + afterWs.length;
+              if (working[nextParenStart] === '(') {
+                const invokeClose = findMatchingParen(working, nextParenStart);
+                if (invokeClose !== -1) {
+                  const callArgs = splitTopLevelArgs(working.slice(nextParenStart + 1, invokeClose));
+                  const body = rawArgs[rawArgs.length - 1]?.trim() ?? '';
+                  const params = rawArgs.slice(0, -1).map((p) => p.trim());
+                  if (callArgs.length > params.length) {
+                    out += '#VALUE!';
+                  } else {
+                    const bindings: Record<string, string> = {};
+                    params.forEach((pName, idx) => {
+                      const passed = callArgs[idx]?.trim();
+                      bindings[pName] = passed ? passed : '"__LATTICE_OMITTED__"';
+                    });
+                    const boundBody = substituteFormulaIdentifiers(body, bindings);
+                    const evaluated = preprocessModernExcelFormulas('=' + boundBody, sheetId, depth + 1).slice(1);
+                    out += evaluated;
+                  }
+                  i = invokeClose + 1;
+                  continue;
+                }
+              }
+            }
+
+            // 4. MAP(array1, [array2, ...], lambda)
+            if (fnUpper === 'MAP' && rawArgs.length >= 2) {
+              const lambdaDef = parseLambdaDef(rawArgs[rawArgs.length - 1]);
+              if (lambdaDef && lambdaDef.params.length === rawArgs.length - 1) {
+                const resolvedArrays = rawArgs
+                  .slice(0, -1)
+                  .map((a) => resolveArraySourceGrid(a, sheetId, depth));
+                const maxR = Math.max(...resolvedArrays.map((a) => a.valuesMatrix.length));
+                const maxC = Math.max(...resolvedArrays.map((a) => a.valuesMatrix[0]?.length || 1));
+                const resultGrid: unknown[][] = [];
+
+                for (let r = 0; r < maxR; r++) {
+                  const rowOut: unknown[] = [];
+                  for (let c = 0; c < maxC; c++) {
+                    const bindings: Record<string, string> = {};
+                    let err: CellError | null = null;
+                    for (let k = 0; k < resolvedArrays.length; k++) {
+                      const arr = resolvedArrays[k];
+                      if (r >= arr.valuesMatrix.length || c >= (arr.valuesMatrix[r]?.length || 0)) {
+                        err = new CellError(ErrorType.NA);
+                        break;
+                      }
+                      const pName = lambdaDef.params[k];
+                      bindings[pName] =
+                        arr.refsMatrix?.[r]?.[c] ?? toExcelLiteral(arr.valuesMatrix[r][c]);
+                    }
+                    if (err) {
+                      rowOut.push(err);
+                    } else {
+                      const expr = preprocessModernExcelFormulas(
+                        '=' + substituteFormulaIdentifiers(lambdaDef.body, bindings),
+                        sheetId,
+                        depth + 1
+                      );
+                      rowOut.push(hfInstance.calculateFormula(expr, sheetId));
+                    }
+                  }
+                  resultGrid.push(rowOut);
+                }
+                out += matrixToInlineArray(resultGrid);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 5. REDUCE(initial_value, array, lambda(acc, val))
+            if (fnUpper === 'REDUCE' && rawArgs.length === 3) {
+              const lambdaDef = parseLambdaDef(rawArgs[2]);
+              if (lambdaDef && lambdaDef.params.length === 2) {
+                const initPrep = preprocessModernExcelFormulas('=' + rawArgs[0].trim(), sheetId, depth + 1);
+                let accVal = hfInstance.calculateFormula(initPrep, sheetId);
+                const { refsMatrix, valuesMatrix } = resolveArraySourceGrid(rawArgs[1], sheetId, depth);
+                for (let r = 0; r < valuesMatrix.length; r++) {
+                  for (let c = 0; c < (valuesMatrix[r]?.length || 0); c++) {
+                    const expr = preprocessModernExcelFormulas(
+                      '=' +
+                        substituteFormulaIdentifiers(lambdaDef.body, {
+                          [lambdaDef.params[0]]: toExcelLiteral(accVal),
+                          [lambdaDef.params[1]]: refsMatrix?.[r]?.[c] ?? toExcelLiteral(valuesMatrix[r][c]),
+                        }),
+                      sheetId,
+                      depth + 1
+                    );
+                    accVal = hfInstance.calculateFormula(expr, sheetId);
+                  }
+                }
+                out += Array.isArray(accVal) ? matrixToInlineArray(accVal as unknown[][]) : toExcelLiteral(accVal);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 6. SCAN(initial_value, array, lambda(acc, val))
+            if (fnUpper === 'SCAN' && rawArgs.length === 3) {
+              const lambdaDef = parseLambdaDef(rawArgs[2]);
+              if (lambdaDef && lambdaDef.params.length === 2) {
+                const initPrep = preprocessModernExcelFormulas('=' + rawArgs[0].trim(), sheetId, depth + 1);
+                let accVal = hfInstance.calculateFormula(initPrep, sheetId);
+                const { refsMatrix, valuesMatrix } = resolveArraySourceGrid(rawArgs[1], sheetId, depth);
+                const outGrid: unknown[][] = [];
+                for (let r = 0; r < valuesMatrix.length; r++) {
+                  const rowOut: unknown[] = [];
+                  for (let c = 0; c < (valuesMatrix[r]?.length || 0); c++) {
+                    const expr = preprocessModernExcelFormulas(
+                      '=' +
+                        substituteFormulaIdentifiers(lambdaDef.body, {
+                          [lambdaDef.params[0]]: toExcelLiteral(accVal),
+                          [lambdaDef.params[1]]: refsMatrix?.[r]?.[c] ?? toExcelLiteral(valuesMatrix[r][c]),
+                        }),
+                      sheetId,
+                      depth + 1
+                    );
+                    accVal = hfInstance.calculateFormula(expr, sheetId);
+                    rowOut.push(accVal);
+                  }
+                  outGrid.push(rowOut);
+                }
+                out += matrixToInlineArray(outGrid);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 7. BYROW(array, lambda(row))
+            if (fnUpper === 'BYROW' && rawArgs.length === 2) {
+              const lambdaDef = parseLambdaDef(rawArgs[1]);
+              if (lambdaDef && lambdaDef.params.length === 1) {
+                const { refsMatrix, valuesMatrix } = resolveArraySourceGrid(rawArgs[0], sheetId, depth);
+                const outGrid: unknown[][] = [];
+                for (let r = 0; r < valuesMatrix.length; r++) {
+                  const rowArg = refsMatrix?.[r]?.length
+                    ? refsMatrix[r].length === 1
+                      ? refsMatrix[r][0]
+                      : `${refsMatrix[r][0]}:${refsMatrix[r][refsMatrix[r].length - 1]}`
+                    : matrixToInlineArray([valuesMatrix[r]]);
+                  const expr = preprocessModernExcelFormulas(
+                    '=' + substituteFormulaIdentifiers(lambdaDef.body, { [lambdaDef.params[0]]: rowArg }),
+                    sheetId,
+                    depth + 1
+                  );
+                  const val = hfInstance.calculateFormula(expr, sheetId);
+                  outGrid.push([Array.isArray(val) ? val[0]?.[0] ?? val[0] : val]);
+                }
+                out += matrixToInlineArray(outGrid);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 8. BYCOL(array, lambda(col))
+            if (fnUpper === 'BYCOL' && rawArgs.length === 2) {
+              const lambdaDef = parseLambdaDef(rawArgs[1]);
+              if (lambdaDef && lambdaDef.params.length === 1) {
+                const { refsMatrix, valuesMatrix } = resolveArraySourceGrid(rawArgs[0], sheetId, depth);
+                const colCount = valuesMatrix[0]?.length || 0;
+                const rowOut: unknown[] = [];
+                for (let c = 0; c < colCount; c++) {
+                  const colArg = refsMatrix?.length
+                    ? refsMatrix.length === 1
+                      ? refsMatrix[0][c]
+                      : `${refsMatrix[0][c]}:${refsMatrix[refsMatrix.length - 1][c]}`
+                    : matrixToInlineArray(valuesMatrix.map((row) => [row[c]]));
+                  const expr = preprocessModernExcelFormulas(
+                    '=' + substituteFormulaIdentifiers(lambdaDef.body, { [lambdaDef.params[0]]: colArg }),
+                    sheetId,
+                    depth + 1
+                  );
+                  const val = hfInstance.calculateFormula(expr, sheetId);
+                  rowOut.push(Array.isArray(val) ? val[0]?.[0] ?? val[0] : val);
+                }
+                out += matrixToInlineArray([rowOut]);
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 9. MAKEARRAY(rows, cols, lambda(r, c))
+            if (fnUpper === 'MAKEARRAY' && rawArgs.length === 3) {
+              const lambdaDef = parseLambdaDef(rawArgs[2]);
+              if (lambdaDef && lambdaDef.params.length === 2) {
+                const rCount = Number(
+                  hfInstance.calculateFormula(
+                    preprocessModernExcelFormulas('=' + rawArgs[0].trim(), sheetId, depth + 1),
+                    sheetId
+                  )
+                );
+                const cCount = Number(
+                  hfInstance.calculateFormula(
+                    preprocessModernExcelFormulas('=' + rawArgs[1].trim(), sheetId, depth + 1),
+                    sheetId
+                  )
+                );
+                if (!Number.isFinite(rCount) || !Number.isFinite(cCount) || rCount < 1 || cCount < 1 || rCount * cCount > 2500) {
+                  out += '#VALUE!';
+                } else {
+                  const outGrid: unknown[][] = [];
+                  for (let r = 1; r <= Math.floor(rCount); r++) {
+                    const rowOut: unknown[] = [];
+                    for (let c = 1; c <= Math.floor(cCount); c++) {
+                      const expr = preprocessModernExcelFormulas(
+                        '=' +
+                          substituteFormulaIdentifiers(lambdaDef.body, {
+                            [lambdaDef.params[0]]: String(r),
+                            [lambdaDef.params[1]]: String(c),
+                          }),
+                        sheetId,
+                        depth + 1
+                      );
+                      rowOut.push(hfInstance.calculateFormula(expr, sheetId));
+                    }
+                    outGrid.push(rowOut);
+                  }
+                  out += matrixToInlineArray(outGrid);
+                }
+                i = closeIdx + 1;
+                continue;
+              }
+            }
+
+            // 10. GROUPBY / PIVOTBY eta-lambda keyword normalization (SUM -> "SUM")
+            if ((fnUpper === 'GROUPBY' && rawArgs.length >= 3) || (fnUpper === 'PIVOTBY' && rawArgs.length >= 4)) {
+              const aggIdx = fnUpper === 'GROUPBY' ? 2 : 3;
+              const cand = rawArgs[aggIdx].trim().toUpperCase();
+              if (ETA_AGG_FUNCTIONS.has(cand)) {
+                rawArgs[aggIdx] = `"${cand}"`;
+              }
+              const processedArgs = rawArgs.map((arg) =>
+                preprocessModernExcelFormulas('=' + arg, sheetId, depth + 1).slice(1)
+              );
+              out += `${fnUpper}(${processedArgs.join(',')})`;
+              i = closeIdx + 1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return normalizeOffsetFormulaForHF(out);
 };
 
 const normalizeOffsetFormulaForHF = (formula: string): string => {
@@ -2440,29 +3888,13 @@ const normalizeOffsetFormulaForHF = (formula: string): string => {
         const offsetMatch = rest.match(/^OFFSET\s*\(/i);
         if (offsetMatch) {
           const openIdx = i + offsetMatch[0].length - 1;
-          let depth = 1;
-          let scan = openIdx + 1;
-          let argQuotes = false;
-          while (scan < formula.length && depth > 0) {
-            const c = formula[scan];
-            if (c === '"') {
-              if (argQuotes && formula[scan + 1] === '"') {
-                scan += 2;
-                continue;
-              }
-              argQuotes = !argQuotes;
-            } else if (!argQuotes) {
-              if (c === '(') depth++;
-              else if (c === ')') depth--;
-            }
-            scan++;
-          }
-          if (depth === 0) {
-            const inner = formula.slice(openIdx + 1, scan - 1);
+          const scan = findMatchingParen(formula, openIdx);
+          if (scan !== -1) {
+            const inner = formula.slice(openIdx + 1, scan);
             const rawArgs = splitTopLevelArgs(inner);
             if (rawArgs.length < 3) {
               out += '#VALUE!';
-              i = scan;
+              i = scan + 1;
               continue;
             }
             const normalizedArgs = rawArgs.map((arg) =>
@@ -2491,7 +3923,7 @@ const normalizeOffsetFormulaForHF = (formula: string): string => {
               }
             }
             out += `OFFSET(${normalizedArgs.join(',')})`;
-            i = scan;
+            i = scan + 1;
             continue;
           }
         }
@@ -2505,10 +3937,10 @@ const normalizeOffsetFormulaForHF = (formula: string): string => {
   return out;
 };
 
-const normalizeHfInputValue = (raw: string): string | number | boolean | null => {
+const normalizeHfInputValue = (raw: string, sheetId: number = 0): string | number | boolean | null => {
   const trimmed = raw.trim();
   if (trimmed === '') return null;
-  if (raw.startsWith('=')) return normalizeOffsetFormulaForHF(raw);
+  if (raw.startsWith('=')) return preprocessModernExcelFormulas(raw, sheetId);
   if (trimmed.toUpperCase() === 'TRUE') return true;
   if (trimmed.toUpperCase() === 'FALSE') return false;
   const num = Number(trimmed);
@@ -2632,9 +4064,10 @@ export const syncWorkbookToHyperFormula = (
         }
         const entries = Object.entries(sheet.cells || {});
         for (const [id, cellData] of entries) {
+          if (cellData?.isSpill && !cellData.raw) continue;
           const coords = parseCellId(id);
           if (!coords) continue;
-          const val = normalizeHfInputValue(cellData?.raw ?? '');
+          const val = normalizeHfInputValue(cellData?.raw ?? '', sheetId);
           if (val !== null) {
             hfInstance.setCellContents({ sheet: sheetId, col: coords.col, row: coords.row }, [[val]]);
           }
@@ -2656,7 +4089,7 @@ export const updateCellInHF = (id: string, raw: string, sheetName: string) => {
   if (!coords) return;
 
   try {
-    const val = normalizeHfInputValue(raw);
+    const val = normalizeHfInputValue(raw, sheetId);
 
     if (sheetId === undefined || sheetId === null) {
       console.error(`HF: Invalid sheetId for ${sheetName}`);
@@ -2725,10 +4158,10 @@ export const previewFormulaInHF = (
     }
   }
   const balanced = openCount > 0 ? formula + ')'.repeat(openCount) : formula;
-  const normalized = normalizeOffsetFormulaForHF(balanced);
 
   try {
     const sheetId = getSheetId(sheetName);
+    const normalized = preprocessModernExcelFormulas(balanced, sheetId);
     const result = hfInstance.calculateFormula(normalized, sheetId);
     if (result === undefined || result === null) return { value: '', isError: false };
     if (Array.isArray(result)) {
@@ -2806,3 +4239,414 @@ export const adjustFormulaReferences = (formula: string, rDelta: number, cDelta:
     })
     .join('');
 };
+
+// --- DYNAMIC SPILLING ENGINE ---
+
+const formatHFScalarValue = (val: unknown): string => {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Error) return val.message;
+  if (typeof val === 'boolean') return val ? 'TRUE' : 'FALSE';
+  if (typeof val === 'object' && val !== null && 'value' in (val as any)) {
+    return String((val as any).value);
+  }
+  return String(val);
+};
+
+const DYNAMIC_ARRAY_TRIGGER_RE =
+  /\b(UNIQUE|FILTER|SORT|SORTBY|SEQUENCE|RANDARRAY|VSTACK|HSTACK|TAKE|DROP|CHOOSEROWS|CHOOSECOLS|EXPAND|TOCOL|TOROW|WRAPROWS|WRAPCOLS|TEXTSPLIT|GROUPBY|PIVOTBY|TREND|GROWTH|LINEST|LOGEST|FREQUENCY|REGEXEXTRACT|MODE\.MULT|MAP|SCAN|BYROW|BYCOL|MAKEARRAY|MUNIT)\s*\(/i;
+
+const isDynamicOrInlineArrayFormula = (raw: string): boolean => {
+  if (!raw.startsWith('=')) return false;
+  if (DYNAMIC_ARRAY_TRIGGER_RE.test(raw)) return true;
+  if (/^\s*=\s*\{/.test(raw)) return true;
+  return false;
+};
+
+export const recalculateSheetWithSpills = (
+  cells: Record<CellId, CellData>,
+  sheetName: string,
+  gridSize: { rows: number; cols: number } = { rows: 1000, cols: 100 },
+  merges: Array<string | { startCol: number; startRow: number; endCol: number; endRow: number }> = []
+): Record<CellId, CellData> => {
+  // Normalize string merges ("A1:B2") into coordinate bounds
+  const normalizedMerges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }> = [];
+  for (const m of merges) {
+    if (typeof m === 'string') {
+      const [sPart, ePart] = m.split(':');
+      const s = sPart ? parseCellId(sPart.trim().toUpperCase()) : null;
+      const e = parseCellId((ePart || sPart || '').trim().toUpperCase());
+      if (s && e) {
+        normalizedMerges.push({
+          startCol: Math.min(s.col, e.col),
+          startRow: Math.min(s.row, e.row),
+          endCol: Math.max(s.col, e.col),
+          endRow: Math.max(s.row, e.row),
+        });
+      }
+    } else if (m && typeof m === 'object') {
+      normalizedMerges.push(m);
+    }
+  }
+
+  // 1. Strip previous auto-generated spill cells cleanly
+  const cleaned: Record<CellId, CellData> = {};
+  for (const [id, cell] of Object.entries(cells)) {
+    if (cell.isSpill && !cell.raw) continue;
+    cleaned[id] = cell.isSpill ? { ...cell, isSpill: undefined, spillSource: undefined } : { ...cell };
+  }
+
+  const sheetId = getSheetId(sheetName);
+  setActiveSpillRanges(sheetName, []);
+  syncHyperFormula(cleaned, sheetName);
+
+  const isCellInAnyMerge = (col: number, row: number, onlyMultiCell = false): boolean => {
+    for (const m of normalizedMerges) {
+      const cMin = Math.min(m.startCol, m.endCol);
+      const cMax = Math.max(m.startCol, m.endCol);
+      const rMin = Math.min(m.startRow, m.endRow);
+      const rMax = Math.max(m.startRow, m.endRow);
+      if (onlyMultiCell && cMin === cMax && rMin === rMax) continue;
+      if (col >= cMin && col <= cMax && row >= rMin && row <= rMax) return true;
+    }
+    return false;
+  };
+
+  // Evaluate pass helper so formulas referencing B1# recalculate cleanly after spills resolve
+  const resolveSpillsPass = (workingCells: Record<CellId, CellData>): Record<CellId, CellData> => {
+    const next: Record<CellId, CellData> = { ...workingCells };
+    const newSpillRanges: Array<{ originId: CellId; endId: CellId }> = [];
+    const claimedSpillCells = new Set<CellId>();
+    const resolvedOriginValues = new Map<CellId, string>();
+
+    // Process formulas deterministically in row-major order
+    const formulaIds = Object.keys(next)
+      .filter((id) => {
+        const c = next[id];
+        return c && !c.isSpill && c.raw?.startsWith('=');
+      })
+      .sort((a, b) => {
+        const ca = parseCellId(a);
+        const cb = parseCellId(b);
+        if (!ca || !cb) return 0;
+        return ca.row !== cb.row ? ca.row - cb.row : ca.col - cb.col;
+      });
+
+    for (const originId of formulaIds) {
+      const originCell = next[originId];
+      const originCoords = parseCellId(originId);
+      if (!originCell || !originCoords) continue;
+
+      if (!isDynamicOrInlineArrayFormula(originCell.raw)) continue;
+
+      // Skip volatile RANDARRAY double-eval by reading existing HF spilled matrix if present
+      let matrix: unknown[][] | null = null;
+      if (/\bRANDARRAY\s*\(/i.test(originCell.raw)) {
+        const topVal = hfInstance.getCellValue({ sheet: sheetId, col: originCoords.col, row: originCoords.row });
+        matrix = [[topVal]];
+        // Expand right/down while HF reports matching volatile array neighbors with no raw in cleaned
+        let maxR = originCoords.row;
+        let maxC = originCoords.col;
+        while (maxR + 1 < gridSize.rows && !cleaned[getCellId(originCoords.col, maxR + 1)]?.raw) {
+          const probe = hfInstance.getCellValue({ sheet: sheetId, col: originCoords.col, row: maxR + 1 });
+          if (probe === null || probe === undefined) break;
+          maxR++;
+        }
+        while (maxC + 1 < gridSize.cols && !cleaned[getCellId(maxC + 1, originCoords.row)]?.raw) {
+          const probe = hfInstance.getCellValue({ sheet: sheetId, col: maxC + 1, row: originCoords.row });
+          if (probe === null || probe === undefined) break;
+          maxC++;
+        }
+        if (maxR > originCoords.row || maxC > originCoords.col) {
+          matrix = [];
+          for (let r = originCoords.row; r <= maxR; r++) {
+            const rowArr: unknown[] = [];
+            for (let c = originCoords.col; c <= maxC; c++) {
+              rowArr.push(hfInstance.getCellValue({ sheet: sheetId, col: c, row: r }));
+            }
+            matrix.push(rowArr);
+          }
+        }
+      } else {
+        try {
+          const preprocessed = preprocessModernExcelFormulas(originCell.raw, sheetId);
+          const calcRes = hfInstance.calculateFormula(preprocessed, sheetId);
+          if (Array.isArray(calcRes)) {
+            matrix = Array.isArray(calcRes[0])
+              ? (calcRes as unknown[][])
+              : (calcRes as unknown[]).map((v) => [v]);
+          } else {
+            matrix = [[calcRes]];
+          }
+        } catch {
+          matrix = [[new CellError(ErrorType.VALUE)]];
+        }
+      }
+
+      if (!matrix || matrix.length === 0) continue;
+      const numRows = matrix.length;
+      const numCols = Math.max(1, matrix[0]?.length || 1);
+
+      if (numRows === 1 && numCols === 1) {
+        const val = formatHFScalarValue(matrix[0]?.[0]);
+        next[originId] = { ...originCell, value: val };
+        continue;
+      }
+
+      // Check spill obstructions
+      let blocked = isCellInAnyMerge(originCoords.col, originCoords.row, true);
+      if (!blocked && (originCoords.row + numRows > gridSize.rows || originCoords.col + numCols > gridSize.cols)) {
+        blocked = true;
+      }
+
+      if (!blocked) {
+        for (let r = 0; r < numRows && !blocked; r++) {
+          for (let c = 0; c < numCols; c++) {
+            if (r === 0 && c === 0) continue;
+            const targetId = getCellId(originCoords.col + c, originCoords.row + r);
+            const existing = next[targetId];
+            if (
+              (existing && !existing.isSpill && existing.raw !== undefined && existing.raw !== '') ||
+              claimedSpillCells.has(targetId) ||
+              isCellInAnyMerge(originCoords.col + c, originCoords.row + r, false)
+            ) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (blocked) {
+        next[originId] = { ...originCell, value: '#SPILL!' };
+        continue;
+      }
+
+      // Populate origin and spilled sibling cells
+      const originScalar = formatHFScalarValue(matrix[0][0]);
+      next[originId] = { ...originCell, value: originScalar };
+      resolvedOriginValues.set(originId, originScalar);
+
+      for (let r = 0; r < numRows; r++) {
+        for (let c = 0; c < numCols; c++) {
+          if (r === 0 && c === 0) continue;
+          const targetId = getCellId(originCoords.col + c, originCoords.row + r);
+          const scalar = formatHFScalarValue(matrix[r]?.[c]);
+          claimedSpillCells.add(targetId);
+          next[targetId] = {
+            id: targetId,
+            raw: '',
+            value: scalar,
+            isSpill: true,
+            spillSource: originId,
+          };
+        }
+      }
+
+      const endId = getCellId(originCoords.col + numCols - 1, originCoords.row + numRows - 1);
+      newSpillRanges.push({ originId, endId });
+    }
+
+    setActiveSpillRanges(sheetName, newSpillRanges);
+
+    // Sync spill origin + sibling scalar values into HF so HF doesn't mark array formulas as #SPILL! when siblings are populated
+    hfInstance.batch(() => {
+      for (const [originId, originScalar] of resolvedOriginValues.entries()) {
+        const coords = parseCellId(originId);
+        if (!coords) continue;
+        const val = normalizeHfInputValue(originScalar, sheetId);
+        hfInstance.setCellContents({ sheet: sheetId, col: coords.col, row: coords.row }, [[val]]);
+      }
+
+      for (const spillId of claimedSpillCells) {
+        const coords = parseCellId(spillId);
+        const cell = next[spillId];
+        if (!coords || !cell) continue;
+        const val = normalizeHfInputValue(cell.value ?? '', sheetId);
+        hfInstance.setCellContents({ sheet: sheetId, col: coords.col, row: coords.row }, [[val]]);
+      }
+
+      // Update any cells referencing # ranges
+      for (const id of formulaIds) {
+        const raw = next[id]?.raw || '';
+        if (raw.includes('#')) {
+          const coords = parseCellId(id);
+          if (coords) {
+            const val = normalizeHfInputValue(raw, sheetId);
+            hfInstance.setCellContents({ sheet: sheetId, col: coords.col, row: coords.row }, [[val]]);
+          }
+        }
+      }
+    });
+
+    // Update all non-blocked scalar formula cells
+    for (const id of formulaIds) {
+      const c = next[id];
+      if (!c || c.value === '#SPILL!') continue;
+      if (isDynamicOrInlineArrayFormula(c.raw) && !c.raw.includes('#')) continue;
+      const freshVal = getCellValueFromHF(id, sheetName);
+      next[id] = { ...c, value: freshVal };
+    }
+
+    return next;
+  };
+
+  let resolved = resolveSpillsPass(cleaned);
+  // If any formula uses spill-range `#` operator (e.g. =SUM(B1#) or =SORT(B1#)), run one follow-up pass
+  const hasSpillRef = Object.values(resolved).some((c) => !c.isSpill && c.raw?.startsWith('=') && c.raw.includes('#'));
+  if (hasSpillRef) {
+    resolved = resolveSpillsPass(resolved);
+  }
+
+  return resolved;
+};
+
+// --- FORMULA AUDITING UTILITIES ---
+
+export const traceFormulaPrecedents = (
+  formula: string,
+  _cells?: Record<CellId, CellData>
+): {
+  cells: CellId[];
+  ranges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }>;
+} => {
+  if (!formula || !formula.startsWith('=')) return { cells: [], ranges: [] };
+
+  // Strip quoted strings so text inside quotes is never treated as cell refs
+  const unquoted = formula.replace(/"(?:[^"]|"")*"/g, '""');
+  const rangeSet = new Map<string, { startCol: number; startRow: number; endCol: number; endRow: number }>();
+  const singleSet = new Set<CellId>();
+
+  // Match ranges like A1:B5 (ignoring cross-sheet Sheet2!A1:B5 for local grid overlay)
+  const rangeRe = /(^|[^A-Z0-9_!])(\$?[A-Z]+\$?\d+):(\$?[A-Z]+\$?\d+)(?![A-Z0-9_(])/gi;
+  let masked = unquoted;
+  let m: RegExpExecArray | null;
+  while ((m = rangeRe.exec(unquoted)) !== null) {
+    const start = parseCellId(m[2].replace(/\$/g, '').toUpperCase());
+    const end = parseCellId(m[3].replace(/\$/g, '').toUpperCase());
+    if (start && end) {
+      const startCol = Math.min(start.col, end.col);
+      const endCol = Math.max(start.col, end.col);
+      const startRow = Math.min(start.row, end.row);
+      const endRow = Math.max(start.row, end.row);
+      const key = `${startCol},${startRow},${endCol},${endRow}`;
+      rangeSet.set(key, { startCol, startRow, endCol, endRow });
+    }
+    masked = masked.replace(m[0], ' '.repeat(m[0].length));
+  }
+
+  const cellRe = /(^|[^A-Z0-9_!])(\$?[A-Z]+\$?\d+)(?![A-Z0-9_(])/gi;
+  while ((m = cellRe.exec(masked)) !== null) {
+    const clean = m[2].replace(/\$/g, '').toUpperCase();
+    if (parseCellId(clean)) singleSet.add(clean);
+  }
+
+  return {
+    cells: Array.from(singleSet),
+    ranges: Array.from(rangeSet.values()),
+  };
+};
+
+export const traceFormulaDependents = (
+  targetCellId: CellId,
+  cells: Record<CellId, CellData>
+): CellId[] => {
+  const coords = parseCellId(targetCellId.toUpperCase());
+  if (!coords) return [];
+  const normTarget = targetCellId.toUpperCase();
+  const dependents: CellId[] = [];
+
+  for (const [id, cell] of Object.entries(cells)) {
+    if (!cell?.raw?.startsWith('=')) continue;
+    if (id.toUpperCase() === normTarget) continue;
+    const { cells: directCells, ranges } = traceFormulaPrecedents(cell.raw, cells);
+    if (directCells.includes(normTarget)) {
+      dependents.push(id);
+      continue;
+    }
+    const inRange = ranges.some(
+      (r) => coords.col >= r.startCol && coords.col <= r.endCol && coords.row >= r.startRow && coords.row <= r.endRow
+    );
+    if (inRange) {
+      dependents.push(id);
+    }
+  }
+
+  return dependents;
+};
+
+export interface FormulaEvalStep {
+  expression: string;
+  highlightStart: number;
+  highlightEnd: number;
+  evaluated: string;
+}
+
+export const evaluateFormulaSteps = (
+  formula: string,
+  _cells: Record<CellId, CellData>,
+  sheetName: string = 'Sheet1'
+): FormulaEvalStep[] => {
+  if (!formula || !formula.startsWith('=')) return [];
+  const sheetId = getSheetId(sheetName);
+  const steps: FormulaEvalStep[] = [];
+  let current = preprocessModernExcelFormulas(formula, sheetId);
+
+  for (let iter = 0; iter < 15; iter++) {
+    // Find innermost function call `FN(...)` without nested `(` inside
+    const innerFnMatch = current.match(/([A-Z_][A-Z0-9_.]*)\(([^()"]*?(?:"(?:[^"]|"")*"[^()"]*?)*)\)/i);
+    if (innerFnMatch && innerFnMatch.index !== undefined) {
+      const subExpr = innerFnMatch[0];
+      const start = innerFnMatch.index;
+      const end = start + subExpr.length;
+      const res = hfInstance.calculateFormula('=' + subExpr, sheetId);
+      const valStr = Array.isArray(res)
+        ? matrixToInlineArray(Array.isArray(res[0]) ? (res as unknown[][]) : [res as unknown[]])
+        : toExcelLiteral(res);
+      steps.push({
+        expression: current,
+        highlightStart: start,
+        highlightEnd: end,
+        evaluated: Array.isArray(res) ? valStr : formatHFScalarValue(res),
+      });
+      current = current.slice(0, start) + valStr + current.slice(end);
+      if (current === '=' + valStr) break;
+      continue;
+    }
+
+    // Next check standalone cell/range references inside current expression
+    const refMatch = current.match(/([A-Z]+\d+(?::[A-Z]+\d+)?)/i);
+    if (refMatch && refMatch.index !== undefined) {
+      const subExpr = refMatch[1];
+      const start = refMatch.index;
+      const end = start + subExpr.length;
+      const res = hfInstance.calculateFormula('=' + subExpr, sheetId);
+      const literal = Array.isArray(res)
+        ? matrixToInlineArray(Array.isArray(res[0]) ? (res as unknown[][]) : [res as unknown[]])
+        : toExcelLiteral(res);
+      steps.push({
+        expression: current,
+        highlightStart: start,
+        highlightEnd: end,
+        evaluated: Array.isArray(res) ? literal : formatHFScalarValue(res),
+      });
+      current = current.slice(0, start) + literal + current.slice(end);
+      continue;
+    }
+
+    // Final full expression evaluation
+    const finalRes = hfInstance.calculateFormula(current, sheetId);
+    const finalStr = Array.isArray(finalRes)
+      ? matrixToInlineArray(Array.isArray(finalRes[0]) ? (finalRes as unknown[][]) : [finalRes as unknown[]])
+      : formatHFScalarValue(finalRes);
+    steps.push({
+      expression: current,
+      highlightStart: 1,
+      highlightEnd: current.length,
+      evaluated: finalStr,
+    });
+    break;
+  }
+
+  return steps;
+};
+

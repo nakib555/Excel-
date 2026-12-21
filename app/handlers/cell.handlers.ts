@@ -4,7 +4,7 @@ import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteri
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
-    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor,
+    renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, recalculateSheetWithSpills, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor,
     resolveMergeMasterId, expandBoundsWithMerges, computeAutoFillPatches, AutoFillMode,
     countDiscardableMergeCells, applyMergeToSheet, isCellLockedOnProtectedSheet
 } from '../../utils';
@@ -12,16 +12,17 @@ import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constan
 
 const STRICT_NUMERIC_DISPLAY_RE = /^[\s$€£¥+-]?\d[\d,]*(?:\.\d+)?%?$/;
 
-const recalculateSheetFormulas = (nextCells: Record<CellId, CellData>, sheetName: string) => {
-    Object.keys(nextCells).forEach(cid => {
-        const cell = nextCells[cid];
-        if (cell?.raw?.startsWith('=')) {
-            nextCells[cid] = {
-                ...cell,
-                value: getCellValueFromHF(cid, sheetName)
-            };
-        }
-    });
+const recalculateSheetFormulas = (
+    nextCells: Record<CellId, CellData>,
+    sheetName: string,
+    gridSize: { rows: number; cols: number } = { rows: 1000, cols: 100 },
+    merges: Array<string | { startCol: number; startRow: number; endCol: number; endRow: number }> = []
+) => {
+    const resolved = recalculateSheetWithSpills(nextCells, sheetName, gridSize, merges);
+    for (const k of Object.keys(nextCells)) {
+        if (!(k in resolved)) delete nextCells[k];
+    }
+    Object.assign(nextCells, resolved);
 };
 
 const sanitizeLinkInputUrl = (rawUrl: string): { valid: boolean; normalized: string } => {
@@ -110,16 +111,18 @@ export const useCellHandlers = ({
                 nextCells[id] = {
                     ...(nextCells[id] || { id }),
                     raw: rawValue,
-                    value: calculatedValue 
+                    value: calculatedValue,
+                    isSpill: undefined,
+                    spillSource: undefined
                 } as CellData;
             }
 
-            recalculateSheetFormulas(nextCells, activeSheetName);
+            recalculateSheetFormulas(nextCells, activeSheetName, gridSize, sheet.merges || []);
 
             return { ...sheet, cells: nextCells, rowHeights: nextRowHeights, columnWidths: nextColWidths };
         }));
         return true;
-    }, [activeSheetId, activeSheetName, validations, setSheets, onNotify]);
+    }, [activeSheetId, activeSheetName, validations, gridSize, setSheets, onNotify]);
 
     const handleCellClick = useCallback((id: CellId, isShift: boolean) => {
         setSheets(prevSheets => prevSheets.map(sheet => {
@@ -1330,7 +1333,7 @@ export const useCellHandlers = ({
         onNotify?.(safeUrl ? `Link attached to ${activeCell}` : `Link removed from ${activeCell}`, 'success');
     }, [activeCell, cells, activeSheetId, setSheets, onPrompt, onNotify]);
 
-    const handleSelectSpecial = useCallback((type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks') => {
+    const handleSelectSpecial = useCallback((type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks' | 'errors') => {
         const matchedIds: string[] = [];
 
         if (type === 'validation') {
@@ -1345,10 +1348,12 @@ export const useCellHandlers = ({
             });
         } else {
             Object.values(cells).forEach((cell: CellData) => {
+                const valStr = String(cell.value ?? '');
                 if (type === 'formulas' && cell.raw?.startsWith('=')) matchedIds.push(cell.id);
                 else if (type === 'comments' && cell.comment) matchedIds.push(cell.id);
                 else if (type === 'constants' && cell.raw && !cell.raw.startsWith('=')) matchedIds.push(cell.id);
                 else if (type === 'conditional' && cell.styleId) matchedIds.push(cell.id);
+                else if (type === 'errors' && /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|SPILL!|CALC!|ERR)/i.test(valStr)) matchedIds.push(cell.id);
             });
         }
 
@@ -1668,6 +1673,34 @@ export const useCellHandlers = ({
         onNotify?.(`Added ${sparkType} sparkline to ${targetId}.`, 'success');
     }, [activeCell, selectionRange, activeSheetId, setSheets, onPrompt, onNotify]);
 
+    const handleSetFreezePanes = useCallback((rows: number, cols: number) => {
+        const safeRows = Math.max(0, Math.min(20, Math.floor(rows)));
+        const safeCols = Math.max(0, Math.min(12, Math.floor(cols)));
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            return {
+                ...sheet,
+                freezePanes: { rows: safeRows, cols: safeCols }
+            };
+        }));
+        if (safeRows === 0 && safeCols === 0) {
+            onNotify?.('Unfroze all panes.', 'info');
+        } else {
+            onNotify?.(`Frozen ${safeRows} row${safeRows === 1 ? '' : 's'} & ${safeCols} column${safeCols === 1 ? '' : 's'}.`, 'success');
+        }
+    }, [activeSheetId, setSheets, onNotify]);
+
+    const handleRecalculateWorkbook = useCallback(() => {
+        setSheets(prev => {
+            syncWorkbookToHyperFormula(prev, { clearRemovedSheets: true, clearSheetContents: true });
+            return prev.map(sheet => ({
+                ...sheet,
+                cells: recalculateSheetWithSpills(sheet.cells || {}, sheet.name, gridSize, sheet.merges || [])
+            }));
+        });
+        onNotify?.('Workbook formulas recalculated.', 'success');
+    }, [gridSize, setSheets, onNotify]);
+
     return {
         handleCellChange,
         handleCellClick,
@@ -1711,6 +1744,8 @@ export const useCellHandlers = ({
         handleInsertChart,
         handleUpdateChart,
         handleDeleteChart,
-        handleInsertSparkline
+        handleInsertSparkline,
+        handleSetFreezePanes,
+        handleRecalculateWorkbook
     };
 };

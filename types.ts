@@ -132,6 +132,15 @@ export interface CellData {
   filterButton?: boolean; // If true, renders a filter dropdown button
   link?: string;    // URL if the cell is a hyperlink
   comment?: string; // Comment text
+  isSpill?: boolean; // True when populated by a neighboring dynamic array formula
+  spillSource?: CellId; // Origin cell ID owning this spilled value
+}
+
+export interface NamedRange {
+  name: string;
+  ref: string;      // e.g. "A1:B10", "'Sheet 1'!$A$1:$B$10", or "=LAMBDA(x, x*2)"
+  sheetId?: string; // Undefined means workbook-scoped
+  comment?: string;
 }
 
 export type ValidationType = 'list' | 'whole' | 'decimal' | 'date' | 'time' | 'textLength' | 'custom';
@@ -230,6 +239,7 @@ export interface Sheet {
   charts?: SheetChart[];
   tabColor?: string;
   isProtected?: boolean;
+  freezePanes?: { rows: number; cols: number };
 }
 
 export interface Revision {

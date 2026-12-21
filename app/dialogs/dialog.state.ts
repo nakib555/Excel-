@@ -13,6 +13,9 @@ export const useDialogState = () => {
   const [findReplaceState, setFindReplaceState] = useState<{ open: boolean, mode: 'find' | 'replace' | 'goto' }>({ open: false, mode: 'find' });
   const [dataValidationState, setDataValidationState] = useState<{ isOpen: boolean, rule: ValidationRule | null, cellId: string | null }>({ isOpen: false, rule: null, cellId: null });
   const [commentDialogState, setCommentDialogState] = useState<{ isOpen: boolean, cellId: string | null, initialText: string }>({ isOpen: false, cellId: null, initialText: '' });
+  const [showNameManager, setShowNameManager] = useState(false);
+  const [nameManagerCreateMode, setNameManagerCreateMode] = useState(false);
+  const [showEvaluateFormula, setShowEvaluateFormula] = useState(false);
 
   const handleOpenFormatDialog = (tab?: string) => { 
       setFormatDialogTab(tab || 'Number'); 
@@ -30,6 +33,9 @@ export const useDialogState = () => {
     findReplaceState, setFindReplaceState,
     dataValidationState, setDataValidationState,
     commentDialogState, setCommentDialogState,
+    showNameManager, setShowNameManager,
+    nameManagerCreateMode, setNameManagerCreateMode,
+    showEvaluateFormula, setShowEvaluateFormula,
     handleOpenFormatDialog
   };
 };

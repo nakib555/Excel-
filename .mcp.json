@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "node",
+      "args": ["scripts/run-mcp.mjs", "devtools"]
+    },
+    "playwright": {
+      "command": "node",
+      "args": ["scripts/run-mcp.mjs", "playwright"]
+    }
+  }
+}

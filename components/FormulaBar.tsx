@@ -11,7 +11,9 @@ import {
   AlertTriangle,
   Lock,
   Plus,
+  Tag,
 } from 'lucide-react';
+import { NamedRange } from '../types';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import {
@@ -74,6 +76,8 @@ interface FormulaBarProps {
   isCellLocked?: boolean;
   isFormulaHidden?: boolean;
   onBlockedProtectedCell?: () => void;
+  namedRanges?: NamedRange[];
+  openFunctionMenuSignal?: number;
 }
 
 const OPERATOR_KEYS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
@@ -107,10 +111,14 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   isCellLocked = false,
   isFormulaHidden = false,
   onBlockedProtectedCell,
+  namedRanges = [],
+  openFunctionMenuSignal = 0,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const nameBoxRef = useRef<HTMLInputElement>(null);
+  const nameDropdownTriggerRef = useRef<HTMLButtonElement>(null);
+  const nameDropdownRef = useRef<HTMLDivElement>(null);
   const functionButtonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const lockButtonRef = useRef<HTMLButtonElement>(null);
@@ -135,6 +143,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
   const [isExpanded, setIsExpanded] = useState(false);
   const [showExpandedFunctions, setShowExpandedFunctions] = useState(true);
   const [showFunctionMenu, setShowFunctionMenu] = useState(false);
+  const [showNameDropdown, setShowNameDropdown] = useState(false);
   const [showLockMenu, setShowLockMenu] = useState(false);
   const [pickMode, setPickMode] = useState<FormulaPickMode>('replace');
   const [isMobileFocused, setIsMobileFocused] = useState(false);
@@ -156,6 +165,33 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     fixedWidth: 228,
     maxHeightCap: 290,
   });
+  const nameMenuPosition = useSmartPosition(showNameDropdown, nameDropdownTriggerRef, nameDropdownRef, {
+    fixedWidth: 240,
+    maxHeightCap: 280,
+  });
+
+  useEffect(() => {
+    if (openFunctionMenuSignal > 0) {
+      setShowFunctionMenu(true);
+    }
+  }, [openFunctionMenuSignal]);
+
+  useEffect(() => {
+    if (!showNameDropdown) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        nameDropdownRef.current &&
+        !nameDropdownRef.current.contains(target) &&
+        nameDropdownTriggerRef.current &&
+        !nameDropdownTriggerRef.current.contains(target)
+      ) {
+        setShowNameDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showNameDropdown]);
 
   const isBlockedByOtherOwner = Boolean(
     externalLiveEdit &&
@@ -213,6 +249,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
       setInitialCellValue(value);
       setLocalDraft(value);
       setIsEditingLocal(false);
+      setIsMobileFocused(false);
       setShowLockMenu(false);
       setPickMode('replace');
       setCursorPos(value.length);
@@ -558,6 +595,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     setSuggestions([]);
     setShowLockMenu(false);
     setIsEditingLocal(false);
+    setIsMobileFocused(false);
     setShowGuardHighlight(false);
     setLocalDraft(normalized);
     setInitialCellValue(normalized);
@@ -585,6 +623,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     const revertTarget = initialCellValue;
     setLocalDraft(revertTarget);
     setIsEditingLocal(false);
+    setIsMobileFocused(false);
     setShowLockMenu(false);
     setShowGuardHighlight(false);
     setSuggestions([]);
@@ -798,7 +837,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
 
   const submitNameBox = () => {
     if (nameBoxValue.trim()) {
-      onNameBoxSubmit(nameBoxValue.toUpperCase());
+      onNameBoxSubmit(nameBoxValue.trim());
       nameBoxRef.current?.blur();
       const gridEl = document.querySelector('[role="grid"]') as HTMLElement | null;
       gridEl?.focus({ preventScroll: true });
@@ -921,23 +960,24 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
     : 8;
 
   return (
-    <div className="relative border-b border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] z-30 transition-all">
+    <section aria-label="Formula bar" className="relative border-b border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] z-30 transition-all">
       {/* Compact Primary Formula Bar Row */}
       <div className="flex items-center px-2 md:px-4 h-9 md:h-10 gap-1.5 md:gap-3">
         {/* Name Box */}
-        <Tooltip content="Name Box — type a cell or range (e.g. D25 or B2:D10) and press Enter">
+        <Tooltip content="Name Box — type a cell, range, or Named Range (e.g. D25 or TaxRate) and press Enter">
           <div className="relative group flex items-center flex-shrink-0">
             <input
               ref={nameBoxRef}
               type="text"
-              aria-label="Cell reference"
+              aria-label="Cell reference or named range"
               className={cn(
-                'h-7 bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] rounded-md text-[12px] font-semibold text-[var(--lt-text-primary)] font-mono tabular-nums hover:border-[var(--lt-border-strong)] focus:bg-[var(--lt-bg-surface)] focus:border-[var(--lt-accent)] focus:ring-1 focus:ring-[var(--lt-accent)] outline-none transition-all pl-2 pr-5 text-center uppercase placeholder:text-[var(--lt-text-muted)]',
+                'h-7 bg-[var(--lt-bg-subtle)] border border-[var(--lt-border)] rounded-md text-[12px] font-semibold text-[var(--lt-text-primary)] font-mono tabular-nums hover:border-[var(--lt-border-strong)] focus:bg-[var(--lt-bg-surface)] focus:border-[var(--lt-accent)] focus:ring-1 focus:ring-[var(--lt-accent)] outline-none transition-all pl-2 text-center placeholder:text-[var(--lt-text-muted)]',
+                namedRanges.length > 0 ? 'pr-11' : 'pr-7',
                 nameBoxValue.length > 7
-                  ? 'w-[116px] md:w-36'
+                  ? 'w-[124px] md:w-40'
                   : nameBoxValue.length > 4
-                  ? 'w-[96px] md:w-32'
-                  : 'w-[82px] md:w-28'
+                  ? 'w-[104px] md:w-34'
+                  : 'w-[88px] md:w-28'
               )}
               value={nameBoxValue}
               onMouseDown={(e) => {
@@ -958,15 +998,79 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               }}
               placeholder={selectedCell || 'A1'}
             />
+            {namedRanges.length > 0 && (
+              <button
+                ref={nameDropdownTriggerRef}
+                type="button"
+                aria-label="Show defined names"
+                aria-expanded={showNameDropdown}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setShowNameDropdown((p) => !p)}
+                className="absolute right-7 top-0.5 bottom-0.5 w-4 flex items-center justify-center text-[var(--lt-text-muted)] hover:text-[var(--lt-accent-text)] rounded transition-colors z-10 cursor-pointer"
+                title="Select Named Range"
+              >
+                <ChevronDown size={11} />
+              </button>
+            )}
             <TooltipBtn
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onClick={submitNameBox}
               aria-label="Jump to cell"
-              className="absolute right-0.5 top-0.5 bottom-0.5 w-5 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors z-10 cursor-pointer"
+              className="absolute right-0.5 top-0.5 bottom-0.5 w-6 flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-colors z-10 cursor-pointer"
               title="Jump to cell"
             >
               <ChevronRight size={13} strokeWidth={2.5} />
             </TooltipBtn>
+
+            {typeof document !== 'undefined' &&
+              createPortal(
+                <AnimatePresence>
+                  {showNameDropdown && nameMenuPosition && (
+                    <motion.div
+                      ref={nameDropdownRef}
+                      data-dropdown-portal="true"
+                      initial={{ opacity: 0, y: nameMenuPosition.placement === 'bottom' ? -4 : 4, scale: 0.96 }}
+                      animate={nameMenuPosition.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
+                      exit={{ opacity: 0, y: nameMenuPosition.placement === 'bottom' ? -4 : 4, scale: 0.96 }}
+                      transition={{ duration: 0.14 }}
+                      className="fixed bg-[var(--lt-bg-elevated)] border border-[var(--lt-border)] shadow-2xl rounded-xl z-[2000] py-1.5 overflow-y-auto ring-1 ring-black/5"
+                      style={{
+                        top: nameMenuPosition.top,
+                        bottom: nameMenuPosition.bottom,
+                        left: nameMenuPosition.left,
+                        width: nameMenuPosition.width,
+                        maxHeight: Math.min(280, nameMenuPosition.maxHeight),
+                        transformOrigin: nameMenuPosition.transformOrigin,
+                        pointerEvents: nameMenuPosition.ready ? 'auto' : 'none',
+                      }}
+                    >
+                      <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--lt-text-muted)]">
+                        Defined Names ({namedRanges.length})
+                      </div>
+                      {namedRanges.map((nr, idx) => (
+                        <button
+                          key={`${nr.sheetId || 'global'}-${nr.name}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setShowNameDropdown(false);
+                            onNameBoxSubmit(nr.name);
+                          }}
+                          className="w-full px-3 py-1.5 text-left flex items-center justify-between gap-2 text-xs text-[var(--lt-text-primary)] hover:bg-[var(--lt-accent-soft)] hover:text-[var(--lt-accent-text)] transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5 font-mono font-semibold truncate">
+                            <Tag size={11} className="shrink-0 opacity-75" />
+                            <span className="truncate">{nr.name}</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-[var(--lt-text-muted)] truncate max-w-[90px]">
+                            {nr.ref}
+                          </span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>,
+                document.body
+              )}
           </div>
         </Tooltip>
         <div className="hidden md:block w-[1px] h-5 bg-[var(--lt-border)] flex-shrink-0" />
@@ -1020,7 +1124,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
               onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
               onPointerDown={(e: React.PointerEvent) => e.preventDefault()}
               onClick={toggleMenu}
-              aria-label="Insert formula function"
+              aria-label="fx — Insert formula function"
               className={cn(
                 'px-2 py-1 hover:bg-blue-50 hover:text-blue-700 rounded transition-colors flex items-center gap-0.5 min-h-[32px] md:min-h-[28px] cursor-pointer',
                 showFunctionMenu ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200' : 'text-slate-600'
@@ -1465,120 +1569,130 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
         </Tooltip>
       </div>
 
-      {/* Non-Shifting Overlay Shelf for Mobile Operator Strip & Collapsed Formula Diagnostics */}
+      {/* In-Flow Mobile Operator Shelf (never overlaps grid column headers) */}
       <AnimatePresence initial={false}>
-        {(showMobileOperatorShelf || hasCollapsedDiagnostic) && (
+        {showMobileOperatorShelf && (
+          <motion.div
+            data-mobile-operator-shelf="true"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+            className="md:hidden overflow-hidden border-t border-[var(--lt-border)] bg-[var(--lt-bg-subtle)]"
+          >
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {displayedValue.startsWith('=') && (
+                  <>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={handleToggleRefAbsolutism}
+                      title="Cycle $A$1 lock (F4)"
+                      className="h-7 px-2 rounded-md border border-[var(--lt-accent)]/40 bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:opacity-80"
+                    >
+                      {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
+                    </button>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={togglePickMode}
+                      aria-pressed={pickMode === 'multi'}
+                      className={cn(
+                        'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
+                        pickMode === 'multi'
+                          ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-white'
+                          : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border)] text-[var(--lt-text-primary)]'
+                      )}
+                    >
+                      +Multi
+                    </button>
+                  </>
+                )}
+                {OPERATOR_KEYS.map((op) => (
+                  <button
+                    key={op}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => insertOperatorToken(op)}
+                    className={cn(
+                      'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
+                      op === '='
+                        ? 'bg-[var(--lt-accent-soft)] border-[var(--lt-accent)]/40 text-[var(--lt-accent-text)] active:opacity-80'
+                        : 'bg-[var(--lt-bg-surface)] border-[var(--lt-border)] text-[var(--lt-text-primary)] active:bg-[var(--lt-bg-hover)]'
+                    )}
+                  >
+                    {op}
+                  </button>
+                ))}
+              </div>
+              {livePreview && (
+                <span
+                  className={cn(
+                    'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
+                    livePreview.isError ? 'text-rose-500' : 'text-emerald-500'
+                  )}
+                >
+                  = {livePreview.value || '0'}
+                </span>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Non-Shifting Overlay Shelf for Collapsed Formula Diagnostics */}
+      <AnimatePresence initial={false}>
+        {hasCollapsedDiagnostic && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute top-full left-0 right-0 z-[55] bg-white border-b border-slate-200 shadow-md"
+            className="absolute top-full left-0 right-0 z-[55] bg-[var(--lt-bg-surface)] border-b border-[var(--lt-border)] shadow-md"
           >
-            {showMobileOperatorShelf && (
-              <div className="md:hidden flex items-center justify-between gap-2 px-2 py-1.5 border-t border-slate-100 bg-slate-50/95">
-                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {displayedValue.startsWith('=') && (
-                    <>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onPointerDown={(e) => e.preventDefault()}
-                        onClick={handleToggleRefAbsolutism}
-                        title="Cycle $A$1 lock (F4)"
-                        className="h-7 px-2 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 font-mono text-xs font-bold flex-shrink-0 cursor-pointer active:bg-indigo-100"
-                      >
-                        {targetReference ? formatAbsolutismLabel(targetReference.lockMode) : '$↔'}
-                      </button>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onPointerDown={(e) => e.preventDefault()}
-                        onClick={togglePickMode}
-                        aria-pressed={pickMode === 'multi'}
-                        className={cn(
-                          'h-7 px-2 rounded-md border text-[11px] font-semibold flex-shrink-0 cursor-pointer',
-                          pickMode === 'multi'
-                            ? 'bg-blue-600 border-blue-600 text-white'
-                            : 'bg-white border-slate-200 text-slate-700'
-                        )}
-                      >
-                        +Multi
-                      </button>
-                    </>
+            <div
+              data-formula-diagnostic="true"
+              className={cn(
+                'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
+                primaryDiagnostic?.severity === 'error' || errorExplanation
+                  ? 'bg-rose-50/95 border-rose-200 text-rose-800'
+                  : 'bg-amber-50/95 border-amber-200 text-amber-900'
+              )}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <AlertTriangle
+                  size={13}
+                  className={cn(
+                    'flex-shrink-0',
+                    primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
                   )}
-                  {OPERATOR_KEYS.map((op) => (
-                    <button
-                      key={op}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onPointerDown={(e) => e.preventDefault()}
-                      onClick={() => insertOperatorToken(op)}
-                      className={cn(
-                        'h-7 min-w-[28px] px-2 rounded-md border font-mono text-xs font-semibold flex-shrink-0 cursor-pointer',
-                        op === '='
-                          ? 'bg-blue-50 border-blue-200 text-blue-700 active:bg-blue-100'
-                          : 'bg-white border-slate-200 text-slate-700 active:bg-slate-200'
-                      )}
-                    >
-                      {op}
-                    </button>
-                  ))}
-                </div>
-                {livePreview && (
-                  <span
-                    className={cn(
-                      'text-[11px] font-mono font-semibold tabular-nums flex-shrink-0',
-                      livePreview.isError ? 'text-rose-600' : 'text-emerald-700'
-                    )}
-                  >
-                    = {livePreview.value || '0'}
-                  </span>
-                )}
+                />
+                <span className="truncate font-medium">
+                  {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
+                </span>
               </div>
-            )}
-
-            {hasCollapsedDiagnostic && (
-              <div
-                data-formula-diagnostic="true"
-                className={cn(
-                  'flex items-center justify-between gap-2 px-3 md:px-4 py-1 border-t text-[11px]',
-                  primaryDiagnostic?.severity === 'error' || errorExplanation
-                    ? 'bg-rose-50/95 border-rose-200 text-rose-800'
-                    : 'bg-amber-50/95 border-amber-200 text-amber-900'
-                )}
-              >
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <AlertTriangle
-                    size={13}
-                    className={cn(
-                      'flex-shrink-0',
-                      primaryDiagnostic?.severity === 'error' || errorExplanation ? 'text-rose-600' : 'text-amber-600'
-                    )}
-                  />
-                  <span className="truncate font-medium">
-                    {primaryDiagnostic ? primaryDiagnostic.message : errorExplanation}
-                  </span>
-                </div>
-                {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
-                  <button
-                    type="button"
-                    data-formula-quickfix="true"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
-                    className={cn(
-                      'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
-                      primaryDiagnostic.severity === 'error'
-                        ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
-                        : 'border-amber-300 text-amber-900 hover:bg-amber-100'
-                    )}
-                  >
-                    {primaryDiagnostic.quickFixLabel}
-                  </button>
-                )}
-              </div>
-            )}
+              {primaryDiagnostic?.quickFixLabel && primaryDiagnostic.quickFixValue && (
+                <button
+                  type="button"
+                  data-formula-quickfix="true"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => applyQuickFix(primaryDiagnostic.quickFixValue!)}
+                  className={cn(
+                    'px-2 py-0.5 rounded bg-white border font-semibold text-[11px] flex-shrink-0 transition-colors cursor-pointer',
+                    primaryDiagnostic.severity === 'error'
+                      ? 'border-rose-300 text-rose-900 hover:bg-rose-100'
+                      : 'border-amber-300 text-amber-900 hover:bg-amber-100'
+                  )}
+                >
+                  {primaryDiagnostic.quickFixLabel}
+                </button>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1937,7 +2051,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
           </AnimatePresence>,
           document.body
         )}
-    </div>
+    </section>
   );
 };
 

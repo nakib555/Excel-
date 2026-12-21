@@ -155,7 +155,7 @@ const Borders: React.FC<BordersProps> = ({ onApplyBorder }) => {
               setIsOpen((prev) => !prev);
             }}
             className={cn(
-              'h-7 px-0.5 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] cursor-pointer flex items-center justify-center',
+              'h-7 min-w-6 px-1 text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] cursor-pointer flex items-center justify-center',
               isOpen && 'text-[var(--lt-accent-text)]'
             )}
             aria-label="More border options"

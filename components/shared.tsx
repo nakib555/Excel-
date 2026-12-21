@@ -3,7 +3,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, memo, useCallback 
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, SquareArrowOutDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { CellStyle, Table, MergeType, MergeExecutionOptions } from '../types';
+import { CellStyle, NamedRange, Table, MergeType, MergeExecutionOptions } from '../types';
 import { cn, useSmartPosition, useOverlayLayer } from '../utils';
 import { Tooltip } from './Tooltip';
 
@@ -70,7 +70,7 @@ export interface TabProps {
   onDeleteComment?: () => void;
   // Find & Select
   onFindReplace?: (mode: 'find' | 'replace' | 'goto') => void;
-  onSelectSpecial?: (type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks') => void;
+  onSelectSpecial?: (type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks' | 'errors') => void;
   
   // Styles
   onMergeStyles?: () => void;
@@ -107,6 +107,9 @@ export interface TabProps {
   onToggleShowFormulas?: () => void;
   freezeHeaderRow?: boolean;
   onToggleFreezeHeaderRow?: () => void;
+  freezePanes?: { rows: number; cols: number };
+  onSetFreezePanes?: (rows: number, cols: number) => void;
+  onFreezeAtActiveCell?: () => void;
   zoom?: number;
   onZoomChange?: (zoom: number) => void;
   onNewWorkbook?: () => void;
@@ -119,6 +122,19 @@ export interface TabProps {
   chartsCount?: number;
   isLiveEditing?: boolean;
   onBlockedWhileEditing?: () => void;
+
+  // Formulas Tab & Auditing Extensions
+  namedRanges?: NamedRange[];
+  onOpenFunctionBrowser?: () => void;
+  onOpenNameManager?: () => void;
+  onDefineName?: () => void;
+  onEvaluateFormula?: () => void;
+  onTracePrecedents?: () => void;
+  onTraceDependents?: () => void;
+  onRemoveAuditArrows?: () => void;
+  onErrorChecking?: () => void;
+  onRecalculateWorkbook?: () => void;
+  hasAuditHighlight?: boolean;
 }
 
 export const DraggableScrollContainer = memo(({ children, className = "" }: { children?: React.ReactNode, className?: string }) => {

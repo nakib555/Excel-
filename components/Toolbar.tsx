@@ -84,6 +84,12 @@ import {
   Moon,
   Flame,
   Check,
+  Tag,
+  GitBranch,
+  GitMerge,
+  Ban,
+  AlertCircle,
+  Calculator,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
 import { cn, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
@@ -105,7 +111,7 @@ import { DropdownGridSkeleton } from './Skeletons';
 
 const TableStylesGallery = lazy(() => import('./tabs/Home/Styles/TableStylesGallery'));
 
-type WorkspaceMode = 'Format' | 'Insert' | 'Data' | 'Sheet' | 'View' | 'File' | 'Table';
+type WorkspaceMode = 'Format' | 'Insert' | 'Formulas' | 'Data' | 'Sheet' | 'View' | 'File' | 'Table';
 
 interface ToolbarProps extends TabProps {
   onToggleAI?: () => void;
@@ -219,6 +225,9 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onToggleShowFormulas,
     freezeHeaderRow = false,
     onToggleFreezeHeaderRow,
+    freezePanes,
+    onSetFreezePanes,
+    onFreezeAtActiveCell,
     zoom = 1,
     onZoomChange,
     onNewWorkbook,
@@ -231,6 +240,16 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     isWorkbookProtected = false,
     isLiveEditing = false,
     onBlockedWhileEditing,
+    onOpenFunctionBrowser,
+    onOpenNameManager,
+    onDefineName,
+    onEvaluateFormula,
+    onTracePrecedents,
+    onTraceDependents,
+    onRemoveAuditArrows,
+    onErrorChecking,
+    onRecalculateWorkbook,
+    hasAuditHighlight = false,
   } = props;
 
   const { theme, setTheme } = useTheme();
@@ -247,6 +266,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
   const [isSparklineOpen, setIsSparklineOpen] = useState(false);
   const [isSizeMenuOpen, setIsSizeMenuOpen] = useState(false);
   const [isClearMenuOpen, setIsClearMenuOpen] = useState(false);
+  const [isFreezeMenuOpen, setIsFreezeMenuOpen] = useState(false);
 
   const renderThemeIcon = (id: WorkspaceTheme, size: number = 14) => {
     if (id === 'dark') return <Moon size={size} />;
@@ -270,12 +290,15 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
   const modeItems: { id: WorkspaceMode; icon: React.ReactNode }[] = [
     { id: 'Format', icon: <Paintbrush size={13} /> },
     { id: 'Insert', icon: <PlusCircle size={13} /> },
+    { id: 'Formulas', icon: <FunctionSquare size={13} /> },
     { id: 'Data', icon: <Database size={13} /> },
     { id: 'Sheet', icon: <LayoutGrid size={13} /> },
     { id: 'View', icon: <Eye size={13} /> },
     { id: 'File', icon: <FolderOpen size={13} /> },
     ...(activeTable ? [{ id: 'Table' as const, icon: <Table2 size={13} /> }] : []),
   ];
+
+  const isFreezeActive = Boolean(freezeHeaderRow || (freezePanes?.rows ?? 0) > 0 || (freezePanes?.cols ?? 0) > 0);
 
   const currentFontSize = currentStyle.fontSize || 13;
   const currentDecimals = typeof currentStyle.decimalPlaces === 'number' ? currentStyle.decimalPlaces : 2;
@@ -302,15 +325,15 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
       <div className="h-11 md:h-12 bg-[var(--lt-bg-surface)] border-b border-[var(--lt-border)] px-2.5 md:px-4 flex items-center justify-between gap-2">
         {/* Brand + Context */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <div className="w-7 h-7 rounded-lg bg-[var(--lt-accent)] text-white flex items-center justify-center shadow-xs shrink-0 transition-colors">
-            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2">
+          <div className="w-7 h-7 rounded-lg bg-[var(--lt-accent-cta)] text-[var(--lt-accent-cta-text)] flex items-center justify-center shadow-xs shrink-0 transition-colors">
+            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
               <rect x="4" y="4" width="16" height="16" rx="2" />
               <path d="M4 10h16M10 4v16" />
             </svg>
           </div>
-          <span className="font-display font-bold text-base tracking-tight text-[var(--lt-text-primary)] whitespace-nowrap shrink-0">
+          <h1 className="font-display font-bold text-base tracking-tight text-[var(--lt-text-primary)] whitespace-nowrap shrink-0">
             Lattice
-          </span>
+          </h1>
           <span className="hidden xl:inline text-xs text-[var(--lt-text-muted)] font-medium truncate max-w-[200px]">
             {activeSheetName || 'Sheet1'} · {saveStatusText || (isAutoSave ? 'Auto-saved' : 'Local')}
           </span>
@@ -465,7 +488,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
             type="button"
             onClick={onExport}
             aria-label="Export workbook"
-            className="h-8 px-2.5 md:px-3 items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--lt-accent)] hover:bg-[var(--lt-accent-hover)] text-white transition-colors inline-flex whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
+            className="h-8 px-2.5 md:px-3 items-center gap-1.5 rounded-lg text-xs font-semibold bg-[var(--lt-accent-cta)] hover:bg-[var(--lt-accent-cta-hover)] text-[var(--lt-accent-cta-text)] transition-colors inline-flex whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
           >
             <Download size={14} />
             <span className="hidden lg:inline">Export</span>
@@ -647,12 +670,14 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               <ToolIconBtn
                 onClick={() => onToggleStyle('decimalPlaces', Math.min(6, currentDecimals + 1))}
                 title="Increase Decimal Places"
+                ariaLabel=".0+ Increase Decimal Places"
               >
                 <span className="font-mono text-[11px] font-semibold">.0+</span>
               </ToolIconBtn>
               <ToolIconBtn
                 onClick={() => onToggleStyle('decimalPlaces', Math.max(0, currentDecimals - 1))}
                 title="Decrease Decimal Places"
+                ariaLabel=".0- Decrease Decimal Places"
               >
                 <span className="font-mono text-[11px] font-semibold">.0-</span>
               </ToolIconBtn>
@@ -788,6 +813,98 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               <ToolIconBtn onClick={onDeleteComment} title="Delete Note from Active Cell">
                 <Trash2 size={14} className="text-slate-400" />
                 <span>Del Note</span>
+              </ToolIconBtn>
+            </>
+          )}
+
+          {mode === 'Formulas' && (
+            <>
+              <ToolIconBtn onClick={onOpenFunctionBrowser} title="Insert Function (fx)">
+                <FunctionSquare size={14} className="text-blue-600" />
+                <span>Insert Function</span>
+              </ToolIconBtn>
+
+              <SmartDropdown
+                open={isAutoSumOpen}
+                onToggle={() => setIsAutoSumOpen(!isAutoSumOpen)}
+                contentWidth="w-40"
+                triggerClassName="h-auto"
+                trigger={
+                  <button
+                    type="button"
+                    aria-label="AutoSum Functions"
+                    className="h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-xs font-medium text-slate-700 hover:bg-slate-200/70 transition-colors"
+                  >
+                    <Sigma size={14} className="text-blue-600" />
+                    <span>AutoSum</span>
+                    <ChevronDown size={11} />
+                  </button>
+                }
+              >
+                <div className="flex flex-col py-1">
+                  {(['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'] as const).map((fn) => (
+                    <button
+                      key={fn}
+                      type="button"
+                      onClick={() => {
+                        onAutoSum?.(fn);
+                        setIsAutoSumOpen(false);
+                      }}
+                      className="px-3 py-1.5 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 text-left rounded transition-colors"
+                    >
+                      {fn}
+                    </button>
+                  ))}
+                </div>
+              </SmartDropdown>
+
+              <StripDivider />
+
+              <ToolIconBtn onClick={onOpenNameManager} title="Open Name Manager (Ctrl+F3)">
+                <Tag size={14} className="text-blue-600" />
+                <span>Name Manager</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onDefineName} title="Define Name for Selection or LAMBDA">
+                <Plus size={14} className="text-blue-600" />
+                <span>Define Name</span>
+              </ToolIconBtn>
+
+              <StripDivider />
+
+              <ToolIconBtn onClick={onTracePrecedents} title="Highlight Cells Referenced by Active Formula">
+                <GitBranch size={14} className="text-blue-600" />
+                <span>Trace Precedents</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onTraceDependents} title="Highlight Formulas Referencing Active Cell">
+                <GitMerge size={14} className="text-emerald-600" />
+                <span>Trace Dependents</span>
+              </ToolIconBtn>
+              <ToolIconBtn
+                onClick={onRemoveAuditArrows}
+                disabled={!hasAuditHighlight}
+                title="Clear Precedent & Dependent Highlights"
+              >
+                <Ban size={14} className="text-rose-500" />
+                <span>Remove Arrows</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onErrorChecking} title="Jump to Next Formula Error on Sheet">
+                <AlertCircle size={14} className="text-amber-600" />
+                <span>Error Checking</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onEvaluateFormula} title="Step Through Active Formula Evaluation">
+                <Calculator size={14} className="text-indigo-600" />
+                <span>Evaluate Formula</span>
+              </ToolIconBtn>
+
+              <StripDivider />
+
+              <ToolIconBtn onClick={onToggleShowFormulas} active={showFormulas} title="Toggle Formulas View (Ctrl+`)">
+                <Eye size={14} />
+                <span>Show Formulas</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onRecalculateWorkbook} title="Recalculate Workbook Formulas (F9)">
+                <RefreshCw size={14} className="text-blue-600" />
+                <span>Calculate Now</span>
               </ToolIconBtn>
             </>
           )}
@@ -952,6 +1069,7 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                   {(
                     [
                       ['formulas', 'Formula Cells'],
+                      ['errors', 'Formula Errors'],
                       ['comments', 'Cells with Notes'],
                       ['conditional', 'Styled Cells'],
                       ['constants', 'Constant Values'],
@@ -1164,11 +1282,74 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                 <Grid3X3 size={14} />
                 <span>Gridlines</span>
               </ToolIconBtn>
-              <ToolIconBtn onClick={onToggleFreezeHeaderRow} active={freezeHeaderRow} title="Freeze Top Header Row">
-                <Snowflake size={14} className={freezeHeaderRow ? 'text-blue-600' : undefined} />
-                <span>Freeze Row 1</span>
-              </ToolIconBtn>
-              <ToolIconBtn onClick={onToggleShowFormulas} active={showFormulas} title="Show Raw Formulas Instead of Results">
+              <SmartDropdown
+                open={isFreezeMenuOpen}
+                onToggle={() => setIsFreezeMenuOpen((prev) => !prev)}
+                contentWidth="w-56"
+                triggerClassName="h-auto"
+                trigger={
+                  <button
+                    type="button"
+                    aria-label="Freeze Panes"
+                    className={cn(
+                      'h-7 px-2 inline-flex items-center gap-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer',
+                      isFreezeActive
+                        ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] ring-1 ring-[var(--lt-accent-border)]'
+                        : 'text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]'
+                    )}
+                  >
+                    <Snowflake size={14} className={isFreezeActive ? 'text-blue-600' : undefined} />
+                    <span>Freeze Panes</span>
+                    <ChevronDown size={11} />
+                  </button>
+                }
+              >
+                <div className="flex flex-col py-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onFreezeAtActiveCell?.();
+                      setIsFreezeMenuOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded text-left"
+                  >
+                    Freeze Panes at Active Cell
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onSetFreezePanes) onSetFreezePanes(1, 0);
+                      else onToggleFreezeHeaderRow?.();
+                      setIsFreezeMenuOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded text-left"
+                  >
+                    Freeze Top Row
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetFreezePanes?.(0, 1);
+                      setIsFreezeMenuOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-xs text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded text-left"
+                  >
+                    Freeze First Column
+                  </button>
+                  <div className="h-[1px] bg-slate-100 my-1 mx-2" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSetFreezePanes?.(0, 0);
+                      setIsFreezeMenuOpen(false);
+                    }}
+                    className="px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-50 rounded text-left font-medium"
+                  >
+                    Unfreeze Panes
+                  </button>
+                </div>
+              </SmartDropdown>
+              <ToolIconBtn onClick={onToggleShowFormulas} active={showFormulas} title="Show Raw Formulas Instead of Results (Ctrl+`)">
                 <FunctionSquare size={14} className={showFormulas ? 'text-blue-600' : undefined} />
                 <span>Show Formulas</span>
               </ToolIconBtn>

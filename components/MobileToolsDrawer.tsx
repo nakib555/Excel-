@@ -106,6 +106,10 @@ import {
   Sun,
   Moon,
   Flame,
+  Tag,
+  GitBranch,
+  GitMerge,
+  AlertCircle,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
 import { cn, useOverlayLayer, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
@@ -117,7 +121,7 @@ import type { BorderPlacement, LineStyle } from './tabs/Home/Font/Borders';
 import { SHEET_TAB_COLORS } from './SheetTabItem';
 import ColorControlButton from './color/ColorControlButton';
 
-export type MobileDrawerTab = 'format' | 'insert' | 'data' | 'layout' | 'view' | 'sheets' | 'table';
+export type MobileDrawerTab = 'format' | 'insert' | 'formulas' | 'data' | 'layout' | 'view' | 'sheets' | 'table';
 
 interface MobileToolsDrawerProps {
   isOpen: boolean;
@@ -168,7 +172,7 @@ interface MobileToolsDrawerProps {
   onInsertSparkline?: (type: SparklineType) => void;
   onToggleAI: () => void;
   onFindReplace: (mode: 'find' | 'replace' | 'goto') => void;
-  onSelectSpecial?: (type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks') => void;
+  onSelectSpecial?: (type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks' | 'errors') => void;
   onInsertCells?: () => void;
   onDeleteCells?: () => void;
   onInsertRow: () => void;
@@ -206,6 +210,18 @@ interface MobileToolsDrawerProps {
   onToggleGridlines: () => void;
   onToggleShowFormulas?: () => void;
   onToggleFreezeHeaderRow?: () => void;
+  freezePanes?: { rows: number; cols: number };
+  onSetFreezePanes?: (rows: number, cols: number) => void;
+  onFreezeAtActiveCell?: () => void;
+  onOpenNameManager?: () => void;
+  onDefineName?: () => void;
+  onEvaluateFormula?: () => void;
+  onTracePrecedents?: () => void;
+  onTraceDependents?: () => void;
+  onRemoveAuditArrows?: () => void;
+  onErrorChecking?: () => void;
+  onRecalculateWorkbook?: () => void;
+  hasAuditHighlight?: boolean;
 }
 
 const FILL_SWATCHES = ['transparent', '#ffffff', '#edf7f1', '#eff6ff', '#fef3c7', '#fee2e2', '#0f172a', '#107c41'];
@@ -472,6 +488,7 @@ interface ActionBtnProps {
   icon: React.ReactNode;
   label: string;
   active?: boolean;
+  disabled?: boolean;
   onClick: () => void;
   tone?: 'default' | 'primary' | 'danger';
   layout?: 'row' | 'tile';
@@ -481,15 +498,17 @@ const ActionBtn: React.FC<ActionBtnProps> = ({
   icon,
   label,
   active,
+  disabled = false,
   onClick,
   tone = 'default',
   layout = 'row',
 }) => (
   <button
     type="button"
+    disabled={disabled}
     onClick={onClick}
     className={cn(
-      'border transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41]',
+      'border transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] disabled:opacity-40 disabled:pointer-events-none',
       layout === 'tile'
         ? 'min-h-[54px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-medium'
         : 'min-h-[40px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium',
@@ -644,6 +663,18 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   onToggleGridlines,
   onToggleShowFormulas,
   onToggleFreezeHeaderRow,
+  freezePanes,
+  onSetFreezePanes,
+  onFreezeAtActiveCell,
+  onOpenNameManager,
+  onDefineName,
+  onEvaluateFormula,
+  onTracePrecedents,
+  onTraceDependents,
+  onRemoveAuditArrows,
+  onErrorChecking,
+  onRecalculateWorkbook,
+  hasAuditHighlight = false,
 }) => {
   const { theme, setTheme } = useTheme();
   const [tab, setTab] = useState<MobileDrawerTab>(initialTab);
@@ -683,6 +714,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   const tabs: { id: MobileDrawerTab; label: string; icon: React.ReactNode }[] = [
     { id: 'format', label: 'Home', icon: <Home size={14} /> },
     { id: 'insert', label: 'Insert', icon: <PlusCircle size={14} /> },
+    { id: 'formulas', label: 'Formulas', icon: <FunctionSquare size={14} /> },
     { id: 'data', label: 'Data', icon: <Database size={14} /> },
     { id: 'layout', label: 'Sheet', icon: <LayoutGrid size={14} /> },
     { id: 'view', label: 'View', icon: <Eye size={14} /> },
@@ -716,11 +748,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   ];
 
   const selectSpecialItems: {
-    type: 'formulas' | 'comments' | 'conditional' | 'constants' | 'validation' | 'blanks';
+    type: 'formulas' | 'errors' | 'comments' | 'conditional' | 'constants' | 'validation' | 'blanks';
     label: string;
     icon: React.ReactNode;
   }[] = [
     { type: 'formulas', label: 'Formulas', icon: <FunctionSquare size={13} /> },
+    { type: 'errors', label: 'Errors', icon: <AlertCircle size={13} /> },
     { type: 'comments', label: 'Notes', icon: <StickyNote size={13} /> },
     { type: 'conditional', label: 'Styled', icon: <Sparkles size={13} /> },
     { type: 'constants', label: 'Constants', icon: <Hash size={13} /> },
@@ -1661,6 +1694,82 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
           </>
         )}
 
+        {activeTab === 'formulas' && (
+          <>
+            <ToolSection icon={<FunctionSquare size={13} />} title="Function Library">
+              <div className="grid grid-cols-2 gap-1.5">
+                <ActionBtn
+                  icon={<FunctionSquare size={15} className="text-[#107c41]" />}
+                  label="Insert Function"
+                  tone="primary"
+                  onClick={() => { onClose(); onOpenFunctions?.(); }}
+                />
+                <ActionBtn
+                  icon={<RefreshCw size={15} />}
+                  label="Calculate Now"
+                  onClick={() => onRecalculateWorkbook?.()}
+                />
+              </div>
+              <SubSection label="Quick AutoSum">
+                <div className="grid grid-cols-5 gap-1">
+                  {autoSumFns.map((item) => (
+                    <button
+                      key={item.fn}
+                      type="button"
+                      onClick={() => onAutoSum(item.fn)}
+                      className="min-h-[46px] px-1 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-[#edf7f1] text-[10px] font-mono font-bold text-[#0f5e32] flex flex-col items-center justify-center gap-0.5 active:scale-[0.98] cursor-pointer"
+                    >
+                      <span className="text-[#107c41]">{item.icon}</span>
+                      <span>{item.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </SubSection>
+            </ToolSection>
+
+            <ToolSection icon={<Tag size={13} />} title="Defined Names & LAMBDA">
+              <div className="grid grid-cols-2 gap-1.5">
+                <ActionBtn
+                  icon={<Tag size={15} className="text-blue-600" />}
+                  label="Name Manager"
+                  onClick={() => { onClose(); onOpenNameManager?.(); }}
+                />
+                <ActionBtn
+                  icon={<Plus size={15} className="text-[#107c41]" />}
+                  label="Define Name"
+                  onClick={() => { onClose(); onDefineName?.(); }}
+                />
+              </div>
+            </ToolSection>
+
+            <ToolSection icon={<GitBranch size={13} />} title="Formula Auditing">
+              <div className="grid grid-cols-2 gap-1.5">
+                <ActionBtn icon={<GitBranch size={15} className="text-blue-600" />} label="Trace Precedents" onClick={() => onTracePrecedents?.()} />
+                <ActionBtn icon={<GitMerge size={15} className="text-emerald-600" />} label="Trace Dependents" onClick={() => onTraceDependents?.()} />
+                <ActionBtn
+                  icon={<Ban size={15} />}
+                  label="Remove Arrows"
+                  tone="danger"
+                  disabled={!hasAuditHighlight}
+                  onClick={() => onRemoveAuditArrows?.()}
+                />
+                <ActionBtn icon={<AlertCircle size={15} className="text-amber-600" />} label="Error Checking" onClick={() => onErrorChecking?.()} />
+                <ActionBtn
+                  icon={<Calculator size={15} className="text-indigo-600" />}
+                  label="Evaluate Formula"
+                  onClick={() => { onClose(); onEvaluateFormula?.(); }}
+                />
+                <ActionBtn
+                  icon={<Eye size={15} />}
+                  label="Show Formulas"
+                  active={showFormulas}
+                  onClick={() => onToggleShowFormulas?.()}
+                />
+              </div>
+            </ToolSection>
+          </>
+        )}
+
         {activeTab === 'data' && (
           <>
             <ToolSection icon={<Sparkles size={13} />} title="AI & Find">
@@ -1889,7 +1998,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
             </ToolSection>
 
             <ToolSection icon={<Eye size={13} />} title="Sheet Display">
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 <ActionBtn
                   layout="tile"
                   icon={<Grid3X3 size={16} />}
@@ -1899,19 +2008,41 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                 />
                 <ActionBtn
                   layout="tile"
-                  icon={<Snowflake size={16} />}
-                  label="Freeze Row 1"
-                  active={freezeHeaderRow}
-                  onClick={() => onToggleFreezeHeaderRow?.()}
-                />
-                <ActionBtn
-                  layout="tile"
                   icon={<FunctionSquare size={16} />}
                   label="Formulas"
                   active={showFormulas}
                   onClick={() => onToggleShowFormulas?.()}
                 />
               </div>
+              <SubSection label="Freeze Panes" icon={<Snowflake size={12} />}>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <ActionBtn
+                    icon={<Snowflake size={14} />}
+                    label="Freeze Active Cell"
+                    active={(freezePanes?.rows ?? 0) > 0 && (freezePanes?.cols ?? 0) > 0}
+                    onClick={() => onFreezeAtActiveCell?.()}
+                  />
+                  <ActionBtn
+                    icon={<Snowflake size={14} />}
+                    label="Freeze Top Row"
+                    active={freezeHeaderRow || ((freezePanes?.rows ?? 0) === 1 && (freezePanes?.cols ?? 0) === 0)}
+                    onClick={() => (onSetFreezePanes ? onSetFreezePanes(1, 0) : onToggleFreezeHeaderRow?.())}
+                  />
+                  <ActionBtn
+                    icon={<Snowflake size={14} />}
+                    label="Freeze First Col"
+                    active={(freezePanes?.rows ?? 0) === 0 && (freezePanes?.cols ?? 0) === 1}
+                    onClick={() => onSetFreezePanes?.(0, 1)}
+                  />
+                  <ActionBtn
+                    icon={<Ban size={14} />}
+                    label="Unfreeze Panes"
+                    tone="danger"
+                    disabled={!freezeHeaderRow && (freezePanes?.rows ?? 0) === 0 && (freezePanes?.cols ?? 0) === 0}
+                    onClick={() => onSetFreezePanes?.(0, 0)}
+                  />
+                </div>
+              </SubSection>
             </ToolSection>
 
             <ToolSection icon={<ZoomIn size={13} />} title={`Zoom (${formatZoomPercent(zoom)}%)`}>

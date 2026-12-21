@@ -224,6 +224,15 @@ const ENTRIES: [string, FunctionDefinition][] = [
   fn('NOT', 'Logical', 'NOT(logical)', 'Reverses the value of its argument. Changes FALSE to TRUE, or TRUE to FALSE.', ['logical'], 1),
   fn('TRUE', 'Logical', 'TRUE()', 'Returns the logical value TRUE.', [], 0),
   fn('FALSE', 'Logical', 'FALSE()', 'Returns the logical value FALSE.', [], 0),
+  fn('LET', 'Logical', 'LET(name1, name_value1, calculation_or_name2, ...)', 'Assigns names to calculation results inside a formula.', ['name1', 'name_value1', 'calculation_or_name2', '...'], 3),
+  fn('LAMBDA', 'Logical', 'LAMBDA([parameter1], ..., calculation)', 'Creates a custom, reusable function inside a formula or defined name.', ['[parameter1]', 'calculation'], 1),
+  fn('MAP', 'Logical', 'MAP(array1, [array2], ..., lambda)', 'Maps each value in arrays to a new value by applying a LAMBDA function.', ['array1', 'lambda'], 2),
+  fn('REDUCE', 'Logical', 'REDUCE([initial_value], array, lambda(accumulator, value))', 'Reduces an array to an accumulated value by applying a LAMBDA.', ['[initial_value]', 'array', 'lambda'], 2),
+  fn('SCAN', 'Logical', 'SCAN([initial_value], array, lambda(accumulator, value))', 'Scans an array by applying a LAMBDA and returns an array of intermediate values.', ['[initial_value]', 'array', 'lambda'], 2),
+  fn('BYROW', 'Logical', 'BYROW(array, lambda(row))', 'Applies a LAMBDA to each row and returns an array of the results.', ['array', 'lambda'], 2),
+  fn('BYCOL', 'Logical', 'BYCOL(array, lambda(column))', 'Applies a LAMBDA to each column and returns an array of the results.', ['array', 'lambda'], 2),
+  fn('MAKEARRAY', 'Logical', 'MAKEARRAY(rows, cols, lambda(row, col))', 'Returns a calculated array of a specified row and column size by applying a LAMBDA.', ['rows', 'cols', 'lambda'], 3),
+  fn('ISOMITTED', 'Logical', 'ISOMITTED(argument)', 'Checks whether the value in a LAMBDA argument is missing and returns TRUE or FALSE.', ['argument'], 1),
 
   // --- Information ---
   fn('ISBLANK', 'Information', 'ISBLANK(value)', 'Returns TRUE if the referenced cell is empty.', ['value'], 1),
@@ -246,6 +255,9 @@ const ENTRIES: [string, FunctionDefinition][] = [
   fn('FORMULATEXT', 'Information', 'FORMULATEXT(reference)', 'Returns the formula at the given reference as text.', ['reference'], 1),
   fn('SHEET', 'Information', 'SHEET([value])', 'Returns the sheet number of the referenced sheet.', ['[value]'], 0),
   fn('SHEETS', 'Information', 'SHEETS([reference])', 'Returns the number of sheets in a reference.', ['[reference]'], 0),
+  fn('CELL', 'Information', 'CELL(info_type, [reference])', 'Returns information about the formatting, location, or contents of a cell.', ['info_type', '[reference]'], 1),
+  fn('INFO', 'Information', 'INFO(type_text)', 'Returns information about the current operating environment.', ['type_text'], 1),
+  fn('IMAGE', 'Information', 'IMAGE(source, [alt_text], [sizing], [height], [width])', 'Inserts an image into a cell from a source URL.', ['source', '[alt_text]', '[sizing]', '[height]', '[width]'], 1),
 
   // --- Lookup & Reference ---
   fn('VLOOKUP', 'Lookup', 'VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])', 'Looks for a value in the leftmost column of a table and returns a value in the same row.', ['lookup_value', 'table_array', 'col_index_num', '[range_lookup]'], 3),
@@ -280,6 +292,9 @@ const ENTRIES: [string, FunctionDefinition][] = [
   fn('TOROW', 'Lookup', 'TOROW(array, [ignore], [scan_by_column])', 'Returns the array in a single row.', ['array', '[ignore]', '[scan_by_column]'], 1),
   fn('WRAPROWS', 'Lookup', 'WRAPROWS(vector, wrap_count, [pad_with])', 'Wraps the provided row or column of values by rows after a specified number of elements.', ['vector', 'wrap_count', '[pad_with]'], 2),
   fn('WRAPCOLS', 'Lookup', 'WRAPCOLS(vector, wrap_count, [pad_with])', 'Wraps the provided row or column of values by columns after a specified number of elements.', ['vector', 'wrap_count', '[pad_with]'], 2),
+  fn('GROUPBY', 'Lookup', 'GROUPBY(row_fields, values, function, [field_headers], [total_depth], [sort_order])', 'Groups and aggregates data across unique row keys and returns a dynamic summary.', ['row_fields', 'values', 'function', '[field_headers]', '[total_depth]', '[sort_order]'], 3),
+  fn('PIVOTBY', 'Lookup', 'PIVOTBY(row_fields, col_fields, values, function, [field_headers], [row_total_depth])', 'Creates a dynamic 2D pivot summary across row and column fields.', ['row_fields', 'col_fields', 'values', 'function', '[field_headers]', '[row_total_depth]'], 4),
+  fn('PERCENTOF', 'Math', 'PERCENTOF(data_subset, data_all)', 'Returns the sum of a subset divided by the sum of the full data set.', ['data_subset', 'data_all'], 2),
 
   // --- Text ---
   fn('CONCAT', 'Text', 'CONCAT(text1, [text2], ...)', 'Combines the text from multiple ranges and/or strings.', ['text1', '[text2]', '...'], 1),
@@ -314,6 +329,11 @@ const ENTRIES: [string, FunctionDefinition][] = [
   fn('CODE', 'Text', 'CODE(text)', 'Returns a numeric code for the first character in a text string.', ['text'], 1),
   fn('UNICHAR', 'Text', 'UNICHAR(number)', 'Returns the Unicode character referenced by the given numeric value.', ['number'], 1),
   fn('UNICODE', 'Text', 'UNICODE(text)', 'Returns the number (code point) corresponding to the first character of the text.', ['text'], 1),
+  fn('REGEXTEST', 'Text', 'REGEXTEST(text, pattern, [case_sensitivity])', 'Determines whether any part of text matches a regular expression pattern.', ['text', 'pattern', '[case_sensitivity]'], 2),
+  fn('REGEXMATCH', 'Text', 'REGEXMATCH(text, pattern, [case_sensitivity])', 'Checks whether text matches a regular expression pattern.', ['text', 'pattern', '[case_sensitivity]'], 2),
+  fn('REGEXREPLACE', 'Text', 'REGEXREPLACE(text, pattern, replacement, [occurrence], [case_sensitivity])', 'Replaces strings matching a regular expression pattern.', ['text', 'pattern', 'replacement', '[occurrence]', '[case_sensitivity]'], 3),
+  fn('REGEXEXTRACT', 'Text', 'REGEXEXTRACT(text, pattern, [return_mode], [case_sensitivity])', 'Extracts strings within text that match a regular expression pattern.', ['text', 'pattern', '[return_mode]', '[case_sensitivity]'], 2),
+  fn('ASC', 'Text', 'ASC(text)', 'Converts full-width (double-byte) characters to half-width characters.', ['text'], 1),
 
   // --- Date & Time ---
   fn('TODAY', 'Date', 'TODAY()', 'Returns the serial number of the current date.', [], 0),
@@ -367,6 +387,7 @@ const ENTRIES: [string, FunctionDefinition][] = [
   fn('SYD', 'Financial', 'SYD(cost, salvage, life, per)', 'Returns the sum-of-years digits depreciation of an asset for a specified period.', ['cost', 'salvage', 'life', 'per'], 4),
   fn('DB', 'Financial', 'DB(cost, salvage, life, period, [month])', 'Returns the depreciation of an asset using the fixed-declining balance method.', ['cost', 'salvage', 'life', 'period', '[month]'], 4),
   fn('DDB', 'Financial', 'DDB(cost, salvage, life, period, [factor])', 'Returns the depreciation of an asset using the double-declining balance method.', ['cost', 'salvage', 'life', 'period', '[factor]'], 4),
+  fn('VDB', 'Financial', 'VDB(cost, salvage, life, start_period, end_period, [factor], [no_switch])', 'Returns the depreciation of an asset for any period using declining balance.', ['cost', 'salvage', 'life', 'start_period', 'end_period', '[factor]', '[no_switch]'], 5),
   fn('DOLLARDE', 'Financial', 'DOLLARDE(fractional_dollar, fraction)', 'Converts a dollar price expressed as a fraction into a decimal dollar price.', ['fractional_dollar', 'fraction'], 2),
   fn('DOLLARFR', 'Financial', 'DOLLARFR(decimal_dollar, fraction)', 'Converts a dollar price expressed as a decimal into a fractional dollar price.', ['decimal_dollar', 'fraction'], 2),
   fn('ACCRINT', 'Financial', 'ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis])', 'Returns the accrued interest for a security that pays periodic interest.', ['issue', 'first_interest', 'settlement', 'rate', 'par', 'frequency', '[basis]'], 6),

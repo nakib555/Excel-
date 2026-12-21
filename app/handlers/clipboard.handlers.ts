@@ -1,7 +1,14 @@
 
 import React, { useCallback, useRef } from 'react';
 import { Sheet, CellData, CellId } from '../../types';
-import { parseCellId, getCellId, adjustFormulaReferences, updateCellInHF, getCellValueFromHF, isCellLockedOnProtectedSheet } from '../../utils';
+import { parseCellId, getCellId, adjustFormulaReferences, updateCellInHF, getCellValueFromHF, recalculateSheetWithSpills, isCellLockedOnProtectedSheet } from '../../utils';
+
+export type PasteSpecialMode = 'all' | 'formulas' | 'values' | 'formats' | 'transpose';
+export type PasteSpecialOp = 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
+export interface PasteSpecialOptions {
+    op?: PasteSpecialOp;
+    skipBlanks?: boolean;
+}
 
 interface UseClipboardHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
@@ -14,15 +21,17 @@ interface UseClipboardHandlersProps {
     onNotify?: (message: string, variant?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
-const recalculateFormulaCells = (nextCells: Record<string, CellData>, sheetName: string) => {
-    Object.keys(nextCells).forEach((cid) => {
-        if (nextCells[cid]?.raw?.startsWith('=')) {
-            nextCells[cid] = {
-                ...nextCells[cid],
-                value: getCellValueFromHF(cid, sheetName)
-            };
-        }
-    });
+const applyArithmeticOp = (existingRawOrVal: string, copiedVal: string, op: PasteSpecialOp): string => {
+    if (op === 'none') return copiedVal;
+    const rhs = Number(copiedVal);
+    if (Number.isNaN(rhs)) return copiedVal;
+    const lhs = existingRawOrVal.trim() === '' ? 0 : Number(existingRawOrVal);
+    if (Number.isNaN(lhs)) return copiedVal;
+    if (op === 'add') return String(lhs + rhs);
+    if (op === 'subtract') return String(lhs - rhs);
+    if (op === 'multiply') return String(lhs * rhs);
+    if (op === 'divide') return rhs === 0 ? '#DIV/0!' : String(lhs / rhs);
+    return copiedVal;
 };
 
 export const useClipboardHandlers = ({
@@ -87,10 +96,10 @@ export const useClipboardHandlers = ({
             if (blockedLocked) {
                 onNotify?.('Protected sheet: locked cells could not be cut.', 'warning');
             }
-            recalculateFormulaCells(newCells, activeSheetName);
-            return { ...s, cells: newCells };
+            const resolved = recalculateSheetWithSpills(newCells, activeSheetName, gridSize, s.merges || []);
+            return { ...s, cells: resolved };
         }));
-    }, [handleCopy, activeSheetId, activeSheetName, selectionRange, activeCell, setSheets, onNotify]);
+    }, [handleCopy, activeSheetId, activeSheetName, selectionRange, activeCell, gridSize, setSheets, onNotify]);
 
     const handlePaste = useCallback(() => {
         if (!clipboardRef.current || !activeCell) return;
@@ -122,13 +131,17 @@ export const useClipboardHandlers = ({
                 let nextRaw = c.raw || '';
                 if (nextRaw.startsWith('=')) {
                     nextRaw = adjustFormulaReferences(nextRaw, targetRow - o.row, targetCol - o.col);
+                } else if (c.isSpill && !c.raw) {
+                    nextRaw = String(c.value ?? '');
                 }
                 updateCellInHF(nid, nextRaw, activeSheetName);
                 nextCells[nid] = {
                     ...c,
                     id: nid,
                     raw: nextRaw,
-                    value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                    value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : (c.value ?? nextRaw),
+                    isSpill: undefined,
+                    spillSource: undefined
                 };
             });
 
@@ -136,10 +149,10 @@ export const useClipboardHandlers = ({
                 onNotify?.('Protected sheet: locked destination cells cannot be overwritten.', 'warning');
             }
 
-            recalculateFormulaCells(nextCells, activeSheetName);
-            return { ...s, cells: nextCells };
+            const resolved = recalculateSheetWithSpills(nextCells, activeSheetName, gridSize, s.merges || []);
+            return { ...s, cells: resolved };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets, onNotify]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize, setSheets, onNotify]);
 
     const [isFormatPainterActive, setIsFormatPainterActive] = React.useState(false);
     const formatPainterStyleIdRef = useRef<string | undefined>(undefined);
@@ -169,20 +182,25 @@ export const useClipboardHandlers = ({
         setIsFormatPainterActive(false);
     }, [isFormatPainterActive, selectionRange, activeCell, activeSheetId, setSheets]);
 
-    const handlePasteSpecial = useCallback((mode: 'all' | 'formulas' | 'values' | 'formats' | 'transpose') => {
+    const handlePasteSpecial = useCallback((mode: PasteSpecialMode, options?: PasteSpecialOptions) => {
         if (!clipboardRef.current || !activeCell) return;
         const { cells: cc, baseRow, baseCol } = clipboardRef.current;
         const t = parseCellId(activeCell);
         if (!t) return;
+        const op = options?.op || 'none';
+        const skipBlanks = Boolean(options?.skipBlanks);
 
         setSheets(p => p.map(s => {
             if (s.id !== activeSheetId) return s;
-            const newCells = { ...s.cells };
+            let newCells = { ...s.cells };
             let blockedLocked = false;
 
             Object.values(cc).forEach((c: CellData) => {
                 const o = parseCellId(c.id);
                 if (!o) return;
+                if (skipBlanks && (c.raw === '' || c.raw === undefined) && (c.value === '' || c.value === undefined)) {
+                    return;
+                }
 
                 const dCol = o.col - baseCol;
                 const dRow = o.row - baseRow;
@@ -205,31 +223,37 @@ export const useClipboardHandlers = ({
                 const colShift = targetCol - o.col;
 
                 if (mode === 'values') {
-                    const valStr = c.value !== undefined && c.value !== null ? String(c.value) : String(c.raw ?? '');
+                    const baseValStr = c.value !== undefined && c.value !== null ? String(c.value) : String(c.raw ?? '');
+                    const valStr = applyArithmeticOp(String(existing.value ?? existing.raw ?? ''), baseValStr, op);
                     updateCellInHF(nid, valStr, activeSheetName);
-                    newCells[nid] = { ...existing, raw: valStr, value: valStr };
+                    newCells[nid] = { ...existing, raw: valStr, value: valStr, isSpill: undefined, spillSource: undefined };
                 } else if (mode === 'formats') {
                     newCells[nid] = { ...existing, styleId: c.styleId };
                 } else if (mode === 'formulas') {
                     const nextRaw = c.raw?.startsWith('=')
                         ? adjustFormulaReferences(c.raw, rowShift, colShift)
-                        : (c.raw || '');
+                        : applyArithmeticOp(String(existing.value ?? existing.raw ?? ''), c.raw || '', op);
                     updateCellInHF(nid, nextRaw, activeSheetName);
                     newCells[nid] = {
                         ...existing,
                         raw: nextRaw,
-                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : nextRaw,
+                        isSpill: undefined,
+                        spillSource: undefined
                     };
                 } else {
-                    const nextRaw = c.raw?.startsWith('=')
-                        ? adjustFormulaReferences(c.raw, rowShift, colShift)
-                        : (c.raw || '');
+                    const rawOrVal = c.isSpill && !c.raw ? String(c.value ?? '') : (c.raw || '');
+                    const nextRaw = rawOrVal.startsWith('=')
+                        ? adjustFormulaReferences(rawOrVal, rowShift, colShift)
+                        : applyArithmeticOp(String(existing.value ?? existing.raw ?? ''), rawOrVal, op);
                     updateCellInHF(nid, nextRaw, activeSheetName);
                     newCells[nid] = {
                         ...c,
                         id: nid,
                         raw: nextRaw,
-                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : c.value
+                        value: nextRaw.startsWith('=') ? getCellValueFromHF(nid, activeSheetName) : nextRaw,
+                        isSpill: undefined,
+                        spillSource: undefined
                     };
                 }
             });
@@ -239,12 +263,12 @@ export const useClipboardHandlers = ({
             }
 
             if (mode !== 'formats') {
-                recalculateFormulaCells(newCells, activeSheetName);
+                newCells = recalculateSheetWithSpills(newCells, activeSheetName, gridSize, s.merges || []);
             }
 
             return { ...s, cells: newCells };
         }));
-    }, [activeCell, activeSheetId, activeSheetName, gridSize.cols, gridSize.rows, setSheets, onNotify]);
+    }, [activeCell, activeSheetId, activeSheetName, gridSize, setSheets, onNotify]);
 
     return {
         handleCopy,

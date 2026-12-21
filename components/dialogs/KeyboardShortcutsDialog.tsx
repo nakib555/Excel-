@@ -55,6 +55,11 @@ const SHORTCUTS: ShortcutItem[] = [
     { keys: ['Tab'], description: 'Autocomplete selected formula suggestion with parenthesis', level: 'common', category: 'Formulas' },
     { keys: ['Alt', '='], description: 'Insert AutoSum formula for adjacent numbers', level: 'intermediate', category: 'Formulas' },
     { keys: ['F2'], description: 'Enter edit mode in active cell / formula bar', level: 'intermediate', category: 'Formulas' },
+    { keys: ['F9'], description: 'Recalculate all formulas across the workbook', level: 'intermediate', category: 'Formulas' },
+    { keys: ['Ctrl', 'F3'], description: 'Open Name Manager to create or edit Named Ranges & LAMBDAs', level: 'advanced', category: 'Formulas' },
+    { keys: ['Ctrl', '`'], description: 'Toggle between showing formulas and calculated results', level: 'intermediate', category: 'Formulas' },
+    { keys: ['Ctrl', ';'], description: 'Insert current date into active cell', level: 'intermediate', category: 'Formulas' },
+    { keys: ['Ctrl', 'Shift', ';'], description: 'Insert current time into active cell', level: 'intermediate', category: 'Formulas' },
     { keys: ['Enter'], description: 'Commit cell edit and move down', level: 'common', category: 'Formulas' },
     { keys: ['Shift', 'Enter'], description: 'Commit cell edit and move up', level: 'intermediate', category: 'Formulas' },
     { keys: ['Escape'], description: 'Cancel current cell entry or formula edit', level: 'common', category: 'Formulas' },
@@ -70,6 +75,7 @@ const SHORTCUTS: ShortcutItem[] = [
     { keys: ['Ctrl', 'Shift', '#'], description: 'Apply Date formatting (Year-Month-Day)', level: 'advanced', category: 'Formatting' },
 
     // Worksheet & View
+    { keys: ['Ctrl', 'Shift', 'L'], description: 'Toggle AutoFilter dropdowns on header row', level: 'intermediate', category: 'Worksheet' },
     { keys: ['Shift', 'F11'], description: 'Insert a brand new worksheet', level: 'intermediate', category: 'Worksheet' },
     { keys: ['Ctrl', '+'], description: 'Zoom into the worksheet', level: 'common', category: 'Worksheet' },
     { keys: ['Ctrl', '-'], description: 'Zoom out of the worksheet', level: 'common', category: 'Worksheet' },

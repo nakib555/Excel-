@@ -58,7 +58,8 @@ import {
   isGridKeydownBlocked,
   computeInlineEditorBox,
   parseMergeRangeBounds,
-  checkIntersect
+  checkIntersect,
+  parseImageCellValue
 } from '../utils';
 import { ExternalLink, ChevronDown, Filter as FilterIcon, AlertTriangle, Sparkles, Lock } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -93,6 +94,13 @@ interface GridProps {
   showGridlines?: boolean;
   showFormulas?: boolean;
   freezeHeaderRow?: boolean;
+  freezePanes?: { rows: number; cols: number };
+  auditHighlight?: {
+    originId: CellId;
+    precedentCells: Set<CellId>;
+    precedentRanges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }>;
+    dependentCells: Set<CellId>;
+  } | null;
   onSelectAll?: () => void;
   onCellClick: (id: CellId, isShift: boolean) => void;
   onCellChange: (id: CellId, val: string) => boolean | void;
@@ -593,6 +601,14 @@ interface CustomCellRendererExtraProps {
   isSheetProtected: boolean;
   onBlockedProtectedCell?: (cellId: string) => void;
   isDark?: boolean;
+  activeSpillSourceId?: string | null;
+  freezeLastRowIdx?: number;
+  auditHighlight?: {
+    originId: CellId;
+    precedentCells: Set<CellId>;
+    precedentRanges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }>;
+    dependentCells: Set<CellId>;
+  } | null;
 }
 
 const CustomCellRenderer = memo(
@@ -617,6 +633,9 @@ const CustomCellRenderer = memo(
     isTouch,
     scale,
     isDark,
+    activeSpillSourceId,
+    freezeLastRowIdx,
+    auditHighlight,
     editingCellId,
     editingValue,
     liveEditCellId,
@@ -653,6 +672,7 @@ const CustomCellRenderer = memo(
     const [isCommentClicked, setIsCommentClicked] = useState(false);
     const [showValidationMenu, setShowValidationMenu] = useState(false);
     const [commentRect, setCommentRect] = useState<DOMRect | null>(null);
+    const [imgFailed, setImgFailed] = useState(false);
 
     const cellRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -744,6 +764,11 @@ const CustomCellRenderer = memo(
       };
     }, [showValidationMenu]);
 
+    const parsedImage = !isEditing && !isRemoteLiveEditing && !showFormulas ? parseImageCellValue(cellData?.value) : null;
+    useEffect(() => {
+      setImgFailed(false);
+    }, [parsedImage?.url]);
+
     useEffect(() => {
       if (isEditing && inputRef.current) {
         inputRef.current.focus();
@@ -759,6 +784,7 @@ const CustomCellRenderer = memo(
           className="lattice-merge-covered w-full h-full pointer-events-none opacity-0 select-none"
           data-cell-id={cellId}
           data-merge-covered="true"
+          data-freeze-bottom={freezeLastRowIdx !== undefined && row.id === freezeLastRowIdx ? 'true' : undefined}
         />
       );
     }
@@ -996,6 +1022,32 @@ const CustomCellRenderer = memo(
     const diagDown = myBorders?.diagonalDown && getBorderWeight(myBorders.diagonalDown) > 0 ? myBorders.diagonalDown : undefined;
 
     const cellErrorExplanation = !isEditing && !isRemoteLiveEditing ? explainFormulaError(cellData?.value) : null;
+    const isSpillBlocked = !isEditing && !isRemoteLiveEditing && String(cellData?.value || '') === '#SPILL!';
+    const isSameSpillGroup = Boolean(
+      !isEditing &&
+      !isRemoteLiveEditing &&
+      activeSpillSourceId &&
+      (cellId === activeSpillSourceId || cellData?.spillSource === activeSpillSourceId)
+    );
+    const isAuditOrigin = Boolean(auditHighlight && auditHighlight.originId === cellId);
+    const isAuditPrecedent = Boolean(
+      auditHighlight &&
+      !isAuditOrigin &&
+      (auditHighlight.precedentCells.has(cellId) ||
+        auditHighlight.precedentRanges.some(
+          (r) => colIdx >= r.startCol && colIdx <= r.endCol && row.id >= r.startRow && row.id <= r.endRow
+        ))
+    );
+    const isAuditDependent = Boolean(auditHighlight && !isAuditOrigin && auditHighlight.dependentCells.has(cellId));
+
+    const safeImageUrl = (() => {
+      if (!parsedImage?.url) return null;
+      const trimmed = parsedImage.url.trim();
+      if (/^(https?:\/\/|data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);)/i.test(trimmed)) {
+        return trimmed;
+      }
+      return null;
+    })();
 
     const handleMouseEnter = () => {
       onMouseEnter(cellId);
@@ -1085,6 +1137,7 @@ const CustomCellRenderer = memo(
         data-cell-bg={style.bg ? 'true' : undefined}
         data-suppress-grid-right={suppressRightGrid ? 'true' : undefined}
         data-suppress-grid-bottom={suppressBottomGrid ? 'true' : undefined}
+        data-freeze-bottom={freezeLastRowIdx !== undefined && row.id === freezeLastRowIdx ? 'true' : undefined}
       >
         {/* Fill Pattern Layer */}
         {Object.keys(fillPatternCss).length > 0 && (
@@ -1171,6 +1224,41 @@ const CustomCellRenderer = memo(
           )}
           style={{ transition: 'opacity 0.12s ease-out' }}
         />
+
+        {/* Dynamic Spill Range & #SPILL! Boundary Highlight */}
+        {(isSameSpillGroup || isSpillBlocked) && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'absolute inset-0 pointer-events-none z-[7]',
+              isSpillBlocked
+                ? 'border border-dashed border-amber-500 bg-amber-500/[0.08]'
+                : 'ring-1 ring-inset ring-sky-400/70 bg-sky-500/[0.03]'
+            )}
+          />
+        )}
+
+        {/* Formula Auditing Precedent / Dependent Highlight */}
+        {(isAuditOrigin || isAuditPrecedent || isAuditDependent) && (
+          <div
+            aria-hidden="true"
+            className={cn(
+              'absolute inset-0 pointer-events-none z-[8]',
+              isAuditOrigin
+                ? 'ring-2 ring-inset ring-amber-500 bg-amber-500/10'
+                : isAuditPrecedent
+                ? 'ring-1 ring-inset ring-sky-500 bg-sky-500/15'
+                : 'ring-1 ring-inset ring-emerald-500 bg-emerald-500/15'
+            )}
+          >
+            {isAuditPrecedent && !cellErrorExplanation && (
+              <span className="absolute top-0.5 left-0.5 w-1.5 h-1.5 rounded-full bg-sky-500" />
+            )}
+            {isAuditDependent && (
+              <span className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            )}
+          </div>
+        )}
 
         {isEditing ? (() => {
           const cellWidthPx = mergedWidthPx ?? Math.round((columnWidths[numToChar(colIdx)] || DEFAULT_COL_WIDTH) * metrics.scale);
@@ -1317,6 +1405,34 @@ const CustomCellRenderer = memo(
         })() : sparklineConfig ? (
           <div className="relative z-0 w-full h-full flex items-center justify-center">
             <SparklineCell config={sparklineConfig} cells={cells} />
+          </div>
+        ) : parsedImage && safeImageUrl && !imgFailed ? (
+          <div className="relative z-[6] w-full h-full flex items-center justify-center overflow-hidden">
+            <img
+              src={safeImageUrl}
+              alt={parsedImage.alt || 'Cell image'}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onError={() => setImgFailed(true)}
+              className={cn(
+                parsedImage.sizing === 1
+                  ? 'w-full h-full object-fill'
+                  : parsedImage.sizing === 2
+                  ? 'object-none max-w-none max-h-none'
+                  : parsedImage.sizing === 3
+                  ? 'max-w-none max-h-none'
+                  : 'max-w-full max-h-full object-contain'
+              )}
+              style={
+                parsedImage.sizing === 3 && parsedImage.width && parsedImage.height
+                  ? { width: `${Math.round(parsedImage.width * metrics.scale)}px`, height: `${Math.round(parsedImage.height * metrics.scale)}px` }
+                  : undefined
+              }
+            />
+          </div>
+        ) : parsedImage ? (
+          <div className="relative z-[6] w-full h-full flex items-center px-1 text-[11px] text-slate-400 italic truncate">
+            {parsedImage.alt || 'Image'}
           </div>
         ) : cellData?.isCheckbox ? (
           <div className="relative z-10 w-full h-full flex items-center justify-center">
@@ -1553,6 +1669,9 @@ const CustomCellRenderer = memo(
     if (prev.showFormulas !== next.showFormulas) return false;
     if (prev.isSheetProtected !== next.isSheetProtected) return false;
     if (prev.activeFilterCellId !== next.activeFilterCellId) return false;
+    if (prev.activeSpillSourceId !== next.activeSpillSourceId) return false;
+    if (prev.freezeLastRowIdx !== next.freezeLastRowIdx) return false;
+    if (prev.auditHighlight !== next.auditHighlight) return false;
     if (prev.mergeMap.masters[cellId] && (prev.columnWidths !== next.columnWidths || prev.rowHeights !== next.rowHeights)) {
       return false;
     }
@@ -1619,6 +1738,8 @@ const Grid: React.FC<GridProps> = ({
   showGridlines = true,
   showFormulas = false,
   freezeHeaderRow = false,
+  freezePanes,
+  auditHighlight = null,
   onSelectAll,
   onCellClick,
   onCellChange,
@@ -1844,6 +1965,26 @@ const Grid: React.FC<GridProps> = ({
   const inlineSuggestionsCountRef = useRef(0);
   inlineSuggestionsCountRef.current = inlineSuggestions.length;
 
+  const effectiveFreezeRows = useMemo(
+    () => Math.max(0, Math.min(Math.max(freezePanes?.rows ?? 0, freezeHeaderRow ? 1 : 0), Math.max(0, size.rows - 1), 20)),
+    [freezePanes?.rows, freezeHeaderRow, size.rows]
+  );
+  const effectiveFreezeCols = useMemo(
+    () => Math.max(0, Math.min(freezePanes?.cols ?? 0, Math.max(0, size.cols - 1), 10)),
+    [freezePanes?.cols, size.cols]
+  );
+
+  const activeSpillSourceId = useMemo(() => {
+    if (!activeCell) return null;
+    const activeCellData = cells[activeCell];
+    if (activeCellData?.spillSource) return activeCellData.spillSource;
+    if (activeCellData?.isSpill) return activeCell;
+    for (const c of Object.values(cells)) {
+      if (c.spillSource === activeCell) return activeCell;
+    }
+    return null;
+  }, [activeCell, cells]);
+
   const scrollCellIntoView = useCallback(
     (cellId: string) => {
       const coords = parseCellId(cellId);
@@ -1852,7 +1993,11 @@ const Grid: React.FC<GridProps> = ({
       const rowsSnapshot = rowsListRef.current;
       const visibleRowIdx = rowsSnapshot.findIndex((r) => r.id === coords.row);
       const scrollRowIdx =
-        visibleRowIdx >= 0 ? visibleRowIdx : Math.min(coords.row, Math.max(0, rowsSnapshot.length - 1));
+        coords.row < effectiveFreezeRows
+          ? 0
+          : visibleRowIdx >= 0
+          ? visibleRowIdx
+          : Math.min(coords.row, Math.max(0, rowsSnapshot.length - 1));
       if (scrollRowIdx >= 0 && targetColIdx < size.cols + 1) {
         try {
           gridRef.current.scrollToCell({ rowIdx: scrollRowIdx, idx: targetColIdx });
@@ -1861,7 +2006,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }
     },
-    [size.cols]
+    [size.cols, effectiveFreezeRows]
   );
 
   // Pulse amber outline and keep focus when user tries to leave an unfinished inline Grid edit
@@ -2757,6 +2902,22 @@ const Grid: React.FC<GridProps> = ({
   const stableOpenFilterMenu = useCallback((cellId: string, colIdx: number, rowIdx: number, anchorEl: HTMLElement) => cellCallbacksRef.current.onOpenFilterMenu(cellId, colIdx, rowIdx, anchorEl), []);
   const stableBlockedProtectedCell = useCallback((id: string) => cellCallbacksRef.current.onBlockedProtectedCell?.(id), []);
 
+  const topSummaryRows = useMemo(() => {
+    if (effectiveFreezeRows <= 0) return undefined;
+    const list: { id: number }[] = [];
+    for (let r = 0; r < effectiveFreezeRows; r++) {
+      if (!hiddenRowSet.has(r)) {
+        list.push({ id: r });
+      }
+    }
+    return list.length > 0 ? list : undefined;
+  }, [effectiveFreezeRows, hiddenRowSet]);
+
+  const freezeLastRowIdx = useMemo(
+    () => (topSummaryRows && topSummaryRows.length > 0 ? topSummaryRows[topSummaryRows.length - 1].id : undefined),
+    [topSummaryRows]
+  );
+
   const renderRowHeaderCell = useCallback(
     (rowId: number) => {
       const isRowActive = selectionBounds
@@ -2767,6 +2928,7 @@ const Grid: React.FC<GridProps> = ({
         <Tooltip content={`Row ${rowId + 1} — click or drag to select · drag bottom edge or double-click to AutoFit`}>
           <div
             data-row-header={rowId}
+            data-freeze-bottom={freezeLastRowIdx !== undefined && rowId === freezeLastRowIdx ? 'true' : undefined}
             className={cn(
               'relative flex items-center justify-center w-full h-full font-semibold select-none cursor-pointer transition-colors duration-150 tabular-nums',
               isRowActive
@@ -2827,7 +2989,7 @@ const Grid: React.FC<GridProps> = ({
         </Tooltip>
       );
     },
-    [activeCoords, selectionBounds, rowHeights, scale, selectRowsRange]
+    [activeCoords, selectionBounds, rowHeights, scale, selectRowsRange, freezeLastRowIdx]
   );
 
   const columns = useMemo((): Column<{ id: number }, { id: number }>[] => {
@@ -2847,7 +3009,8 @@ const Grid: React.FC<GridProps> = ({
             className="w-full h-full bg-[var(--lt-grid-header-bg)] flex items-end justify-end p-0.5 cursor-pointer hover:bg-[var(--lt-bg-hover)] transition-colors"
             onClick={() => (onSelectAll ? onSelectAll() : stableCellClick('A1', false))}
           >
-            <svg viewBox="0 0 10 10" className="w-3 h-3 fill-[var(--lt-text-muted)] mr-0.5 mb-0.5">
+            <span className="sr-only">Select all cells</span>
+            <svg viewBox="0 0 10 10" className="w-3 h-3 fill-[var(--lt-text-muted)] mr-0.5 mb-0.5" aria-hidden="true">
               <path d="M10 10H0L10 0z" />
             </svg>
           </div>
@@ -2903,10 +3066,18 @@ const Grid: React.FC<GridProps> = ({
           isSheetProtected,
           onBlockedProtectedCell: stableBlockedProtectedCell,
           isDark,
+          activeSpillSourceId,
+          freezeLastRowIdx,
+          auditHighlight,
         };
+        const isFrozenCol = i < effectiveFreezeCols;
+        const isFreezeColDivider = effectiveFreezeCols > 0 && i === effectiveFreezeCols - 1;
         return {
           key: i.toString(),
           name: colChar,
+          frozen: isFrozenCol,
+          headerCellClass: isFreezeColDivider ? 'lt-freeze-col-divider' : undefined,
+          cellClass: isFreezeColDivider ? 'lt-freeze-col-divider' : undefined,
           resizable: false,
           width: Math.max(18, Math.round(currentColWidth * scale)),
           minWidth: 18,
@@ -3038,20 +3209,22 @@ const Grid: React.FC<GridProps> = ({
     stableBlockedProtectedCell,
     onCellDoubleClick,
     onContextMenu,
-    onSelectAll
+    onSelectAll,
+    effectiveFreezeCols,
+    activeSpillSourceId,
+    freezeLastRowIdx,
+    auditHighlight,
   ]);
-
-  const topSummaryRows = useMemo(() => (freezeHeaderRow ? [{ id: 0 }] : undefined), [freezeHeaderRow]);
 
   const rows = useMemo(() => {
     const out: { id: number }[] = [];
-    for (let r = freezeHeaderRow ? 1 : 0; r < size.rows; r++) {
+    for (let r = effectiveFreezeRows; r < size.rows; r++) {
       if (!hiddenRowSet.has(r)) {
         out.push({ id: r });
       }
     }
     return out;
-  }, [size.rows, hiddenRowSet, freezeHeaderRow]);
+  }, [size.rows, hiddenRowSet, effectiveFreezeRows]);
 
   rowsListRef.current = rows;
 
@@ -3059,7 +3232,14 @@ const Grid: React.FC<GridProps> = ({
   const headerRowHeightPx = gridMetrics.headerRowHeightPx;
   const rowHeaderWidthPx = gridMetrics.rowHeaderWidthPx;
   const defaultRowHeightPx = gridMetrics.defaultRowHeightPx;
-  const summaryRowHeightPx = Math.max(7, Math.round((rowHeights[0] || DEFAULT_ROW_HEIGHT) * gridMetrics.scale));
+  const summaryRowHeightPx = Math.max(
+    7,
+    Math.round(
+      ((topSummaryRows && topSummaryRows.length === 1 ? rowHeights[topSummaryRows[0].id] : undefined) || DEFAULT_ROW_HEIGHT) *
+        gridMetrics.scale
+    )
+  );
+  const topSummaryCount = topSummaryRows?.length ?? 0;
 
   const uniformRowHeightPx = useMemo(() => {
     for (let i = 0; i < rows.length; i++) {
@@ -3075,22 +3255,31 @@ const Grid: React.FC<GridProps> = ({
   );
 
   // Guard against react-data-grid@7.0.0-beta.61 omitting a space between repeat(...) and gridTemplateRows
-  // when rowHeight is a function and topSummaryRows is empty (freezeHeaderRow === false).
+  // when rowHeight is a function or on internal scroll/zoom re-renders.
   useLayoutEffect(() => {
     const gridEl = gridRef.current?.element;
     if (!gridEl) return;
-    const raw = gridEl.style.getPropertyValue('grid-template-rows');
-    if (!raw) return;
-    const normalized = raw.replace(/\)(?=\S)/g, ') ');
-    if (normalized !== raw) {
-      gridEl.style.setProperty('grid-template-rows', normalized);
-    }
-  }, [rows, rowHeights, scale, freezeHeaderRow, headerRowHeightPx, dataGridInstanceKey, containerHeight]);
+    const fixGridTemplateRows = () => {
+      const raw = gridEl.style.getPropertyValue('grid-template-rows');
+      if (!raw) return;
+      const normalized = raw.replace(/\)(?=\S)/g, ') ');
+      if (normalized !== raw) {
+        gridEl.style.setProperty('grid-template-rows', normalized);
+      }
+    };
+    fixGridTemplateRows();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      fixGridTemplateRows();
+    });
+    observer.observe(gridEl, { attributes: true, attributeFilter: ['style'] });
+    return () => observer.disconnect();
+  }, [rows, rowHeights, scale, effectiveFreezeRows, headerRowHeightPx, dataGridInstanceKey, containerHeight]);
 
   // Ensure grid rows always cover the full viewport height (e.g. when zoomed out or rows filtered/hidden)
   useEffect(() => {
     if (!onExpandGrid || containerHeight <= 0) return;
-    let totalHeight = headerRowHeightPx;
+    let totalHeight = headerRowHeightPx + topSummaryCount * summaryRowHeightPx;
     for (let i = 0; i < rows.length; i++) {
       totalHeight += Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale);
       if (totalHeight >= containerHeight + 120) return;
@@ -3099,7 +3288,7 @@ const Grid: React.FC<GridProps> = ({
       lastAutoExpandRowsRef.current = size.rows;
       onExpandGrid('row');
     }
-  }, [rows, rowHeights, scale, headerRowHeightPx, containerHeight, size.rows, onExpandGrid]);
+  }, [rows, rowHeights, scale, headerRowHeightPx, topSummaryCount, summaryRowHeightPx, containerHeight, size.rows, onExpandGrid]);
 
   useEffect(() => {
     if (centerActiveCell && activeCell && gridRef.current) {
@@ -3107,7 +3296,12 @@ const Grid: React.FC<GridProps> = ({
       if (coords) {
         const targetColIdx = coords.col + 1;
         const visibleRowIdx = rows.findIndex((r) => r.id === coords.row);
-        const scrollRowIdx = visibleRowIdx >= 0 ? visibleRowIdx : Math.min(coords.row, rows.length - 1);
+        const scrollRowIdx =
+          coords.row < effectiveFreezeRows
+            ? 0
+            : visibleRowIdx >= 0
+            ? visibleRowIdx
+            : Math.min(coords.row, rows.length - 1);
 
         if (scrollRowIdx >= 0 && targetColIdx < columns.length) {
           const timer = setTimeout(() => {
@@ -3127,7 +3321,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }
     }
-  }, [centerActiveCell, activeCell, rows, columns.length, onScrollToActiveCell]);
+  }, [centerActiveCell, activeCell, rows, columns.length, effectiveFreezeRows, onScrollToActiveCell]);
 
   // Active pointed range bounds (tracks the targeted reference span so editing an earlier ref puts handles on THAT ref)
   const activePointBounds = useMemo(() => {
@@ -3913,7 +4107,7 @@ const Grid: React.FC<GridProps> = ({
         }
       }}
       className={cn(
-        'w-full h-full text-sm bg-[var(--lt-grid-bg)] select-none relative overflow-hidden',
+        'w-full h-full min-h-0 text-sm bg-[var(--lt-grid-bg)] select-none relative overflow-hidden',
         !showGridlines && 'lattice-no-gridlines',
         !isTouch && isFormulaPointingEnabled && 'touch-none'
       )}
@@ -3923,8 +4117,8 @@ const Grid: React.FC<GridProps> = ({
       <AnimatePresence>
         {formulaRefBoxes.map(({ span, top, left, width, height }, idx) => {
           const headerHeight =
-            freezeHeaderRow && span.minRow >= 1
-              ? headerRowHeightPx + summaryRowHeightPx
+            topSummaryCount > 0 && span.minRow >= effectiveFreezeRows
+              ? headerRowHeightPx + topSummaryCount * summaryRowHeightPx
               : headerRowHeightPx;
           const rowHeaderWidth = rowHeaderWidthPx;
           const right = left + width;
@@ -4016,8 +4210,8 @@ const Grid: React.FC<GridProps> = ({
         scroll={scrollPos}
         scale={scale}
         headerHeightPx={
-          freezeHeaderRow && effectiveSelectionBounds && effectiveSelectionBounds.minRow >= 1
-            ? headerRowHeightPx + summaryRowHeightPx
+          topSummaryCount > 0 && effectiveSelectionBounds && effectiveSelectionBounds.minRow >= effectiveFreezeRows
+            ? headerRowHeightPx + topSummaryCount * summaryRowHeightPx
             : headerRowHeightPx
         }
         isScrolling={isScrolling}
@@ -4182,11 +4376,8 @@ const Grid: React.FC<GridProps> = ({
         summaryRowHeight={summaryRowHeightPx}
         rowHeight={uniformRowHeightPx !== null ? uniformRowHeightPx : dynamicRowHeightFn}
         headerRowHeight={headerRowHeightPx}
-        className={cn(isDark ? 'rdg-dark' : 'rdg-light', 'fill-grid h-full', !showGridlines && 'lattice-no-gridlines')}
+        className={cn(isDark ? 'rdg-dark' : 'rdg-light', 'rdg-fill-container fill-grid', !showGridlines && 'lattice-no-gridlines')}
         style={{
-          height: containerHeight > 0 ? `${containerHeight}px` : '100%',
-          blockSize: containerHeight > 0 ? `${containerHeight}px` : '100%',
-          minHeight: containerHeight > 0 ? `${containerHeight}px` : '100%',
           border: 'none',
         }}
         rowKeyGetter={(r) => r.id}

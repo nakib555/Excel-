@@ -14,10 +14,23 @@ interface FindReplaceDialogProps {
   isOpen: boolean;
   initialMode: 'find' | 'replace' | 'goto';
   onClose: () => void;
-  onFind: (query: string, matchCase: boolean, matchEntire: boolean) => void;
-  onReplace: (query: string, replaceWith: string, matchCase: boolean, matchEntire: boolean, replaceAll: boolean) => void;
+  onFind: (
+    query: string,
+    matchCase: boolean,
+    matchEntire: boolean,
+    direction?: 'next' | 'prev',
+    lookIn?: 'values' | 'formulas'
+  ) => number | void;
+  onReplace: (
+    query: string,
+    replaceWith: string,
+    matchCase: boolean,
+    matchEntire: boolean,
+    replaceAll: boolean,
+    lookIn?: 'values' | 'formulas'
+  ) => void;
   onGoTo: (reference: string) => void;
-  onSearchAll?: (query: string, matchCase: boolean) => SearchResult[];
+  onSearchAll?: (query: string, matchCase: boolean, lookIn?: 'values' | 'formulas') => SearchResult[];
   onGetCellData?: (id: string) => { value: string, raw: string } | null;
   onHighlight?: (id: string) => void;
 }
@@ -31,6 +44,8 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
   const [replaceText, setReplaceText] = useState('');
   const [matchCase, setMatchCase] = useState(false);
   const [matchEntire, setMatchEntire] = useState(false);
+  const [lookIn, setLookIn] = useState<'values' | 'formulas'>('values');
+  const [currentMatchIdx, setCurrentMatchIdx] = useState<number>(0);
   const [gotoRef, setGotoRef] = useState('');
   const [findError, setFindError] = useState<string | null>(null);
   const [gotoError, setGotoError] = useState<string | null>(null);
@@ -74,18 +89,20 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
       if ((activeTab === 'find' || activeTab === 'replace') && onSearchAll) {
           const timer = setTimeout(() => {
               if (findText.trim().length > 0) {
-                  const matches = onSearchAll(findText, matchCase);
+                  const matches = onSearchAll(findText, matchCase, lookIn);
                   const filtered = matchEntire 
                     ? matches.filter(m => matchCase ? m.content === findText : m.content.toLowerCase() === findText.toLowerCase())
                     : matches;
                   setResults(filtered);
+                  setCurrentMatchIdx(filtered.length > 0 ? 1 : 0);
               } else {
                   setResults([]);
+                  setCurrentMatchIdx(0);
               }
           }, 300);
           return () => clearTimeout(timer);
       }
-  }, [isOpen, findText, matchCase, matchEntire, activeTab, onSearchAll]);
+  }, [isOpen, findText, matchCase, matchEntire, lookIn, activeTab, onSearchAll]);
 
   // Debounced Preview for Go To
   useEffect(() => {
@@ -121,18 +138,27 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
       );
   };
 
-  const handleResultClick = (id: string) => {
+  const handleResultClick = (id: string, idx?: number) => {
+      if (typeof idx === 'number') setCurrentMatchIdx(idx + 1);
       if (onHighlight) onHighlight(id);
   };
 
-  const handleFindSubmit = () => {
+  const handleFindSubmit = (direction: 'next' | 'prev' = 'next') => {
       if (!findText.trim()) {
           setFindError('Enter text or a value to search for.');
           inputRef.current?.focus();
           return;
       }
       setFindError(null);
-      onFind(findText, matchCase, matchEntire);
+      const matchedIdx = onFind(findText, matchCase, matchEntire, direction, lookIn);
+      if (typeof matchedIdx === 'number' && matchedIdx >= 0) {
+          setCurrentMatchIdx(matchedIdx + 1);
+      } else if (results.length > 0) {
+          setCurrentMatchIdx((prev) => {
+              if (direction === 'prev') return prev <= 1 ? results.length : prev - 1;
+              return prev >= results.length ? 1 : prev + 1;
+          });
+      }
   };
 
   const handleReplaceSubmit = (replaceAll: boolean) => {
@@ -142,7 +168,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
           return;
       }
       setFindError(null);
-      onReplace(findText, replaceText, matchCase, matchEntire, replaceAll);
+      onReplace(findText, replaceText, matchCase, matchEntire, replaceAll, lookIn);
   };
 
   const handleGoToSubmit = () => {
@@ -337,7 +363,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                     onKeyDown={(e) => {
                                                         if (e.key === 'Enter') {
                                                             e.preventDefault();
-                                                            handleFindSubmit();
+                                                            handleFindSubmit(e.shiftKey ? 'prev' : 'next');
                                                         }
                                                     }}
                                                 />
@@ -365,21 +391,46 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                         )}
 
                                         {/* Options */}
-                                        <div className="flex gap-4 pt-1 px-1">
-                                            <label className="flex items-center gap-2 cursor-pointer group select-none">
-                                                <input type="checkbox" className="sr-only peer" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
-                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchCase ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
-                                                    {matchCase && <Check size={10} className="text-white stroke-[4]" />}
-                                                </div>
-                                                <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Match case</span>
-                                            </label>
-                                            <label className="flex items-center gap-2 cursor-pointer group select-none">
-                                                <input type="checkbox" className="sr-only peer" checked={matchEntire} onChange={(e) => setMatchEntire(e.target.checked)} />
-                                                <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchEntire ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
-                                                    {matchEntire && <Check size={10} className="text-white stroke-[4]" />}
-                                                </div>
-                                                <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Whole cell</span>
-                                            </label>
+                                        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 px-1">
+                                            <div className="flex gap-4">
+                                                <label className="flex items-center gap-2 cursor-pointer group select-none">
+                                                    <input type="checkbox" className="sr-only peer" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
+                                                    <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchCase ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
+                                                        {matchCase && <Check size={10} className="text-white stroke-[4]" />}
+                                                    </div>
+                                                    <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Match case</span>
+                                                </label>
+                                                <label className="flex items-center gap-2 cursor-pointer group select-none">
+                                                    <input type="checkbox" className="sr-only peer" checked={matchEntire} onChange={(e) => setMatchEntire(e.target.checked)} />
+                                                    <div className={cn("w-4 h-4 rounded border flex items-center justify-center transition-all peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500 peer-focus-visible:ring-offset-1", matchEntire ? "bg-primary-500 border-primary-500" : "bg-white border-slate-300 group-hover:border-primary-400")}>
+                                                        {matchEntire && <Check size={10} className="text-white stroke-[4]" />}
+                                                    </div>
+                                                    <span className="text-xs text-slate-600 font-medium group-hover:text-slate-800">Whole cell</span>
+                                                </label>
+                                            </div>
+
+                                            <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-[11px] font-medium">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setLookIn('values')}
+                                                    className={cn(
+                                                        'px-2 py-0.5 rounded-md transition-colors cursor-pointer',
+                                                        lookIn === 'values' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-800'
+                                                    )}
+                                                >
+                                                    Values
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setLookIn('formulas')}
+                                                    className={cn(
+                                                        'px-2 py-0.5 rounded-md transition-colors cursor-pointer',
+                                                        lookIn === 'formulas' ? 'bg-white text-slate-900 shadow-2xs font-semibold' : 'text-slate-500 hover:text-slate-800'
+                                                    )}
+                                                >
+                                                    Formulas
+                                                </button>
+                                            </div>
                                         </div>
 
                                         {/* Live Preview List */}
@@ -387,7 +438,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                             <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between">
                                                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                                                     <List size={12} />
-                                                    Results {results.length > 0 && <span className="bg-white px-1.5 rounded-full text-slate-700 shadow-sm border border-slate-200">{results.length}</span>}
+                                                    Results {results.length > 0 && <span className="bg-white px-1.5 rounded-full text-slate-700 shadow-sm border border-slate-200 tabular-nums">{currentMatchIdx > 0 ? `${Math.min(currentMatchIdx, results.length)}/${results.length}` : results.length}</span>}
                                                 </span>
                                             </div>
                                             <div className="overflow-y-auto scrollbar-thin flex-1 bg-white p-1">
@@ -400,7 +451,7 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                                                             >
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleResultClick(res.id)}
+                                                                    onClick={() => handleResultClick(res.id, i)}
                                                                     className="flex-1 min-w-0 flex items-center gap-3 p-2 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
                                                                 >
                                                                     <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 group-hover:bg-white group-hover:border-primary-200 group-hover:text-primary-700 transition-colors w-10 text-center flex-shrink-0">
@@ -445,13 +496,22 @@ const FindReplaceDialog: React.FC<FindReplaceDialogProps> = ({
                     {/* Footer / Actions */}
                     <div className="p-5 bg-slate-50 border-t border-slate-100 flex justify-end gap-3 flex-shrink-0">
                         {activeTab === 'find' && (
-                            <button 
-                                type="button"
-                                onClick={handleFindSubmit}
-                                className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
-                            >
-                                Find Next
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => handleFindSubmit('prev')}
+                                    className="px-4 py-2.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                >
+                                    Find Prev
+                                </button>
+                                <button 
+                                    type="button"
+                                    onClick={() => handleFindSubmit('next')}
+                                    className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all flex items-center gap-2"
+                                >
+                                    Find Next
+                                </button>
+                            </>
                         )}
                         {activeTab === 'replace' && (
                             <>

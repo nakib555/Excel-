@@ -28,9 +28,15 @@ import {
   isFormulaHiddenOnProtectedSheet,
   cn,
   clampZoom,
-  FormulaPointSession
+  FormulaPointSession,
+  NAMED_RANGES_STORAGE_KEY,
+  sanitizeNamedRanges,
+  syncNamedRangesToHF,
+  traceFormulaPrecedents,
+  traceFormulaDependents,
+  explainFormulaError
 } from '../utils';
-import { ApplyStyleOptions, CellData, CellStyle, Revision, Sheet } from '../types';
+import { ApplyStyleOptions, CellData, CellStyle, NamedRange, Revision, Sheet } from '../types';
 
 // State Management
 import { useSheetStore, WORKBOOK_STORAGE_KEY } from './store/useSheetStore';
@@ -78,10 +84,24 @@ import HistorySidebar from '../components/HistorySidebar';
 import GridContextMenu from '../components/menus/GridContextMenu';
 import KeyboardShortcutsDialog from '../components/dialogs/KeyboardShortcutsDialog';
 import CSVImportDialog from '../components/dialogs/CSVImportDialog';
+import NameManagerDialog from '../components/dialogs/NameManagerDialog';
+import EvaluateFormulaDialog from '../components/dialogs/EvaluateFormulaDialog';
 
 const REVISIONS_STORAGE_KEY = 'lattice_revisions_v1';
 const AUTOSAVE_STORAGE_KEY = 'lattice_autosave_v1';
 const WORKBOOK_PROTECTED_STORAGE_KEY = 'lattice_workbook_protected_v1';
+
+const loadStoredNamedRanges = (): NamedRange[] => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(NAMED_RANGES_STORAGE_KEY);
+      if (raw) return sanitizeNamedRanges(JSON.parse(raw));
+    }
+  } catch (err) {
+    console.warn('Failed to load named ranges:', err);
+  }
+  return [];
+};
 
 const loadWorkbookProtectedSetting = (): boolean => {
   try {
@@ -208,6 +228,14 @@ export const AppRoot: React.FC = () => {
   const [mobileLiveEdit, setMobileLiveEdit] = useState<MobileLiveEdit | null>(null);
   const [guardPulseCount, setGuardPulseCount] = useState(0);
   const lastGuardNotifyRef = useRef<number>(0);
+  const [namedRanges, setNamedRanges] = useState<NamedRange[]>(loadStoredNamedRanges);
+  const [functionMenuSignal, setFunctionMenuSignal] = useState(0);
+  const [auditHighlight, setAuditHighlight] = useState<{
+    originId: string;
+    precedentCells: Set<string>;
+    precedentRanges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }>;
+    dependentCells: Set<string>;
+  } | null>(null);
 
   // Zundo Undo/Redo - Reactive
   const temporal = useStore((useSheetStore as any).temporal) as any;
@@ -490,6 +518,10 @@ export const AppRoot: React.FC = () => {
     cells,
     merges,
     gridSize,
+    namedRanges,
+    activeSheetId: effectiveActiveSheetId,
+    sheets: displayedSheets,
+    onSwitchSheet: effectiveSetActiveSheetId,
     handleCellClick: handleEffectiveCellClick,
     handleSelectionDrag: handleEffectiveSelectionDrag,
     handleCycleActiveCell: handleEffectiveCycleActiveCell,
@@ -533,6 +565,8 @@ export const AppRoot: React.FC = () => {
       dialogs.createTableState.isOpen ||
       dialogs.dataValidationState.isOpen ||
       dialogs.commentDialogState.isOpen ||
+      dialogs.showNameManager ||
+      dialogs.showEvaluateFormula ||
       dialogs.showMobileResize ||
       Boolean(gridContextMenu?.open) ||
       mobileDrawerState.open
@@ -656,6 +690,9 @@ export const AppRoot: React.FC = () => {
     onNavigate: navigationHandlers.handleNavigate,
     onEnterOrTabNavigate: navigationHandlers.handleEnterOrTabNavigate,
     onJumpToEdge: navigationHandlers.handleJumpToEdge,
+    onJumpHome: navigationHandlers.handleJumpHome,
+    onJumpCtrlHome: navigationHandlers.handleJumpCtrlHome,
+    onJumpCtrlEnd: navigationHandlers.handleJumpCtrlEnd,
     onSmartSelectAll: () => navigationHandlers.handleSmartSelectAll(cellHandlers.handleSelectAll),
     onSelectColumns: navigationHandlers.handleSelectColumns,
     onSelectRows: navigationHandlers.handleSelectRows,
@@ -669,10 +706,32 @@ export const AppRoot: React.FC = () => {
     onOpenFormatDialog: () => dialogs.handleOpenFormatDialog(),
     onToggleStyle: guardMutation(styleHandlers.handleStyleChange, 'format cells'),
     onFillDirection: guardMutation(cellHandlers.handleDirectionalFill, 'fill cells'),
+    onToggleShowFormulas: () => setShowFormulas((prev) => !prev),
+    onToggleFilter: guardMutation(cellHandlers.handleToggleFilter, 'toggle filters'),
+    onOpenNameManager: () => {
+      dialogs.setNameManagerCreateMode(false);
+      dialogs.setShowNameManager(true);
+    },
+    onRecalculateWorkbook: cellHandlers.handleRecalculateWorkbook,
     isLiveEditing: Boolean(activeLiveEdit),
     isModalOpen: isAnyDialogOpen,
     onBlockedWhileEditing: () => triggerLiveEditWarning()
   });
+
+  // Persist & synchronize Named Ranges / Named Lambdas with HyperFormula
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(NAMED_RANGES_STORAGE_KEY, JSON.stringify(namedRanges));
+    } catch (err) {
+      console.warn('Failed to store named ranges:', err);
+    }
+    syncNamedRangesToHF(namedRanges, displayedSheets);
+  }, [namedRanges, displayedSheets]);
+
+  // Clear formula audit highlights when switching active sheet
+  useEffect(() => {
+    setAuditHighlight(null);
+  }, [effectiveActiveSheetId]);
 
   // Synchronize HyperFormula whenever live sheets change
   useEffect(() => {
@@ -684,11 +743,12 @@ export const AppRoot: React.FC = () => {
       if (currentSheetsString === lastSheetsString) return;
       lastSheetsString = currentSheetsString;
 
+      syncNamedRangesToHF(namedRanges, state.sheets);
       syncSheetsToHyperFormula(state.sheets);
     });
 
     return () => unsubscribe();
-  }, [sheets]);
+  }, [sheets, namedRanges]);
 
   // Persist workbook locally (debounced when AutoSave is enabled)
   useEffect(() => {
@@ -1145,29 +1205,46 @@ export const AppRoot: React.FC = () => {
 
   // Search & Replace Handlers
   const handleSearchAll = useCallback(
-    (query: string, matchCase: boolean) => {
+    (query: string, matchCase: boolean, lookIn: 'values' | 'formulas' = 'values') => {
       if (!query) return [];
       const lowerQuery = query.toLowerCase();
       return (Object.values(cells) as CellData[])
         .filter((cell) => {
-          if (cell.value === undefined || cell.value === null || cell.value === '') return false;
-          const val = String(cell.value);
+          const targetVal = lookIn === 'formulas' ? cell.raw : cell.value;
+          if (targetVal === undefined || targetVal === null || targetVal === '') return false;
+          const val = String(targetVal);
           return matchCase ? val.includes(query) : val.toLowerCase().includes(lowerQuery);
         })
+        .sort((a, b) => {
+          const pa = parseCellId(a.id);
+          const pb = parseCellId(b.id);
+          if (!pa || !pb) return 0;
+          return pa.row !== pb.row ? pa.row - pb.row : pa.col - pb.col;
+        })
         .slice(0, 50)
-        .map((cell) => ({ id: cell.id, content: String(cell.value) }));
+        .map((cell) => ({
+          id: cell.id,
+          content: String(lookIn === 'formulas' ? (cell.raw ?? '') : (cell.value ?? '')),
+        }));
     },
     [cells]
   );
 
   const handleFind = useCallback(
-    (query: string, matchCase: boolean, matchEntire: boolean) => {
-      if (!query) return;
+    (
+      query: string,
+      matchCase: boolean,
+      matchEntire: boolean,
+      direction: 'next' | 'prev' = 'next',
+      lookIn: 'values' | 'formulas' = 'values'
+    ) => {
+      if (!query) return -1;
       const lowerQuery = query.toLowerCase();
 
       const matches = (Object.values(cells) as CellData[]).filter((cell) => {
-        if (cell.value === undefined || cell.value === null || cell.value === '') return false;
-        const val = String(cell.value);
+        const targetVal = lookIn === 'formulas' ? cell.raw : cell.value;
+        if (targetVal === undefined || targetVal === null || targetVal === '') return false;
+        const val = String(targetVal);
         if (matchEntire) {
           return matchCase ? val === query : val.toLowerCase() === lowerQuery;
         }
@@ -1176,7 +1253,7 @@ export const AppRoot: React.FC = () => {
 
       if (matches.length === 0) {
         notify(`No matches found for "${query}".`, 'info');
-        return;
+        return -1;
       }
 
       matches.sort((a, b) => {
@@ -1187,23 +1264,34 @@ export const AppRoot: React.FC = () => {
         return pa.col - pb.col;
       });
 
-      let nextIndex = 0;
+      let nextIndex = direction === 'prev' ? matches.length - 1 : 0;
       if (activeCell) {
         const currentIndex = matches.findIndex((m) => m.id === activeCell);
         if (currentIndex !== -1) {
-          nextIndex = (currentIndex + 1) % matches.length;
+          nextIndex =
+            direction === 'prev'
+              ? (currentIndex - 1 + matches.length) % matches.length
+              : (currentIndex + 1) % matches.length;
         }
       }
 
       const target = matches[nextIndex];
       setForceCenter(true);
       cellHandlers.handleCellClick(target.id, false);
+      return nextIndex;
     },
     [cells, activeCell, cellHandlers, notify]
   );
 
   const handleReplace = useCallback(
-    (query: string, replaceWith: string, matchCase: boolean, matchEntire: boolean, replaceAll: boolean) => {
+    (
+      query: string,
+      replaceWith: string,
+      matchCase: boolean,
+      matchEntire: boolean,
+      replaceAll: boolean,
+      lookIn: 'values' | 'formulas' = 'values'
+    ) => {
       if (!query) return;
       if (previewRevisionId) {
         notify('Exit preview mode to replace values.', 'warning');
@@ -1216,7 +1304,7 @@ export const AppRoot: React.FC = () => {
 
       const matchingIds = (Object.values(cells) as CellData[])
         .filter((cell) => {
-          const val = String(cell.value ?? cell.raw ?? '');
+          const val = String(lookIn === 'formulas' ? (cell.raw ?? '') : (cell.value ?? cell.raw ?? ''));
           if (!val) return false;
           if (matchEntire) {
             return matchCase ? val === query : val.toLowerCase() === lowerQuery;
@@ -1290,6 +1378,133 @@ export const AppRoot: React.FC = () => {
     },
     [navigationHandlers]
   );
+
+  // Freeze Panes & Formula Auditing & Named Ranges Helpers
+  const effectiveFreezePanes = useMemo(
+    () => activeSheet.freezePanes || (freezeHeaderRow ? { rows: 1, cols: 0 } : undefined),
+    [activeSheet.freezePanes, freezeHeaderRow]
+  );
+
+  const handleSetFreezePanesUnified = useCallback(
+    (rows: number, cols: number) => {
+      cellHandlers.handleSetFreezePanes(rows, cols);
+      setFreezeHeaderRow(false);
+    },
+    [cellHandlers]
+  );
+
+  const handleFreezeAtActiveCell = useCallback(() => {
+    const coords = activeCell ? parseCellId(activeCell) : null;
+    if (!coords) {
+      handleSetFreezePanesUnified(1, 0);
+      return;
+    }
+    const rows = coords.row > 0 ? coords.row : 1;
+    const cols = coords.col > 0 ? coords.col : 0;
+    handleSetFreezePanesUnified(rows, cols);
+  }, [activeCell, handleSetFreezePanesUnified]);
+
+  const handleOpenNameManager = useCallback(() => {
+    dialogs.setNameManagerCreateMode(false);
+    dialogs.setShowNameManager(true);
+  }, [dialogs]);
+
+  const handleDefineName = useCallback(() => {
+    dialogs.setNameManagerCreateMode(true);
+    dialogs.setShowNameManager(true);
+  }, [dialogs]);
+
+  const handleSaveNamedRanges = useCallback(
+    (next: NamedRange[]) => {
+      setNamedRanges(next);
+      syncNamedRangesToHF(next, sheets);
+      cellHandlers.handleRecalculateWorkbook();
+    },
+    [sheets, cellHandlers]
+  );
+
+  const handleTracePrecedents = useCallback(() => {
+    const cid = activeCell || 'A1';
+    const cell = cells[cid];
+    if (!cell?.raw?.startsWith('=')) {
+      notify('Select a formula cell to trace precedents.', 'info');
+      return;
+    }
+    const { cells: directCells, ranges } = traceFormulaPrecedents(cell.raw, cells);
+    if (directCells.length === 0 && ranges.length === 0) {
+      setAuditHighlight(null);
+      notify(`No cell references found in ${cid}.`, 'info');
+      return;
+    }
+    setAuditHighlight({
+      originId: cid,
+      precedentCells: new Set(directCells),
+      precedentRanges: ranges,
+      dependentCells: new Set(),
+    });
+  }, [activeCell, cells, notify]);
+
+  const handleTraceDependents = useCallback(() => {
+    const cid = activeCell || 'A1';
+    const deps = traceFormulaDependents(cid, cells);
+    if (deps.length === 0) {
+      setAuditHighlight(null);
+      notify(`No formulas on this sheet reference ${cid}.`, 'info');
+      return;
+    }
+    setAuditHighlight({
+      originId: cid,
+      precedentCells: new Set(),
+      precedentRanges: [],
+      dependentCells: new Set(deps),
+    });
+  }, [activeCell, cells, notify]);
+
+  const handleRemoveAuditArrows = useCallback(() => {
+    setAuditHighlight(null);
+  }, []);
+
+  const handleErrorChecking = useCallback(() => {
+    const errorCells = (Object.values(cells) as CellData[])
+      .filter((c) => typeof c.value === 'string' && c.value.startsWith('#'))
+      .sort((a, b) => {
+        const pa = parseCellId(a.id);
+        const pb = parseCellId(b.id);
+        if (!pa || !pb) return 0;
+        return pa.row !== pb.row ? pa.row - pb.row : pa.col - pb.col;
+      });
+
+    if (errorCells.length === 0) {
+      notify('No formula errors found on this sheet.', 'success');
+      return;
+    }
+
+    let nextIdx = 0;
+    if (activeCell) {
+      const currentIdx = errorCells.findIndex((c) => c.id === activeCell);
+      if (currentIdx !== -1) {
+        nextIdx = (currentIdx + 1) % errorCells.length;
+      }
+    }
+
+    const errCell = errorCells[nextIdx];
+    setForceCenter(true);
+    cellHandlers.handleCellClick(errCell.id, false);
+    const explanation = explainFormulaError(errCell.value);
+    notify(
+      explanation ? `${errCell.id} (${errCell.value}): ${explanation}` : `Formula error in ${errCell.id}: ${errCell.value}`,
+      'warning'
+    );
+  }, [cells, activeCell, cellHandlers, notify]);
+
+  const handleFilterBySelectedValue = useCallback(() => {
+    if (!activeCell) return;
+    const coords = parseCellId(activeCell);
+    if (!coords) return;
+    const val = String(cells[activeCell]?.value ?? '');
+    cellHandlers.handleApplyColumnFilter(coords.col, { selectedValues: [val] });
+    notify(`Filtered column by "${val || '(Blanks)'}".`, 'info');
+  }, [activeCell, cells, cellHandlers, notify]);
 
   // AI Apply
   const handleAIApply = useCallback(
@@ -1628,8 +1843,27 @@ export const AppRoot: React.FC = () => {
             onToggleGridlines={() => setShowGridlines((prev) => !prev)}
             showFormulas={showFormulas}
             onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
-            freezeHeaderRow={freezeHeaderRow}
-            onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+            freezeHeaderRow={Boolean(effectiveFreezePanes && effectiveFreezePanes.rows > 0)}
+            onToggleFreezeHeaderRow={() =>
+              handleSetFreezePanesUnified(
+                effectiveFreezePanes && effectiveFreezePanes.rows > 0 ? 0 : 1,
+                effectiveFreezePanes && effectiveFreezePanes.rows > 0 ? 0 : 0
+              )
+            }
+            freezePanes={effectiveFreezePanes}
+            onSetFreezePanes={guardMutation(handleSetFreezePanesUnified, 'change freeze panes')}
+            onFreezeAtActiveCell={guardMutation(handleFreezeAtActiveCell, 'freeze panes')}
+            namedRanges={namedRanges}
+            onOpenFunctionBrowser={() => setFunctionMenuSignal((n) => n + 1)}
+            onOpenNameManager={guardAction(handleOpenNameManager)}
+            onDefineName={guardAction(handleDefineName)}
+            onEvaluateFormula={guardAction(() => dialogs.setShowEvaluateFormula(true))}
+            onTracePrecedents={guardAction(handleTracePrecedents)}
+            onTraceDependents={guardAction(handleTraceDependents)}
+            onRemoveAuditArrows={handleRemoveAuditArrows}
+            onErrorChecking={guardAction(handleErrorChecking)}
+            onRecalculateWorkbook={guardMutation(cellHandlers.handleRecalculateWorkbook, 'recalculate workbook')}
+            hasAuditHighlight={Boolean(auditHighlight)}
             zoom={zoom}
             onZoomChange={setZoom}
             onNewWorkbook={guardMutation(handleNewWorkbook, 'start a new workbook')}
@@ -1714,6 +1948,8 @@ export const AppRoot: React.FC = () => {
             isCellLocked={activeCellLocked}
             isFormulaHidden={activeFormulaHidden}
             onBlockedProtectedCell={handleBlockedProtectedCell}
+            namedRanges={namedRanges}
+            openFunctionMenuSignal={functionMenuSignal}
           />
         </Suspense>
       </div>
@@ -1741,7 +1977,9 @@ export const AppRoot: React.FC = () => {
             centerActiveCell={forceCenter}
             showGridlines={showGridlines}
             showFormulas={showFormulas}
-            freezeHeaderRow={freezeHeaderRow}
+            freezeHeaderRow={Boolean(effectiveFreezePanes && effectiveFreezePanes.rows > 0)}
+            freezePanes={effectiveFreezePanes}
+            auditHighlight={auditHighlight}
             onCellClick={handleGridCellClick}
             onSelectAll={guardAction(cellHandlers.handleSelectAll)}
             onSelectionDrag={handleEffectiveSelectionDrag}
@@ -1926,8 +2164,25 @@ export const AppRoot: React.FC = () => {
         onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
         showFormulas={showFormulas}
         onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
-        freezeHeaderRow={freezeHeaderRow}
-        onToggleFreezeHeaderRow={() => setFreezeHeaderRow((prev) => !prev)}
+        freezeHeaderRow={Boolean(effectiveFreezePanes && effectiveFreezePanes.rows > 0)}
+        onToggleFreezeHeaderRow={() =>
+          handleSetFreezePanesUnified(
+            effectiveFreezePanes && effectiveFreezePanes.rows > 0 ? 0 : 1,
+            effectiveFreezePanes && effectiveFreezePanes.rows > 0 ? 0 : 0
+          )
+        }
+        freezePanes={effectiveFreezePanes}
+        onSetFreezePanes={guardMutation(handleSetFreezePanesUnified, 'change freeze panes')}
+        onFreezeAtActiveCell={guardMutation(handleFreezeAtActiveCell, 'freeze panes')}
+        onOpenNameManager={guardAction(handleOpenNameManager)}
+        onDefineName={guardAction(handleDefineName)}
+        onEvaluateFormula={guardAction(() => dialogs.setShowEvaluateFormula(true))}
+        onTracePrecedents={guardAction(handleTracePrecedents)}
+        onTraceDependents={guardAction(handleTraceDependents)}
+        onRemoveAuditArrows={handleRemoveAuditArrows}
+        onErrorChecking={guardAction(handleErrorChecking)}
+        onRecalculateWorkbook={guardMutation(cellHandlers.handleRecalculateWorkbook, 'recalculate workbook')}
+        hasAuditHighlight={Boolean(auditHighlight)}
       />
 
       {/* Desktop/Tablet/Mobile Sheet Tabs (hidden on mobile while bottom sheets are open so drawers get full space) */}
@@ -1973,6 +2228,7 @@ export const AppRoot: React.FC = () => {
             canUndo={canUndo}
             canRedo={canRedo}
             onOpenShortcuts={guardAction(() => setShowShortcuts(true))}
+            onRecalculate={guardMutation(cellHandlers.handleRecalculateWorkbook, 'recalculate workbook')}
             isLiveEditing={Boolean(activeLiveEdit)}
             onBlockedWhileEditing={() => triggerLiveEditWarning(activeLiveEdit)}
           />
@@ -2092,12 +2348,54 @@ export const AppRoot: React.FC = () => {
             onCut={guardMutation(clipboardHandlers.handleCut, 'cut cells')}
             onCopy={clipboardHandlers.handleCopy}
             onPaste={guardMutation(clipboardHandlers.handlePaste, 'paste cells')}
+            onPasteSpecial={guardMutation(clipboardHandlers.handlePasteSpecial, 'paste cells')}
+            onInsertRow={guardMutation(cellHandlers.handleInsertRow, 'insert rows')}
+            onInsertColumn={guardMutation(cellHandlers.handleInsertColumn, 'insert columns')}
+            onDeleteRow={guardMutation(cellHandlers.handleDeleteRow, 'delete rows')}
+            onDeleteColumn={guardMutation(cellHandlers.handleDeleteColumn, 'delete columns')}
+            onDefineName={guardAction(handleDefineName)}
+            onFilterByValue={guardMutation(handleFilterBySelectedValue, 'filter column')}
             onClear={guardMutation(cellHandlers.handleClear, 'clear cells')}
             onOpenFormatCells={dialogs.handleOpenFormatDialog}
             onInsertComment={handleOpenCommentDialog}
           />
         </Suspense>
       )}
+
+      {/* Name Manager Dialog */}
+      <Suspense fallback={null}>
+        <NameManagerDialog
+          isOpen={dialogs.showNameManager}
+          onClose={() => dialogs.setShowNameManager(false)}
+          namedRanges={namedRanges}
+          activeSheetId={activeSheet.id}
+          sheets={displayedSheets}
+          currentSelectionRef={activeSelectionRef || 'A1'}
+          onSaveNamedRanges={guardMutation(handleSaveNamedRanges, 'save named ranges')}
+          onJumpToRef={(ref, sheetId) => {
+            if (sheetId && sheetId !== activeSheet.id) {
+              effectiveSetActiveSheetId(sheetId);
+              window.setTimeout(() => handleGoTo(ref), 30);
+              return;
+            }
+            handleGoTo(ref);
+          }}
+          initialCreateMode={dialogs.nameManagerCreateMode}
+          onNotify={notify}
+        />
+      </Suspense>
+
+      {/* Evaluate Formula Dialog */}
+      <Suspense fallback={null}>
+        <EvaluateFormulaDialog
+          isOpen={dialogs.showEvaluateFormula}
+          onClose={() => dialogs.setShowEvaluateFormula(false)}
+          cellId={activeCell}
+          formula={activeCell && cells[activeCell] ? cells[activeCell].raw : ''}
+          cells={cells}
+          sheetName={activeSheet.name}
+        />
+      </Suspense>
 
       {/* Keyboard Shortcuts Dialog */}
       <Suspense fallback={null}>

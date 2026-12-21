@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { getNextCellId, parseCellId, getCellId, getRange, parseMergeRangeBounds, resolveMergeMasterId, getNextCellInSelection } from '../../utils';
 import { MAX_ROWS, MAX_COLS } from '../constants/grid.constants';
-import { CellData, GridSize, NavigationDirection } from '../../types';
+import { CellData, GridSize, NamedRange, NavigationDirection } from '../../types';
 
 interface UseNavigationHandlersProps {
   activeCell: string | null;
@@ -10,6 +10,10 @@ interface UseNavigationHandlersProps {
   cells: Record<string, CellData>;
   merges?: string[];
   gridSize: GridSize;
+  namedRanges?: NamedRange[];
+  activeSheetId?: string;
+  sheets?: Array<{ id: string; name: string }>;
+  onSwitchSheet?: (sheetId: string) => void;
   handleCellClick: (id: string, isShift: boolean) => void;
   handleSelectionDrag?: (startId: string, endId: string) => void;
   handleCycleActiveCell?: (id: string) => void;
@@ -24,6 +28,10 @@ export const useNavigationHandlers = ({
   cells,
   merges = [],
   gridSize,
+  namedRanges = [],
+  activeSheetId,
+  sheets = [],
+  onSwitchSheet,
   handleCellClick,
   handleSelectionDrag,
   handleCycleActiveCell,
@@ -279,16 +287,16 @@ export const useNavigationHandlers = ({
     [activeCell, cells, gridSize, selectionRange, handleSelectionDrag]
   );
 
-  const handleNameBoxSubmit = useCallback(
-    (input: string) => {
-      const cleaned = input.trim().toUpperCase().replace(/\$/g, '');
+  const jumpToRefString = useCallback(
+    (rawRef: string) => {
+      const cleaned = rawRef.trim().toUpperCase().replace(/\$/g, '');
       const rangeParts = cleaned.split(':');
 
       if (rangeParts.length === 2 && handleSelectionDrag) {
         const p1 = parseCellId(rangeParts[0]);
         const p2 = parseCellId(rangeParts[1]);
         if (!p1 || !p2) {
-          onNotify?.('Enter a valid cell or range reference like A1 or B2:D10.', 'warning');
+          onNotify?.('Enter a valid cell, range, or named reference like A1 or B2:D10.', 'warning');
           return;
         }
         const maxR = Math.max(p1.row, p2.row);
@@ -312,7 +320,7 @@ export const useNavigationHandlers = ({
 
       const coords = parseCellId(cleaned);
       if (!coords) {
-        onNotify?.('Enter a valid cell or range reference like A1 or B2:D10.', 'warning');
+        onNotify?.('Enter a valid cell, range, or named reference like A1 or B2:D10.', 'warning');
         return;
       }
 
@@ -335,10 +343,106 @@ export const useNavigationHandlers = ({
     [handleCellClick, handleSelectionDrag, setGridSize, gridSize, onNotify]
   );
 
+  const handleNameBoxSubmit = useCallback(
+    (input: string) => {
+      const trimmed = input.trim();
+      if (!trimmed) return;
+      const upper = trimmed.toUpperCase();
+
+      // 1. Check Named Ranges / Named Lambdas (prefer current sheet scope, then workbook global)
+      if (namedRanges.length > 0) {
+        const matched =
+          namedRanges.find((nr) => nr.sheetId === activeSheetId && nr.name.trim().toUpperCase() === upper) ||
+          namedRanges.find((nr) => !nr.sheetId && nr.name.trim().toUpperCase() === upper) ||
+          namedRanges.find((nr) => nr.name.trim().toUpperCase() === upper);
+
+        if (matched) {
+          if (/^=?\s*LAMBDA\s*\(/i.test(matched.ref)) {
+            onNotify?.(`${matched.name} is a named LAMBDA function.`, 'info');
+            return;
+          }
+          let refBody = matched.ref.trim().replace(/^=/, '');
+          let targetSheetId = matched.sheetId;
+
+          const bangIdx = refBody.indexOf('!');
+          if (bangIdx !== -1) {
+            const rawSheetPart = refBody.slice(0, bangIdx).trim().replace(/^'|'$/g, '').replace(/''/g, "'");
+            refBody = refBody.slice(bangIdx + 1).trim();
+            const foundSheet = sheets.find((s) => s.name.toLowerCase() === rawSheetPart.toLowerCase() || s.id === rawSheetPart);
+            if (foundSheet) targetSheetId = foundSheet.id;
+          }
+
+          if (targetSheetId && targetSheetId !== activeSheetId && onSwitchSheet) {
+            onSwitchSheet(targetSheetId);
+            window.setTimeout(() => jumpToRefString(refBody), 30);
+            return;
+          }
+          jumpToRefString(refBody);
+          return;
+        }
+      }
+
+      // 2. Check cross-sheet reference like Sheet2!A1 or 'Budget 2024'!B2:D5
+      const bangIdx = trimmed.indexOf('!');
+      if (bangIdx !== -1) {
+        const rawSheetPart = trimmed.slice(0, bangIdx).trim().replace(/^'|'$/g, '').replace(/''/g, "'");
+        const refBody = trimmed.slice(bangIdx + 1).trim();
+        const foundSheet = sheets.find((s) => s.name.toLowerCase() === rawSheetPart.toLowerCase() || s.id === rawSheetPart);
+        if (foundSheet && onSwitchSheet) {
+          if (foundSheet.id !== activeSheetId) {
+            onSwitchSheet(foundSheet.id);
+            window.setTimeout(() => jumpToRefString(refBody), 30);
+            return;
+          }
+          jumpToRefString(refBody);
+          return;
+        }
+      }
+
+      // 3. Direct cell or range reference
+      jumpToRefString(trimmed);
+    },
+    [namedRanges, activeSheetId, sheets, onSwitchSheet, jumpToRefString, onNotify]
+  );
+
+  const handleJumpHome = useCallback(
+    (isShift: boolean = false) => {
+      if (!activeCell) return;
+      const coords = parseCellId(activeCell);
+      if (!coords) return;
+      const rowHome = getCellId(0, coords.row);
+      handleCellClick(rowHome, isShift);
+    },
+    [activeCell, handleCellClick]
+  );
+
+  const handleJumpCtrlHome = useCallback(() => {
+    handleCellClick('A1', false);
+  }, [handleCellClick]);
+
+  const handleJumpCtrlEnd = useCallback(() => {
+    let maxRow = 0;
+    let maxCol = 0;
+    let hasAny = false;
+    for (const [cid, cell] of Object.entries(cells)) {
+      if (!cell || (cell.raw === undefined && cell.value === undefined) || (cell.raw === '' && cell.value === '')) continue;
+      const coords = parseCellId(cid);
+      if (!coords) continue;
+      hasAny = true;
+      if (coords.row > maxRow) maxRow = coords.row;
+      if (coords.col > maxCol) maxCol = coords.col;
+    }
+    const targetId = hasAny ? getCellId(maxCol, maxRow) : 'A1';
+    handleCellClick(targetId, false);
+  }, [cells, handleCellClick]);
+
   return {
     handleNavigate,
     handleEnterOrTabNavigate,
     handleJumpToEdge,
+    handleJumpHome,
+    handleJumpCtrlHome,
+    handleJumpCtrlEnd,
     handleSelectColumns,
     handleSelectRows,
     handleSmartSelectAll,

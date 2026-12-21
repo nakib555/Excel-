@@ -1,9 +1,47 @@
-import { CellData, Sheet } from '../types';
+import { CellData, NamedRange, Sheet } from '../types';
 import { parseCellId } from './helpers';
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const isSafeObjectKey = (key: string): boolean => !DANGEROUS_KEYS.has(key);
+
+export const NAMED_RANGES_STORAGE_KEY = 'lattice_named_ranges_v1';
+
+export const isValidNamedRangeName = (raw: string): boolean => {
+  const name = String(raw || '').trim();
+  if (!name || name.length > 255) return false;
+  if (!isSafeObjectKey(name)) return false;
+  if (!/^[A-Za-z_\\][A-Za-z0-9_.\\]*$/.test(name)) return false;
+  // Cannot look like an A1 cell reference (e.g., A1, XFD1048576) or R1C1 token
+  if (/^[A-Za-z]{1,3}\d+$/.test(name)) return false;
+  if (/^R\d*C\d*$/i.test(name) || /^[RC]\d*$/i.test(name)) return false;
+  const upper = name.toUpperCase();
+  if (upper === 'TRUE' || upper === 'FALSE') return false;
+  return true;
+};
+
+export const sanitizeNamedRanges = (rawList: unknown): NamedRange[] => {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set<string>();
+  const out: NamedRange[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<NamedRange>;
+    const name = typeof candidate.name === 'string' ? candidate.name.trim() : '';
+    const ref = typeof candidate.ref === 'string' ? candidate.ref.trim() : '';
+    if (!name || !ref || !isValidNamedRangeName(name)) continue;
+    const scopeKey = `${candidate.sheetId || ''}:${name.toUpperCase()}`;
+    if (seen.has(scopeKey)) continue;
+    seen.add(scopeKey);
+    out.push({
+      name,
+      ref,
+      sheetId: typeof candidate.sheetId === 'string' && candidate.sheetId.trim() ? candidate.sheetId.trim() : undefined,
+      comment: typeof candidate.comment === 'string' ? candidate.comment.slice(0, 500) : undefined,
+    });
+  }
+  return out;
+};
 
 export const sanitizePlainRecord = <T>(record: unknown): Record<string, T> => {
   const clean: Record<string, T> = {};
@@ -116,7 +154,9 @@ export const hasWorkbookContentChanged = (
       a.columnFilters !== b.columnFilters ||
       a.sparklines !== b.sparklines ||
       a.charts !== b.charts ||
-      Boolean(a.isProtected) !== Boolean(b.isProtected)
+      Boolean(a.isProtected) !== Boolean(b.isProtected) ||
+      (a.freezePanes?.rows ?? 0) !== (b.freezePanes?.rows ?? 0) ||
+      (a.freezePanes?.cols ?? 0) !== (b.freezePanes?.cols ?? 0)
     ) {
       return true;
     }
@@ -152,6 +192,16 @@ export const sanitizeRestoredSheets = (rawSheets: unknown): Sheet[] => {
         ? raw.selectionRange.filter((cid): cid is string => typeof cid === 'string' && Boolean(parseCellId(cid)))
         : [activeCell];
 
+    const rawFreeze = raw.freezePanes;
+    const freezeRows =
+      rawFreeze && typeof rawFreeze.rows === 'number' && Number.isInteger(rawFreeze.rows) && rawFreeze.rows >= 0
+        ? rawFreeze.rows
+        : 0;
+    const freezeCols =
+      rawFreeze && typeof rawFreeze.cols === 'number' && Number.isInteger(rawFreeze.cols) && rawFreeze.cols >= 0
+        ? rawFreeze.cols
+        : 0;
+
     sanitized.push({
       id,
       name,
@@ -174,6 +224,7 @@ export const sanitizeRestoredSheets = (rawSheets: unknown): Sheet[] => {
       sparklines: raw.sparklines ? sanitizePlainRecord(raw.sparklines) : undefined,
       charts: Array.isArray(raw.charts) ? raw.charts : undefined,
       isProtected: Boolean(raw.isProtected),
+      freezePanes: freezeRows > 0 || freezeCols > 0 ? { rows: freezeRows, cols: freezeCols } : undefined,
     });
   }
 

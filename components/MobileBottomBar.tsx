@@ -111,7 +111,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         <button
           type="button"
           onClick={onOpenTools}
-          aria-label="Workspace Tools"
+          aria-label={hasActiveTable ? 'Table workspace tools' : 'Ribbon workspace tools'}
           aria-pressed={activePanel === 'tools'}
           className={cn(
             'h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)] cursor-pointer shrink-0',

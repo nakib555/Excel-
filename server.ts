@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI } from '@google/genai';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const MAX_PROMPT_LENGTH = 8000;
 
@@ -83,6 +83,7 @@ Do not include markdown formatting (like \`\`\`json). Just raw content.`,
     process.env.NODE_ENV === 'production' ||
     (process.env.npm_lifecycle_event !== 'dev' && fs.existsSync(path.join(distPath, 'index.html')));
 
+  let vitePromise: Promise<any> | null = null;
   if (isProd) {
     app.use(express.static(distPath));
     app.get('/{*splat}', (req, res, next) => {
@@ -90,12 +91,27 @@ Do not include markdown formatting (like \`\`\`json). Just raw content.`,
       res.sendFile(path.join(distPath, 'index.html'));
     });
   } else {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    vitePromise = import('vite')
+      .then(({ createServer: createViteServer }) =>
+        createViteServer({
+          server: { middlewareMode: true },
+          appType: 'spa',
+        })
+      )
+      .catch((err) => {
+        console.error('Vite initialization error:', err);
+        throw err;
+      });
+
+    app.use(async (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
     });
-    app.use(vite.middlewares);
   }
 
   app.listen(PORT, HOST, () => {
