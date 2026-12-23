@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
   X,
   Check,
@@ -100,21 +99,11 @@ interface MobileCellEditorSheetProps {
 const OPERATOR_CHIPS = ['=', '+', '-', '*', '/', '(', ')', ':', ',', '$'];
 
 export const MobileCellEditorSheet: React.FC<MobileCellEditorSheetProps> = (props) => {
+  if (!props.isOpen || !props.cellId) return null;
   return (
-    <AnimatePresence>
-      {props.isOpen && props.cellId && (
-        <motion.div
-          key="mobile-editor-sheet-shell"
-          initial={{ opacity: 0, y: 28 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 24 }}
-          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full md:max-w-3xl md:mx-auto flex-shrink-0 z-40"
-        >
-          <MobileCellEditorSheetInner key={props.cellId} {...props} cellId={props.cellId} />
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div className="w-full md:max-w-3xl md:mx-auto flex-shrink-0 z-40">
+      <MobileCellEditorSheetInner key={props.cellId} {...props} cellId={props.cellId} />
+    </div>
   );
 };
 
@@ -739,48 +728,69 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
     ? 'h-auto max-h-[220px]'
     : 'h-auto min-h-[172px] max-h-[290px]';
 
-  const dragControls = useDragControls();
+  const grabStartYRef = useRef<number | null>(null);
+  const grabStartTimeRef = useRef<number>(0);
+
+  const handleGrabPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    grabStartYRef.current = e.clientY;
+    grabStartTimeRef.current = performance.now();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleGrabPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (grabStartYRef.current === null) return;
+    const deltaY = e.clientY - grabStartYRef.current;
+    const elapsedMs = Math.max(1, performance.now() - grabStartTimeRef.current);
+    const velocityY = (deltaY / elapsedMs) * 1000;
+    grabStartYRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    if (deltaY < -36 || velocityY < -420) {
+      if (isPeeking) {
+        setIsPeeking(false);
+      } else {
+        setIsTall(true);
+      }
+    } else if (deltaY > 40 || velocityY > 420) {
+      if (isTall) {
+        setIsTall(false);
+      } else if (!isPeeking) {
+        setIsPeeking(true);
+      } else {
+        closeSheet();
+      }
+    }
+  };
 
   return (
-    <motion.section
+    <section
       aria-label={`Edit cell ${cellId}`}
       data-mobile-editor-sheet="true"
-      drag="y"
-      dragControls={dragControls}
-      dragListener={false}
-      dragConstraints={{ top: -48, bottom: 180 }}
-      dragElastic={0.18}
-      dragSnapToOrigin
-      onDragEnd={(_, info) => {
-        if (info.offset.y < -36 || info.velocity.y < -420) {
-          if (isPeeking) {
-            setIsPeeking(false);
-          } else {
-            setIsTall(true);
-          }
-        } else if (info.offset.y > 40 || info.velocity.y > 420) {
-          if (isTall) {
-            setIsTall(false);
-          } else if (!isPeeking) {
-            setIsPeeking(true);
-          } else {
-            closeSheet();
-          }
-        }
-      }}
       className={cn(
-        'w-full rounded-t-2xl md:border-x bg-white border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden pb-safe transition-[height,max-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'w-full rounded-t-2xl md:border-x bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] border-t border-[var(--lt-border)] shadow-[0_-10px_30px_rgba(15,23,42,0.18)] flex flex-col overflow-hidden pb-safe animate-sheet-up transition-[height,max-height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         heightClass
       )}
     >
       {/* Grab Handle & Excel Name Box Header (stays visible in Peek mode) */}
-      <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
+      <div className="bg-[var(--lt-bg-surface)] border-b border-[var(--lt-border)] flex-shrink-0">
         <div
-          onPointerDown={(e) => dragControls.start(e)}
+          onPointerDown={handleGrabPointerDown}
+          onPointerUp={handleGrabPointerUp}
+          onPointerCancel={() => {
+            grabStartYRef.current = null;
+          }}
           className="pt-2 pb-1 flex justify-center md:hidden touch-none cursor-grab active:cursor-grabbing"
           title="Drag up to expand or down to peek"
         >
-          <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+          <div className="w-10 h-1 rounded-full bg-[var(--lt-border-strong)]" aria-hidden="true" />
         </div>
         <div className="h-10 px-2.5 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -926,31 +936,15 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
         </div>
       </div>
 
-      <AnimatePresence initial={false}>
-        {!isPeeking && (
-          <motion.div
-            key="editor-sheet-body"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="flex-1 min-h-0 flex flex-col overflow-hidden"
-          >
-            {/* Top Text & Formatting Controls Strip (hidden during Pick mode to maximize sheet view) */}
-            <AnimatePresence initial={false}>
-              {onToggleStyle && activeView === 'edit' && showFormattingToolbar && !isPickingOnGrid && (
-                <motion.div
-                  key="mobile-editor-format-strip"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden flex-shrink-0"
-                >
-                  <div
-                    aria-label="Text and cell formatting"
-                    className="px-2.5 py-1.5 border-b border-slate-200/70 bg-[#f6f8f7] flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-                  >
+      {!isPeeking && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Top Text & Formatting Controls Strip (hidden during Pick mode to maximize sheet view) */}
+          {onToggleStyle && activeView === 'edit' && showFormattingToolbar && !isPickingOnGrid && (
+            <div className="overflow-hidden flex-shrink-0">
+              <div
+                aria-label="Text and cell formatting"
+                className="px-2.5 py-1.5 border-b border-[var(--lt-border)] bg-[var(--lt-ribbon-strip-bg)] flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+              >
               {/* Font Style: Bold / Italic / Underline */}
               <div className="inline-flex items-center border border-slate-200 rounded-lg overflow-hidden bg-white divide-x divide-slate-200 flex-shrink-0">
                 <button
@@ -1165,34 +1159,21 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                 )}
               </div>
                   </div>
-                </motion.div>
+                </div>
               )}
-            </AnimatePresence>
 
-            <AnimatePresence initial={false}>
-              {showGuardHighlight && (
-                <motion.div
-                  key="mobile-editor-guard-banner"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                  className="overflow-hidden flex-shrink-0"
-                >
-                  <div className="px-3 py-1 bg-amber-50 border-b border-amber-200 text-[11px] font-medium text-amber-900 flex items-center justify-between">
-                    <span>Unsaved live edit in {cellId} — tap Done (✓) or Cancel (✕) first.</span>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {showGuardHighlight && (
+              <div className="overflow-hidden flex-shrink-0 animate-panel-enter">
+                <div className="px-3 py-1 bg-amber-50 border-b border-amber-200 text-[11px] font-medium text-amber-900 flex items-center justify-between">
+                  <span>Unsaved live edit in {cellId} — tap Done (✓) or Cancel (✕) first.</span>
+                </div>
+              </div>
+            )}
 
             {/* Body */}
-            <motion.div
+            <div
               key={activeView}
-              initial={{ opacity: 0, y: 5 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 min-h-0 flex flex-col overflow-hidden"
+              className="flex-1 min-h-0 flex flex-col overflow-hidden animate-panel-enter"
             >
               {activeView === 'edit' ? (
                 <div className="flex-1 min-h-0 flex flex-col px-2.5 py-2 gap-1.5 overflow-y-auto overflow-x-hidden">
@@ -1340,79 +1321,70 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
               )}
 
               {/* Original Excel 4-Mode $A$1 Reference Lock Strip */}
-              <AnimatePresence initial={false}>
-                {draft.startsWith('=') && showLockModes && (
-                  <motion.div
-                    key="mobile-editor-lock-panel"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                    className="overflow-hidden flex-shrink-0"
+              {draft.startsWith('=') && showLockModes && (
+                <div className="overflow-hidden flex-shrink-0 animate-panel-enter">
+                  <div
+                    data-mobile-lock-panel="true"
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200 overflow-x-auto no-scrollbar"
                   >
-                    <div
-                      data-mobile-lock-panel="true"
-                      className="flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50/80 border border-indigo-200 overflow-x-auto no-scrollbar"
-                    >
-                      <span className="text-[11px] font-semibold text-indigo-700 mr-0.5 flex-shrink-0">
-                        Lock:
-                      </span>
-                      {(
-                        [
-                          { mode: 'absolute', sample: '$A$1', label: 'Both' },
-                          { mode: 'rowAbsolute', sample: 'A$1', label: 'Row' },
-                          { mode: 'colAbsolute', sample: '$A1', label: 'Col' },
-                          { mode: 'relative', sample: 'A1', label: 'None' },
-                        ] as const
-                      ).map((opt) => {
-                        const isActive = targetReference?.lockMode === opt.mode;
-                        return (
-                          <button
-                            key={opt.mode}
-                            type="button"
-                            data-mobile-lock-mode={opt.mode}
-                            aria-pressed={isActive}
-                            disabled={!targetReference && formulaReferences.length === 0}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSetRefLockMode(opt.mode)}
-                            className={cn(
-                              'h-6 px-2 rounded border text-[11px] font-mono font-semibold inline-flex items-center gap-1 flex-shrink-0 transition-colors cursor-pointer disabled:opacity-40',
-                              isActive
-                                ? 'bg-indigo-600 border-indigo-600 text-white'
-                                : 'bg-white border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
-                            )}
-                          >
-                            <span>{opt.sample}</span>
-                            <span className="font-sans text-[10px] opacity-80">{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                      {formulaReferences.length > 1 && (
-                        <>
-                          <button
-                            type="button"
-                            data-mobile-lock-all="absolute"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSetAllRefsLockMode('absolute')}
-                            className="h-6 px-2 rounded border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-100/70 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
-                          >
-                            Lock All
-                          </button>
-                          <button
-                            type="button"
-                            data-mobile-lock-all="relative"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => handleSetAllRefsLockMode('relative')}
-                            className="h-6 px-2 rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
-                          >
-                            Unlock All
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    <span className="text-[11px] font-semibold text-indigo-700 mr-0.5 flex-shrink-0">
+                      Lock:
+                    </span>
+                    {(
+                      [
+                        { mode: 'absolute', sample: '$A$1', label: 'Both' },
+                        { mode: 'rowAbsolute', sample: 'A$1', label: 'Row' },
+                        { mode: 'colAbsolute', sample: '$A1', label: 'Col' },
+                        { mode: 'relative', sample: 'A1', label: 'None' },
+                      ] as const
+                    ).map((opt) => {
+                      const isActive = targetReference?.lockMode === opt.mode;
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          data-mobile-lock-mode={opt.mode}
+                          aria-pressed={isActive}
+                          disabled={!targetReference && formulaReferences.length === 0}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleSetRefLockMode(opt.mode)}
+                          className={cn(
+                            'h-6 px-2 rounded border text-[11px] font-mono font-semibold inline-flex items-center gap-1 flex-shrink-0 transition-colors cursor-pointer disabled:opacity-40',
+                            isActive
+                              ? 'bg-[var(--lt-accent)] border-[var(--lt-accent)] text-[var(--lt-accent-cta-text)]'
+                              : 'bg-[var(--lt-bg-surface)] border-indigo-200 text-indigo-800 hover:bg-indigo-100/70'
+                          )}
+                        >
+                          <span>{opt.sample}</span>
+                          <span className="font-sans text-[10px] opacity-80">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                    {formulaReferences.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          data-mobile-lock-all="absolute"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleSetAllRefsLockMode('absolute')}
+                          className="h-6 px-2 rounded border border-indigo-200 bg-[var(--lt-bg-surface)] text-indigo-700 hover:bg-indigo-100/70 text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                        >
+                          Lock All
+                        </button>
+                        <button
+                          type="button"
+                          data-mobile-lock-all="relative"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleSetAllRefsLockMode('relative')}
+                          className="h-6 px-2 rounded border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] text-[10px] font-semibold flex-shrink-0 cursor-pointer whitespace-nowrap"
+                        >
+                          Unlock All
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Formula Format Warning / Quick-Fix Strip */}
               {(primaryDiagnostic || errorExplanation) && (
@@ -1466,7 +1438,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                     onViewChange?.('functions');
                   }}
                   aria-label="Insert function"
-                  title="Insert Excel function (fx)"
+                  title="Insert Lattice function (fx)"
                   className="w-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-[#edf7f1] hover:border-[#107c41]/40 text-[#107c41] flex flex-col items-center justify-center gap-0.5 flex-shrink-0 cursor-pointer"
                 >
                   <FunctionSquare size={16} />
@@ -1560,7 +1532,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={handleToggleRefAbsolutism}
                         disabled={!targetReference && formulaReferences.length === 0}
-                        title="Cycle Excel $A$1 lock (F4)"
+                        title="Cycle $A$1 reference lock (F4)"
                         className="h-8 px-2 text-indigo-700 font-mono text-xs font-bold inline-flex items-center gap-1 active:bg-indigo-100 cursor-pointer disabled:opacity-45"
                       >
                         <Lock size={11} />
@@ -1661,10 +1633,10 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
               />
             </div>
           )}
-          </motion.div>
+          </div>
 
           {/* Clean Action Footer */}
-          <div className="px-2.5 py-2 border-t border-slate-200/70 bg-[#f6f8f7] flex items-center gap-2 flex-shrink-0">
+          <div className="px-2.5 py-2 border-t border-[var(--lt-border)] bg-[var(--lt-ribbon-strip-bg)] flex items-center gap-2 flex-shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1675,7 +1647,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
                 onViewChange?.('edit');
                 inputRef.current?.focus();
               }}
-              className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white text-slate-600 font-medium text-xs inline-flex items-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] px-3 rounded-xl border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-secondary)] font-medium text-xs inline-flex items-center gap-1 active:bg-[var(--lt-bg-hover)] cursor-pointer"
             >
               <Trash2 size={14} />
               <span>Clear</span>
@@ -1683,7 +1655,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
             <button
               type="button"
               onClick={() => commit('down')}
-              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] flex-1 rounded-xl border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-[var(--lt-bg-hover)] cursor-pointer"
             >
               <ArrowDown size={14} />
               <span>Row</span>
@@ -1691,7 +1663,7 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
             <button
               type="button"
               onClick={() => commit('right')}
-              className="min-h-[40px] flex-1 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-slate-100 cursor-pointer"
+              className="min-h-[40px] flex-1 rounded-xl border border-[var(--lt-border)] bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] font-semibold text-xs inline-flex items-center justify-center gap-1 active:bg-[var(--lt-bg-hover)] cursor-pointer"
             >
               <ArrowRight size={14} />
               <span>Col</span>
@@ -1708,10 +1680,9 @@ const MobileCellEditorSheetInner: React.FC<MobileCellEditorSheetInnerProps> = ({
               <span>Done</span>
             </button>
           </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.section>
+        </div>
+      )}
+    </section>
   );
 };
 

@@ -33,6 +33,7 @@ interface UseKeyboardShortcutsProps {
   onToggleFilter?: () => void;
   onOpenNameManager?: () => void;
   onRecalculateWorkbook?: () => void;
+  onFlashFill?: () => void;
 }
 
 const isFormElement = (target: EventTarget | null): boolean => {
@@ -93,6 +94,7 @@ export const useKeyboardShortcuts = ({
   onToggleFilter,
   onOpenNameManager,
   onRecalculateWorkbook,
+  onFlashFill,
 }: UseKeyboardShortcutsProps) => {
   const shouldIgnoreGridShortcut = (target: EventTarget | null) =>
     isModalOpen || isLiveEditing || isInteractiveOrOverlayTarget(target);
@@ -357,6 +359,12 @@ export const useKeyboardShortcuts = ({
     e.preventDefault();
     onFillDirection?.('right');
   }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onFillDirection]);
+
+  useHotkeys(['ctrl+e', 'meta+e'], (e) => {
+    if (shouldIgnoreGridShortcut(e.target)) return;
+    e.preventDefault();
+    onFlashFill?.();
+  }, { enableOnFormTags: false }, [isLiveEditing, isModalOpen, onFlashFill]);
 
   // Checkbox toggle (Space)
   useHotkeys(

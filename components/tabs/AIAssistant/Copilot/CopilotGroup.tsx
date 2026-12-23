@@ -4,7 +4,7 @@ import { RibbonGroup, TabProps } from '../../shared';
 import Launch from './Launch';
 
 const CopilotGroup: React.FC<TabProps> = ({ onToggleAI }) => (
-    <RibbonGroup label="Copilot">
+    <RibbonGroup label="AI Studio">
         <Launch onToggleAI={onToggleAI} />
     </RibbonGroup>
 );

@@ -50,7 +50,7 @@ const CATEGORY_DESCRIPTIONS: Record<CategoryName, string> = {
   Fraction: 'Displays decimal values as approximated fractions.',
   Scientific: 'Displays numbers in exponential scientific notation.',
   Text: 'Treats cell values strictly as literal text, even when numbers are entered.',
-  Custom: 'Create or select an Excel-compatible custom format string.',
+  Custom: 'Create or select a standard spreadsheet custom format string.',
 };
 
 const getCategoryFromFormat = (fmt?: NumberFormatType): CategoryName => {

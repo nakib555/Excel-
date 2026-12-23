@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence, useDragControls } from 'framer-motion';
+import React, { useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
   Home,
@@ -110,6 +110,8 @@ import {
   GitBranch,
   GitMerge,
   AlertCircle,
+  Zap,
+  Target,
 } from 'lucide-react';
 import { CellStyle, Sheet, SheetChartType, SparklineType, Table } from '../types';
 import { cn, useOverlayLayer, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
@@ -222,6 +224,13 @@ interface MobileToolsDrawerProps {
   onErrorChecking?: () => void;
   onRecalculateWorkbook?: () => void;
   hasAuditHighlight?: boolean;
+  onFlashFill?: () => void;
+  onOpenGoalSeek?: () => void;
+  onOpenScenarios?: () => void;
+  scenariosCount?: number;
+  onToggleWatchWindow?: () => void;
+  isWatchWindowOpen?: boolean;
+  watchCount?: number;
 }
 
 const FILL_SWATCHES = ['transparent', '#ffffff', '#edf7f1', '#eff6ff', '#fef3c7', '#fee2e2', '#0f172a', '#107c41'];
@@ -508,14 +517,14 @@ const ActionBtn: React.FC<ActionBtnProps> = ({
     disabled={disabled}
     onClick={onClick}
     className={cn(
-      'border transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41] disabled:opacity-40 disabled:pointer-events-none',
+      'border transition-all active:scale-[0.98] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)] disabled:opacity-40 disabled:pointer-events-none',
       layout === 'tile'
         ? 'min-h-[54px] px-1.5 py-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-medium'
         : 'min-h-[40px] px-2.5 rounded-xl flex items-center justify-center gap-1.5 text-[11px] sm:text-xs font-medium',
       active
         ? 'bg-[#edf7f1] border-[#107c41]/55 text-[#0f5e32] font-semibold shadow-2xs'
         : tone === 'primary'
-        ? 'bg-[#107c41] border-[#107c41] text-white font-semibold hover:bg-[#0e6b38] shadow-2xs'
+        ? 'bg-[#107c41] border-[#107c41] text-[var(--lt-accent-cta-text)] font-semibold hover:bg-[#0e6b38] shadow-2xs'
         : tone === 'danger'
         ? 'bg-rose-50/90 border-rose-200 text-rose-700 hover:bg-rose-100/70'
         : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50 active:bg-slate-100 shadow-2xs'
@@ -524,7 +533,7 @@ const ActionBtn: React.FC<ActionBtnProps> = ({
     <span
       className={cn(
         'shrink-0',
-        active ? 'text-[#107c41]' : tone === 'primary' ? 'text-white' : tone === 'danger' ? 'text-rose-600' : 'text-slate-600'
+        active ? 'text-[#107c41]' : tone === 'primary' ? 'text-[var(--lt-accent-cta-text)]' : tone === 'danger' ? 'text-rose-600' : 'text-slate-600'
       )}
     >
       {icon}
@@ -570,11 +579,8 @@ const SubSection: React.FC<{
 );
 
 export const MobileToolsDrawer: React.FC<MobileToolsDrawerProps> = (props) => {
-  return (
-    <AnimatePresence>
-      {props.isOpen && <MobileToolsDrawerContent key="mobile-tools-drawer" {...props} />}
-    </AnimatePresence>
-  );
+  if (!props.isOpen) return null;
+  return <MobileToolsDrawerContent {...props} />;
 };
 
 const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
@@ -675,6 +681,13 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   onErrorChecking,
   onRecalculateWorkbook,
   hasAuditHighlight = false,
+  onFlashFill,
+  onOpenGoalSeek,
+  onOpenScenarios,
+  scenariosCount = 0,
+  onToggleWatchWindow,
+  isWatchWindowOpen = false,
+  watchCount = 0,
 }) => {
   const { theme, setTheme } = useTheme();
   const [tab, setTab] = useState<MobileDrawerTab>(initialTab);
@@ -761,60 +774,77 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
     { type: 'blanks', label: 'Blanks', icon: <Square size={13} /> },
   ];
 
-  const dragControls = useDragControls();
+  const grabStartYRef = useRef<number | null>(null);
+  const grabStartTimeRef = useRef<number>(0);
+
+  const handleGrabPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    grabStartYRef.current = e.clientY;
+    grabStartTimeRef.current = performance.now();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture is unavailable
+    }
+  };
+
+  const handleGrabPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (grabStartYRef.current === null) return;
+    const deltaY = e.clientY - grabStartYRef.current;
+    const elapsedMs = Math.max(1, performance.now() - grabStartTimeRef.current);
+    const velocityY = (deltaY / elapsedMs) * 1000;
+    grabStartYRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+
+    if (deltaY < -36 || velocityY < -420) {
+      setIsTall(true);
+    } else if (deltaY > 40 || velocityY > 420) {
+      if (isTall) {
+        setIsTall(false);
+      } else {
+        onClose();
+      }
+    }
+  };
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 28 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 24 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-      drag="y"
-      dragControls={dragControls}
-      dragListener={false}
-      dragConstraints={{ top: -48, bottom: 180 }}
-      dragElastic={0.18}
-      dragSnapToOrigin
-      onDragEnd={(_, info) => {
-        if (info.offset.y < -36 || info.velocity.y < -420) {
-          setIsTall(true);
-        } else if (info.offset.y > 40 || info.velocity.y > 420) {
-          if (isTall) {
-            setIsTall(false);
-          } else {
-            onClose();
-          }
-        }
-      }}
+    <section
       aria-label="Workspace tools"
       className={cn(
-        'md:hidden w-full flex-shrink-0 bg-white rounded-t-2xl border-t border-slate-200 shadow-[0_-10px_30px_rgba(15,23,42,0.14)] flex flex-col overflow-hidden z-40 pb-safe transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+        'md:hidden w-full flex-shrink-0 bg-[var(--lt-bg-surface)] text-[var(--lt-text-primary)] rounded-t-2xl border-t border-[var(--lt-border)] shadow-[0_-10px_30px_rgba(15,23,42,0.18)] flex flex-col overflow-hidden z-40 pb-safe animate-sheet-up transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
         isTall
           ? 'h-[60dvh] min-h-[320px] max-h-[500px]'
           : 'h-[44dvh] min-h-[250px] max-h-[370px]'
       )}
     >
       {/* Sheet Grab Handle & Excel Title Header */}
-      <div className="bg-white border-b border-slate-200/80 flex-shrink-0">
+      <div className="bg-[var(--lt-bg-surface)] border-b border-[var(--lt-border)] flex-shrink-0">
         <div
-          onPointerDown={(e) => dragControls.start(e)}
+          onPointerDown={handleGrabPointerDown}
+          onPointerUp={handleGrabPointerUp}
+          onPointerCancel={() => {
+            grabStartYRef.current = null;
+          }}
           className="pt-2 pb-1 flex justify-center touch-none cursor-grab active:cursor-grabbing"
           title="Drag up to expand or down to collapse"
         >
-          <div className="w-10 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+          <div className="w-10 h-1 rounded-full bg-[var(--lt-border-strong)]" aria-hidden="true" />
         </div>
 
         <div className="h-10 px-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-md bg-[#107c41] text-white flex items-center justify-center shadow-2xs shrink-0">
+            <div className="w-6 h-6 rounded-md bg-[var(--lt-mobile-accent)] text-[var(--lt-accent-cta-text)] flex items-center justify-center shadow-2xs shrink-0">
               <FileSpreadsheet size={14} />
             </div>
-            <span className="text-xs font-display font-bold text-slate-900 shrink-0">Ribbon</span>
-            <span className="h-5 px-2 rounded border border-[#107c41]/30 bg-[#edf7f1] text-[#0f5e32] font-mono text-[11px] font-bold inline-flex items-center tabular-nums shrink-0">
+            <span className="text-xs font-display font-bold text-[var(--lt-text-primary)] shrink-0">Ribbon</span>
+            <span className="h-5 px-2 rounded border border-[var(--lt-mobile-accent)]/35 bg-[var(--lt-mobile-accent-soft)] text-[var(--lt-mobile-accent-text)] font-mono text-[11px] font-bold inline-flex items-center tabular-nums shrink-0">
               {activeCell || 'A1'}
             </span>
             {activeSheetName && (
-              <span className="text-[11px] font-medium text-slate-500 truncate">
+              <span className="text-[11px] font-medium text-[var(--lt-text-muted)] truncate">
                 {activeSheetName}
               </span>
             )}
@@ -825,7 +855,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               type="button"
               onClick={() => setIsTall((prev) => !prev)}
               aria-label={isTall ? 'Compact tools panel' : 'Expand tools panel'}
-              className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="h-8 w-8 flex items-center justify-center rounded-lg text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] transition-colors cursor-pointer"
             >
               {isTall ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
@@ -833,7 +863,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close tools"
-              className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="h-8 w-8 flex items-center justify-center rounded-lg text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] transition-colors cursor-pointer"
             >
               <X size={16} />
             </button>
@@ -844,7 +874,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
         <div
           role="tablist"
           aria-label="Ribbon tabs"
-          className="px-2 bg-[#f3f6f4] border-t border-slate-200/70 flex items-center gap-0.5 overflow-x-auto no-scrollbar"
+          className="px-2 bg-[var(--lt-ribbon-strip-bg)] border-t border-[var(--lt-border)] flex items-center gap-0.5 overflow-x-auto no-scrollbar"
         >
           {tabs.map((item) => {
             const isActive = activeTab === item.id;
@@ -856,24 +886,20 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                 aria-selected={isActive}
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'relative min-h-[38px] px-2.5 text-xs inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#107c41]',
+                  'relative min-h-[38px] px-2.5 text-xs inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)]',
                   isActive
-                    ? 'bg-white text-[#0f5e32] font-bold'
+                    ? 'bg-[var(--lt-bg-surface)] text-[var(--lt-mobile-accent-text)] font-bold'
                     : item.id === 'table'
-                    ? 'text-[#107c41] font-semibold hover:bg-white/60'
-                    : 'text-slate-600 font-medium hover:bg-white/60'
+                    ? 'text-[var(--lt-mobile-accent-text)] font-semibold hover:bg-[var(--lt-bg-hover)]'
+                    : 'text-[var(--lt-text-secondary)] font-medium hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)]'
                 )}
               >
-                <span className={isActive || item.id === 'table' ? 'text-[#107c41]' : 'text-slate-500'}>
+                <span className={isActive || item.id === 'table' ? 'text-[var(--lt-mobile-accent-text)]' : 'text-[var(--lt-text-muted)]'}>
                   {item.icon}
                 </span>
                 <span>{item.label}</span>
                 {isActive && (
-                  <motion.span
-                    layoutId="mobileRibbonActiveIndicator"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-[#107c41]"
-                  />
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--lt-mobile-accent)]" />
                 )}
               </button>
             );
@@ -882,14 +908,8 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
       </div>
 
       {/* Scrollable Excel Command Canvas */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 bg-white">
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-          className="space-y-3"
-        >
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 bg-[var(--lt-bg-surface)]">
+        <div key={activeTab} className="space-y-3 animate-panel-enter">
         {activeTab === 'format' && (
           <>
             {/* SECTION 1: CLIPBOARD & PAINTER */}
@@ -1760,6 +1780,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                   onClick={() => { onClose(); onEvaluateFormula?.(); }}
                 />
                 <ActionBtn
+                  icon={<Eye size={15} className="text-teal-600" />}
+                  label={watchCount > 0 ? `Watch Window (${watchCount})` : 'Watch Window'}
+                  active={isWatchWindowOpen}
+                  onClick={() => { onClose(); onToggleWatchWindow?.(); }}
+                />
+                <ActionBtn
                   icon={<Eye size={15} />}
                   label="Show Formulas"
                   active={showFormulas}
@@ -1774,7 +1800,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
           <>
             <ToolSection icon={<Sparkles size={13} />} title="AI & Find">
               <div className="grid grid-cols-2 gap-1.5">
-                <ActionBtn icon={<Sparkles size={15} />} label="AI Copilot" tone="primary" onClick={() => { onClose(); onToggleAI(); }} />
+                <ActionBtn icon={<Sparkles size={15} />} label="AI Studio" tone="primary" onClick={() => { onClose(); onToggleAI(); }} />
                 <ActionBtn icon={<Search size={15} />} label="Find..." onClick={() => { onClose(); onFindReplace('find'); }} />
                 <ActionBtn icon={<ArrowLeftRight size={15} />} label="Replace..." onClick={() => { onClose(); onFindReplace('replace'); }} />
                 <ActionBtn icon={<MousePointerClick size={15} />} label="Go To Cell..." onClick={() => { onClose(); onFindReplace('goto'); }} />
@@ -1816,8 +1842,11 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               </SubSection>
             </ToolSection>
 
-            <ToolSection icon={<CopyMinus size={13} />} title="Data Tools">
+            <ToolSection icon={<CopyMinus size={13} />} title="Data Tools & What-If">
               <div className="grid grid-cols-2 gap-1.5">
+                <ActionBtn icon={<Zap size={15} className="text-violet-600" />} label="Flash Fill" onClick={() => { onClose(); onFlashFill?.(); }} />
+                <ActionBtn icon={<Target size={15} className="text-emerald-600" />} label="Goal Seek..." onClick={() => { onClose(); onOpenGoalSeek?.(); }} />
+                <ActionBtn icon={<Layers size={15} className="text-indigo-600" />} label={scenariosCount > 0 ? `Scenarios (${scenariosCount})` : 'Scenarios...'} onClick={() => { onClose(); onOpenScenarios?.(); }} />
                 <ActionBtn icon={<CopyMinus size={15} />} label="Deduplicate" onClick={() => onRemoveDuplicates?.()} />
                 <ActionBtn icon={<SplitSquareHorizontal size={15} />} label="Text to Cols" onClick={() => onTextToColumns?.()} />
                 <ActionBtn icon={<ShieldCheck size={15} />} label="Validation" onClick={() => { onClose(); onDataValidation(); }} />
@@ -1975,7 +2004,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                       <div className="flex items-center gap-1.5">
                         <span
                           data-theme-preview="true"
-                          className="w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 relative overflow-hidden"
+                          className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0"
                           style={{
                             backgroundColor: opt.preview.surface,
                             borderColor: opt.preview.accent,
@@ -1983,12 +2012,12 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                           }}
                         >
                           {renderThemeIcon(opt.id)}
-                          <span
-                            data-theme-preview="true"
-                            className="absolute bottom-0 right-0 w-1.5 h-1.5 rounded-tl"
-                            style={{ backgroundColor: opt.preview.secondary }}
-                          />
                         </span>
+                        <span
+                          data-theme-preview="true"
+                          className="w-2 h-2 rounded-full shrink-0 border border-black/15"
+                          style={{ backgroundColor: opt.preview.secondary }}
+                        />
                       </div>
                       <span className="truncate max-w-full leading-tight">{opt.shortLabel}</span>
                     </button>
@@ -2336,9 +2365,9 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
             </ToolSection>
           </>
         )}
-        </motion.div>
+        </div>
       </div>
-    </motion.section>
+    </section>
   );
 };
 

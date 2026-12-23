@@ -38,6 +38,7 @@ const SHORTCUTS: ShortcutItem[] = [
     { keys: ['Ctrl', 'G'], description: 'Go To cell reference', level: 'common', category: 'Essential' },
     { keys: ['Ctrl', 'D'], description: 'Fill Down values or formulas', level: 'intermediate', category: 'Essential' },
     { keys: ['Ctrl', 'R'], description: 'Fill Right values or formulas', level: 'intermediate', category: 'Essential' },
+    { keys: ['Ctrl', 'E'], description: 'Flash Fill column values automatically from adjacent pattern', level: 'intermediate', category: 'Essential' },
     { keys: ['Delete'], description: 'Clear contents of selected cells', level: 'common', category: 'Essential' },
 
     // Navigation & Selection

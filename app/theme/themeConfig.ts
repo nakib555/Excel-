@@ -34,26 +34,26 @@ export const THEME_OPTIONS: WorkspaceThemeOption[] = [
     id: 'dark',
     label: 'Dark Obsidian',
     shortLabel: 'Dark',
-    description: 'Low-glare precision slate',
+    description: 'Low-glare sapphire slate',
     isDark: true,
     preview: {
       canvas: '#0b1120',
       surface: '#111827',
-      accent: '#60a5fa',
-      secondary: '#34d399',
+      accent: '#3b82f6',
+      secondary: '#38bdf8',
     },
   },
   {
     id: 'halloween',
     label: 'Halloween Night',
     shortLabel: 'Halloween',
-    description: 'Candlelit ember & cauldron',
+    description: 'Nocturnal violet & candlelit ember',
     isDark: true,
     preview: {
-      canvas: '#0e0608',
-      surface: '#1b0c10',
-      accent: '#ff6b1a',
-      secondary: '#22c55e',
+      canvas: '#0b0812',
+      surface: '#130e1c',
+      accent: '#ff731d',
+      secondary: '#a855f7',
     },
   },
 ];
@@ -93,6 +93,8 @@ export function applyThemeToDocument(theme: WorkspaceTheme, doc?: Document): voi
   root.dataset.theme = theme;
   root.classList.toggle('dark', dark);
   root.style.colorScheme = dark ? 'dark' : 'light';
+  root.style.backgroundColor =
+    theme === 'halloween' ? '#0b0812' : theme === 'dark' ? '#0b1120' : '#f8fafc';
 }
 
 /**

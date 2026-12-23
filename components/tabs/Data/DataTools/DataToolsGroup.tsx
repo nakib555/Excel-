@@ -9,12 +9,12 @@ import DataValidation from './DataValidation';
 import Consolidate from './Consolidate';
 import Relationships from './Relationships';
 
-const DataToolsGroup: React.FC<TabProps> = ({ onDataValidation }) => (
+const DataToolsGroup: React.FC<TabProps> = ({ onDataValidation, onFlashFill }) => (
     <RibbonGroup label="Data Tools">
         <div className="flex items-center gap-1 h-full">
             <TextToColumns />
             <div className="flex flex-col gap-0 justify-center">
-                <FlashFill />
+                <FlashFill onClick={onFlashFill} />
                 <RemoveDuplicates />
                 <DataValidation onDataValidation={onDataValidation} />
             </div>

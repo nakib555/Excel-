@@ -12,7 +12,7 @@ const Launch: React.FC<LaunchProps> = ({ onToggleAI }) => (
         variant="large" 
         icon={<Bot size={24} className="text-indigo-600" />} 
         label="Launch" 
-        subLabel="Copilot" 
+        subLabel="AI Studio" 
         onClick={onToggleAI || (() => {})} 
     />
 );

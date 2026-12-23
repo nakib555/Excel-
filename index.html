@@ -33,6 +33,7 @@
           if (isDark) root.classList.add('dark');
           else root.classList.remove('dark');
           root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.style.backgroundColor = theme === 'halloween' ? '#0b0812' : theme === 'dark' ? '#0b1120' : '#f8fafc';
         } catch (e) {}
       })();
     </script>

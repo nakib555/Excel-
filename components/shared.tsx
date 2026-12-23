@@ -135,6 +135,13 @@ export interface TabProps {
   onErrorChecking?: () => void;
   onRecalculateWorkbook?: () => void;
   hasAuditHighlight?: boolean;
+  onFlashFill?: () => void;
+  onOpenGoalSeek?: () => void;
+  onOpenScenarios?: () => void;
+  scenariosCount?: number;
+  onToggleWatchWindow?: () => void;
+  isWatchWindowOpen?: boolean;
+  watchCount?: number;
 }
 
 export const DraggableScrollContainer = memo(({ children, className = "" }: { children?: React.ReactNode, className?: string }) => {

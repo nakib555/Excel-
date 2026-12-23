@@ -34,9 +34,11 @@ import {
   syncNamedRangesToHF,
   traceFormulaPrecedents,
   traceFormulaDependents,
-  explainFormulaError
+  explainFormulaError,
+  loadStoredScenarios,
+  saveStoredScenarios
 } from '../utils';
-import { ApplyStyleOptions, CellData, CellStyle, NamedRange, Revision, Sheet } from '../types';
+import { ApplyStyleOptions, CellData, CellStyle, NamedRange, Revision, ScenarioSnapshot, Sheet, WatchEntry } from '../types';
 
 // State Management
 import { useSheetStore, WORKBOOK_STORAGE_KEY } from './store/useSheetStore';
@@ -86,10 +88,38 @@ import KeyboardShortcutsDialog from '../components/dialogs/KeyboardShortcutsDial
 import CSVImportDialog from '../components/dialogs/CSVImportDialog';
 import NameManagerDialog from '../components/dialogs/NameManagerDialog';
 import EvaluateFormulaDialog from '../components/dialogs/EvaluateFormulaDialog';
+import GoalSeekDialog from '../components/dialogs/GoalSeekDialog';
+import ScenarioSnapshotsDialog from '../components/dialogs/ScenarioSnapshotsDialog';
+import WatchWindowPanel from '../components/WatchWindowPanel';
 
 const REVISIONS_STORAGE_KEY = 'lattice_revisions_v1';
 const AUTOSAVE_STORAGE_KEY = 'lattice_autosave_v1';
 const WORKBOOK_PROTECTED_STORAGE_KEY = 'lattice_workbook_protected_v1';
+const WATCH_WINDOW_STORAGE_KEY = 'lattice_watch_window_v1';
+
+const loadStoredWatchEntries = (): WatchEntry[] => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(WATCH_WINDOW_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is WatchEntry =>
+          Boolean(
+            item &&
+              typeof item.id === 'string' &&
+              typeof item.sheetId === 'string' &&
+              typeof item.cellId === 'string' &&
+              Boolean(parseCellId(item.cellId))
+          )
+      );
+    }
+  } catch {
+    return [];
+  }
+  return [];
+};
 
 const loadStoredNamedRanges = (): NamedRange[] => {
   try {
@@ -236,6 +266,8 @@ export const AppRoot: React.FC = () => {
     precedentRanges: Array<{ startCol: number; startRow: number; endCol: number; endRow: number }>;
     dependentCells: Set<string>;
   } | null>(null);
+  const [watchEntries, setWatchEntries] = useState<WatchEntry[]>(loadStoredWatchEntries);
+  const [scenarios, setScenarios] = useState<ScenarioSnapshot[]>(loadStoredScenarios);
 
   // Zundo Undo/Redo - Reactive
   const temporal = useStore((useSheetStore as any).temporal) as any;
@@ -567,6 +599,8 @@ export const AppRoot: React.FC = () => {
       dialogs.commentDialogState.isOpen ||
       dialogs.showNameManager ||
       dialogs.showEvaluateFormula ||
+      dialogs.showGoalSeek ||
+      dialogs.showScenarios ||
       dialogs.showMobileResize ||
       Boolean(gridContextMenu?.open) ||
       mobileDrawerState.open
@@ -713,10 +747,63 @@ export const AppRoot: React.FC = () => {
       dialogs.setShowNameManager(true);
     },
     onRecalculateWorkbook: cellHandlers.handleRecalculateWorkbook,
+    onFlashFill: guardMutation(cellHandlers.handleFlashFill, 'flash fill cells'),
     isLiveEditing: Boolean(activeLiveEdit),
     isModalOpen: isAnyDialogOpen,
     onBlockedWhileEditing: () => triggerLiveEditWarning()
   });
+
+  // Persist Watch Window entries and prune references to deleted sheets
+  useEffect(() => {
+    const validSheetIds = new Set(sheets.map((s) => s.id));
+    setWatchEntries((prev) => {
+      const filtered = prev.filter((e) => validSheetIds.has(e.sheetId));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [sheets]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(WATCH_WINDOW_STORAGE_KEY, JSON.stringify(watchEntries));
+    } catch {
+      // ignore storage errors
+    }
+  }, [watchEntries]);
+
+  useEffect(() => {
+    const validSheetIds = new Set(sheets.map((s) => s.id));
+    setScenarios((prev) => {
+      const filtered = prev.filter((s) => validSheetIds.has(s.sheetId));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [sheets]);
+
+  useEffect(() => {
+    saveStoredScenarios(scenarios);
+  }, [scenarios]);
+
+  const handleSaveScenario = useCallback((snapshot: ScenarioSnapshot) => {
+    setScenarios((prev) => {
+      const idx = prev.findIndex((s) => s.id === snapshot.id);
+      if (idx >= 0) {
+        const next = prev.slice();
+        next[idx] = snapshot;
+        return next;
+      }
+      return [...prev, snapshot];
+    });
+    notify(`Saved scenario "${snapshot.name}".`, 'success');
+  }, [notify]);
+
+  const handleDeleteScenario = useCallback((id: string) => {
+    setScenarios((prev) => prev.filter((s) => s.id !== id));
+    notify('Deleted scenario snapshot.', 'info');
+  }, [notify]);
+
+  const activeSheetScenariosCount = useMemo(
+    () => scenarios.filter((s) => s.sheetId === activeSheet.id).length,
+    [scenarios, activeSheet.id]
+  );
 
   // Persist & synchronize Named Ranges / Named Lambdas with HyperFormula
   useEffect(() => {
@@ -1497,6 +1584,64 @@ export const AppRoot: React.FC = () => {
     );
   }, [cells, activeCell, cellHandlers, notify]);
 
+  const handleAddWatchSelection = useCallback(() => {
+    const targetCells =
+      selectionRange && selectionRange.length > 0
+        ? selectionRange.slice(0, 25)
+        : [activeCell || 'A1'];
+    let addedCount = 0;
+    setWatchEntries((prev) => {
+      const next = [...prev];
+      const existingKeys = new Set(prev.map((e) => `${e.sheetId}::${e.cellId}`));
+      for (const cid of targetCells) {
+        const key = `${effectiveActiveSheetId}::${cid}`;
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key);
+          next.push({
+            id: `watch_${effectiveActiveSheetId}_${cid}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            sheetId: effectiveActiveSheetId,
+            cellId: cid,
+          });
+          addedCount++;
+        }
+      }
+      return addedCount > 0 ? next : prev;
+    });
+    if (addedCount > 0) {
+      notify(
+        `Added ${addedCount} cell${addedCount === 1 ? '' : 's'} to Watch Window.`,
+        'success'
+      );
+    } else {
+      notify('Selected cell(s) are already in the Watch Window.', 'info');
+    }
+  }, [selectionRange, activeCell, effectiveActiveSheetId, notify]);
+
+  const handleRemoveWatchEntry = useCallback((id: string) => {
+    setWatchEntries((prev) => prev.filter((e) => e.id !== id));
+  }, []);
+
+  const handleClearWatches = useCallback(() => {
+    setWatchEntries([]);
+    notify('Cleared Watch Window.', 'info');
+  }, [notify]);
+
+  const handleJumpToWatch = useCallback(
+    (sheetId: string, cellId: string) => {
+      if (sheetId !== effectiveActiveSheetId) {
+        effectiveSetActiveSheetId(sheetId);
+        window.setTimeout(() => {
+          setForceCenter(true);
+          handleGoTo(cellId);
+        }, 40);
+      } else {
+        setForceCenter(true);
+        handleGoTo(cellId);
+      }
+    },
+    [effectiveActiveSheetId, effectiveSetActiveSheetId, handleGoTo]
+  );
+
   const handleFilterBySelectedValue = useCallback(() => {
     if (!activeCell) return;
     const coords = parseCellId(activeCell);
@@ -1864,6 +2009,13 @@ export const AppRoot: React.FC = () => {
             onErrorChecking={guardAction(handleErrorChecking)}
             onRecalculateWorkbook={guardMutation(cellHandlers.handleRecalculateWorkbook, 'recalculate workbook')}
             hasAuditHighlight={Boolean(auditHighlight)}
+            onFlashFill={guardMutation(cellHandlers.handleFlashFill, 'flash fill cells')}
+            onOpenGoalSeek={guardMutation(() => dialogs.setShowGoalSeek(true), 'run Goal Seek')}
+            onOpenScenarios={guardAction(() => dialogs.setShowScenarios(true))}
+            scenariosCount={activeSheetScenariosCount}
+            onToggleWatchWindow={guardAction(() => dialogs.setShowWatchWindow((prev) => !prev))}
+            isWatchWindowOpen={dialogs.showWatchWindow}
+            watchCount={watchEntries.length}
             zoom={zoom}
             onZoomChange={setZoom}
             onNewWorkbook={guardMutation(handleNewWorkbook, 'start a new workbook')}
@@ -2183,6 +2335,13 @@ export const AppRoot: React.FC = () => {
         onErrorChecking={guardAction(handleErrorChecking)}
         onRecalculateWorkbook={guardMutation(cellHandlers.handleRecalculateWorkbook, 'recalculate workbook')}
         hasAuditHighlight={Boolean(auditHighlight)}
+        onFlashFill={guardMutation(cellHandlers.handleFlashFill, 'flash fill cells')}
+        onOpenGoalSeek={guardMutation(() => dialogs.setShowGoalSeek(true), 'run Goal Seek')}
+        onOpenScenarios={guardAction(() => dialogs.setShowScenarios(true))}
+        scenariosCount={activeSheetScenariosCount}
+        onToggleWatchWindow={guardAction(() => dialogs.setShowWatchWindow((prev) => !prev))}
+        isWatchWindowOpen={dialogs.showWatchWindow}
+        watchCount={watchEntries.length}
       />
 
       {/* Desktop/Tablet/Mobile Sheet Tabs (hidden on mobile while bottom sheets are open so drawers get full space) */}
@@ -2396,6 +2555,54 @@ export const AppRoot: React.FC = () => {
           sheetName={activeSheet.name}
         />
       </Suspense>
+
+      {/* Goal Seek (What-If Analysis) Dialog */}
+      <Suspense fallback={null}>
+        <GoalSeekDialog
+          isOpen={dialogs.showGoalSeek}
+          onClose={() => dialogs.setShowGoalSeek(false)}
+          sheets={displayedSheets}
+          activeSheetId={activeSheet.id}
+          activeCell={activeCell}
+          onApplySolution={guardMutation(cellHandlers.handleApplyGoalSeek, 'apply Goal Seek result')}
+        />
+      </Suspense>
+
+      {/* Scenario Snapshots Dialog */}
+      <Suspense fallback={null}>
+        <ScenarioSnapshotsDialog
+          isOpen={dialogs.showScenarios}
+          onClose={() => dialogs.setShowScenarios(false)}
+          sheet={activeSheet}
+          activeCell={activeCell}
+          selectionRange={selectionRange}
+          scenarios={scenarios}
+          onSaveScenario={handleSaveScenario}
+          onDeleteScenario={handleDeleteScenario}
+          onApplyScenario={guardMutation((scenario: ScenarioSnapshot) => {
+            cellHandlers.handleApplyScenario({
+              sheetId: scenario.sheetId,
+              name: scenario.name,
+              values: scenario.values,
+            });
+          }, 'apply scenario snapshot')}
+        />
+      </Suspense>
+
+      {/* Persistent Multi-Sheet Watch Window Panel */}
+      <WatchWindowPanel
+        isOpen={dialogs.showWatchWindow}
+        onClose={() => dialogs.setShowWatchWindow(false)}
+        sheets={displayedSheets}
+        activeSheet={activeSheet}
+        namedRanges={namedRanges}
+        entries={watchEntries}
+        onAddCurrentSelection={handleAddWatchSelection}
+        onRemoveEntry={handleRemoveWatchEntry}
+        onClearAll={handleClearWatches}
+        onJumpToCell={guardAction(handleJumpToWatch)}
+        hideOnMobile={showMobileEditor || mobileDrawerState.open}
+      />
 
       {/* Keyboard Shortcuts Dialog */}
       <Suspense fallback={null}>

@@ -338,7 +338,7 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center justify-between">
+              <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--lt-text-muted)] border-b border-[var(--lt-border)] mb-1 flex items-center justify-between">
                 <span>Worksheets ({sheets.length})</span>
               </div>
               {sheets.map((s) => {
@@ -358,17 +358,20 @@ const SheetTabs: React.FC<SheetTabsProps> = ({
                     }}
                     className={cn(
                       'w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer',
-                      active ? 'bg-blue-50 text-blue-700 font-semibold' : 'hover:bg-slate-100 text-slate-700'
+                      active
+                        ? 'bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)] font-semibold'
+                        : 'hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)]'
                     )}
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <span
-                        className="w-2 h-2 rounded-full shrink-0 border border-black/10"
-                        style={{ backgroundColor: s.tabColor || (active ? '#2563eb' : '#cbd5e1') }}
+                        data-preserve-fill="true"
+                        className="w-2 h-2 rounded-full shrink-0 border border-black/15"
+                        style={{ backgroundColor: s.tabColor || (active ? 'var(--lt-accent)' : 'var(--lt-border-strong)') }}
                       />
                       <span className="truncate">{s.name}</span>
                     </span>
-                    {active && <Check size={13} className="text-blue-600 shrink-0" />}
+                    {active && <Check size={13} className="text-[var(--lt-accent-text)] shrink-0" />}
                   </button>
                 );
               })}

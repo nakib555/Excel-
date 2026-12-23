@@ -179,8 +179,8 @@ const SheetTabItem = ({
                     min-w-[84px] md:min-w-[100px] justify-between relative cursor-pointer gap-1.5
                     rounded-t-md border-t-2 select-none
                     ${isActive 
-                      ? 'bg-white text-slate-900 shadow-xs font-semibold' 
-                      : 'bg-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+                      ? 'bg-[var(--lt-bg-elevated)] text-[var(--lt-text-primary)] shadow-xs font-semibold border-x border-[var(--lt-border)]' 
+                      : 'bg-transparent text-[var(--lt-text-secondary)] hover:bg-[var(--lt-bg-hover)] hover:text-[var(--lt-text-primary)] border-x border-transparent'
                     }
                   `}
                 >
@@ -193,7 +193,7 @@ const SheetTabItem = ({
                           onChange={(e) => setEditValue(e.target.value)}
                           onBlur={handleCommitRename}
                           onKeyDown={handleKeyDown}
-                          className="bg-white border border-blue-600 rounded px-1 py-0.5 text-xs text-slate-900 outline-none w-24 font-medium shadow-sm"
+                          className="bg-[var(--lt-bg-surface)] border border-[var(--lt-accent)] rounded px-1 py-0.5 text-xs text-[var(--lt-text-primary)] outline-none w-24 font-medium shadow-sm"
                           onClick={(e) => e.stopPropagation()}
                       />
                   ) : (
@@ -201,6 +201,7 @@ const SheetTabItem = ({
                           <span className="flex items-center gap-1.5 min-w-0 pointer-events-none">
                               {tabColor && (
                                   <span
+                                      data-preserve-fill="true"
                                       className="w-2 h-2 rounded-full shrink-0"
                                       style={{ backgroundColor: tabColor }}
                                   />
@@ -216,7 +217,7 @@ const SheetTabItem = ({
                               type="button"
                               aria-label={`Options for ${name}`}
                               onClick={handleMoreClick}
-                              className={`p-0.5 rounded hover:bg-slate-300/60 text-slate-400 hover:text-slate-700 transition-opacity ${
+                              className={`p-0.5 rounded hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] transition-opacity ${
                                   isActive ? 'opacity-85 group-hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
                               }`}
                               title="Sheet options"
@@ -238,18 +239,19 @@ const SheetTabItem = ({
                             animate={computedMenuPos.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
                             exit={{ opacity: 0, y: 6, scale: 0.96 }}
                             transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                            className="fixed z-[9999] bg-white/95 backdrop-blur-xl rounded-xl shadow-2xl border border-slate-200/90 py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-slate-700 ring-1 ring-black/5 p-1 overflow-y-auto scrollbar-thin"
+                            className="fixed z-[9999] bg-[var(--lt-bg-elevated)] backdrop-blur-xl rounded-xl border border-[var(--lt-border)] py-1.5 w-[212px] max-w-[calc(100vw-16px)] text-xs font-normal text-[var(--lt-text-primary)] p-1 overflow-y-auto scrollbar-thin"
                             style={{
                                 top: computedMenuPos.top,
                                 left: computedMenuPos.left,
                                 maxHeight: computedMenuPos.maxHeight,
+                                boxShadow: 'var(--lt-shadow-overlay)',
                                 transformOrigin: computedMenuPos.transformOrigin,
                                 pointerEvents: computedMenuPos.ready ? 'auto' : 'none',
                             }}
                             onClick={(e) => e.stopPropagation()}
                         >
-                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 border-b border-slate-100 mb-1 flex items-center gap-1.5">
-                        {tabColor && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tabColor }} />}
+                    <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--lt-text-muted)] border-b border-[var(--lt-border)] mb-1 flex items-center gap-1.5">
+                        {tabColor && <span data-preserve-fill="true" className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: tabColor }} />}
                         <span className="truncate">{name}</span>
                     </div>
                     <button
@@ -259,9 +261,9 @@ const SheetTabItem = ({
                             setIsEditing(true);
                             setEditValue(name);
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 rounded-lg transition-colors text-left cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-primary)] rounded-lg transition-colors text-left cursor-pointer"
                     >
-                        <Edit2 size={13} className="text-blue-600" />
+                        <Edit2 size={13} className="text-[var(--lt-accent-text)]" />
                         <span>Rename</span>
                     </button>
                     <button
@@ -270,9 +272,9 @@ const SheetTabItem = ({
                             onCloseMenu?.();
                             onDuplicate?.(id);
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-slate-100 text-slate-700 rounded-lg transition-colors text-left cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 hover:bg-[var(--lt-bg-hover)] text-[var(--lt-text-primary)] rounded-lg transition-colors text-left cursor-pointer"
                     >
-                        <Copy size={13} className="text-blue-600" />
+                        <Copy size={13} className="text-[var(--lt-accent-text)]" />
                         <span>Duplicate</span>
                     </button>
                     {(onMoveLeft || onMoveRight) && (
@@ -286,8 +288,8 @@ const SheetTabItem = ({
                                 }}
                                 className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] transition-colors ${
                                     canMoveLeft
-                                        ? 'text-slate-700 hover:bg-slate-100 cursor-pointer'
-                                        : 'text-slate-300 cursor-not-allowed'
+                                        ? 'text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] cursor-pointer'
+                                        : 'text-[var(--lt-text-muted)] opacity-40 cursor-not-allowed'
                                 }`}
                             >
                                 <ArrowLeft size={12} />
@@ -302,8 +304,8 @@ const SheetTabItem = ({
                                 }}
                                 className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg text-[11px] transition-colors ${
                                     canMoveRight
-                                        ? 'text-slate-700 hover:bg-slate-100 cursor-pointer'
-                                        : 'text-slate-300 cursor-not-allowed'
+                                        ? 'text-[var(--lt-text-secondary)] hover:text-[var(--lt-text-primary)] hover:bg-[var(--lt-bg-hover)] cursor-pointer'
+                                        : 'text-[var(--lt-text-muted)] opacity-40 cursor-not-allowed'
                                 }`}
                             >
                                 <span>Move Right</span>
@@ -312,8 +314,8 @@ const SheetTabItem = ({
                         </div>
                     )}
                     {onSetColor && (
-                        <div className="border-t border-slate-100 my-1 pt-1.5 px-2 pb-1">
-                            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                        <div className="border-t border-[var(--lt-border)] my-1 pt-1.5 px-2 pb-1">
+                            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--lt-text-muted)] mb-1.5">
                                 <Palette size={11} />
                                 <span>Tab Color</span>
                             </div>
@@ -326,8 +328,8 @@ const SheetTabItem = ({
                                         onCloseMenu?.();
                                         onSetColor(id, undefined);
                                     }}
-                                    className={`w-5 h-5 rounded-full border flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer ${
-                                        !tabColor ? 'ring-2 ring-blue-600 ring-offset-1 border-blue-500' : 'border-slate-300'
+                                    className={`w-5 h-5 rounded-full border flex items-center justify-center text-[var(--lt-text-muted)] hover:text-[var(--lt-text-primary)] cursor-pointer ${
+                                        !tabColor ? 'ring-2 ring-[var(--lt-accent)] ring-offset-1 border-[var(--lt-accent)]' : 'border-[var(--lt-border-strong)]'
                                     }`}
                                 >
                                     <Ban size={10} />
@@ -336,6 +338,8 @@ const SheetTabItem = ({
                                     <button
                                         key={c}
                                         type="button"
+                                        data-preserve-fill="true"
+                                        data-swatch="true"
                                         aria-label={`Set tab color ${c}`}
                                         onClick={() => {
                                             onCloseMenu?.();
@@ -343,14 +347,14 @@ const SheetTabItem = ({
                                         }}
                                         style={{ backgroundColor: c }}
                                         className={`w-4 h-4 rounded-full transition-transform hover:scale-110 cursor-pointer ${
-                                            tabColor === c ? 'ring-2 ring-slate-900 ring-offset-1' : 'ring-1 ring-black/10'
+                                            tabColor === c ? 'ring-2 ring-[var(--lt-text-primary)] ring-offset-1' : 'ring-1 ring-black/15'
                                         }`}
                                     />
                                 ))}
                             </div>
                         </div>
                     )}
-                    <div className="border-t border-slate-100 my-1" />
+                    <div className="border-t border-[var(--lt-border)] my-1" />
                     <button
                         type="button"
                         disabled={!canDelete}
@@ -360,8 +364,8 @@ const SheetTabItem = ({
                         }}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 text-left rounded-lg transition-colors ${
                             canDelete 
-                                ? 'text-rose-600 hover:bg-rose-50 cursor-pointer' 
-                                : 'text-slate-400 opacity-50 cursor-not-allowed'
+                                ? 'text-rose-500 hover:bg-rose-500/15 cursor-pointer' 
+                                : 'text-[var(--lt-text-muted)] opacity-50 cursor-not-allowed'
                         }`}
                         title={canDelete ? 'Delete sheet' : 'Cannot delete the only sheet in workbook'}
                     >

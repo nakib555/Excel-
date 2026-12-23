@@ -6,7 +6,8 @@ import {
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
     renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, recalculateSheetWithSpills, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor,
     resolveMergeMasterId, expandBoundsWithMerges, computeAutoFillPatches, AutoFillMode,
-    countDiscardableMergeCells, applyMergeToSheet, isCellLockedOnProtectedSheet
+    countDiscardableMergeCells, applyMergeToSheet, isCellLockedOnProtectedSheet,
+    computeFlashFillPatches
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
 
@@ -1701,6 +1702,125 @@ export const useCellHandlers = ({
         onNotify?.('Workbook formulas recalculated.', 'success');
     }, [gridSize, setSheets, onNotify]);
 
+    const handleFlashFill = useCallback(() => {
+        if (!activeCell) {
+            onNotify?.('Select a cell in the column you want to Flash Fill.', 'info');
+            return;
+        }
+        const res = computeFlashFillPatches(cells, activeCell, selectionRange || [activeCell], gridSize);
+        if (res.patches.length === 0) {
+            onNotify?.(res.reason || 'No Flash Fill pattern found.', 'warning');
+            return;
+        }
+
+        let blockedCount = 0;
+        let appliedCount = 0;
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells: Record<CellId, CellData> = { ...sheet.cells };
+            for (const patch of res.patches) {
+                const existing = nextCells[patch.cellId];
+                const style = existing?.styleId ? sheet.styles?.[existing.styleId] : undefined;
+                if (isCellLockedOnProtectedSheet(sheet.isProtected, style)) {
+                    blockedCount++;
+                    continue;
+                }
+                nextCells[patch.cellId] = {
+                    ...(existing || {}),
+                    id: patch.cellId,
+                    raw: patch.value,
+                    value: patch.value,
+                    isSpill: false,
+                    spillSource: undefined
+                };
+                updateCellInHF(patch.cellId, patch.value, sheet.name);
+                appliedCount++;
+            }
+            recalculateSheetFormulas(nextCells, sheet.name, gridSize, sheet.merges || []);
+            return {
+                ...sheet,
+                cells: nextCells,
+                selectionRange: appliedCount > 0 ? res.patches.map(p => p.cellId) : sheet.selectionRange
+            };
+        }));
+
+        if (appliedCount > 0) {
+            onNotify?.(`Flash Fill populated ${appliedCount} cell${appliedCount === 1 ? '' : 's'}.`, 'success');
+        } else if (blockedCount > 0) {
+            onNotify?.('Flash Fill skipped locked cells on this protected sheet.', 'warning');
+        }
+    }, [activeCell, cells, selectionRange, gridSize, activeSheetId, setSheets, onNotify]);
+
+    const handleApplyGoalSeek = useCallback((args: {
+        targetSheetId: string;
+        targetCellId: CellId;
+        changingSheetId: string;
+        changingCellId: CellId;
+        newValue: number;
+    }) => {
+        const valueStr = String(args.newValue);
+        setSheets(prev => {
+            const updated = prev.map(sheet => {
+                if (sheet.id !== args.changingSheetId) return sheet;
+                const existing = sheet.cells[args.changingCellId];
+                const nextCells: Record<CellId, CellData> = {
+                    ...sheet.cells,
+                    [args.changingCellId]: {
+                        ...(existing || {}),
+                        id: args.changingCellId,
+                        raw: valueStr,
+                        value: valueStr,
+                        isSpill: false,
+                        spillSource: undefined
+                    }
+                };
+                return { ...sheet, cells: nextCells };
+            });
+
+            syncWorkbookToHyperFormula(updated, { clearRemovedSheets: true, clearSheetContents: true });
+            return updated.map(sheet => ({
+                ...sheet,
+                cells: recalculateSheetWithSpills(sheet.cells || {}, sheet.name, gridSize, sheet.merges || [])
+            }));
+        });
+        onNotify?.(`Goal Seek updated ${args.changingCellId} to ${valueStr}.`, 'success');
+    }, [gridSize, setSheets, onNotify]);
+
+    const handleApplyScenario = useCallback((args: {
+        sheetId: string;
+        name: string;
+        values: Record<CellId, string>;
+    }) => {
+        const entries = Object.entries(args.values);
+        if (entries.length === 0) return;
+        setSheets(prev => {
+            const updated = prev.map(sheet => {
+                if (sheet.id !== args.sheetId) return sheet;
+                const nextCells: Record<CellId, CellData> = { ...sheet.cells };
+                for (const [cellId, rawVal] of entries) {
+                    const existing = nextCells[cellId];
+                    nextCells[cellId] = {
+                        ...(existing || {}),
+                        id: cellId,
+                        raw: rawVal,
+                        value: rawVal,
+                        isSpill: false,
+                        spillSource: undefined
+                    };
+                }
+                return { ...sheet, cells: nextCells };
+            });
+
+            syncWorkbookToHyperFormula(updated, { clearRemovedSheets: true, clearSheetContents: true });
+            return updated.map(sheet => ({
+                ...sheet,
+                cells: recalculateSheetWithSpills(sheet.cells || {}, sheet.name, gridSize, sheet.merges || [])
+            }));
+        });
+        onNotify?.(`Applied scenario "${args.name}".`, 'success');
+    }, [gridSize, setSheets, onNotify]);
+
     return {
         handleCellChange,
         handleCellClick,
@@ -1746,6 +1866,9 @@ export const useCellHandlers = ({
         handleDeleteChart,
         handleInsertSparkline,
         handleSetFreezePanes,
-        handleRecalculateWorkbook
+        handleRecalculateWorkbook,
+        handleFlashFill,
+        handleApplyGoalSeek,
+        handleApplyScenario
     };
 };

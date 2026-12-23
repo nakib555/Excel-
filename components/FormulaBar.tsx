@@ -1146,12 +1146,13 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                       animate={menuPosition.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
                       exit={{ opacity: 0, y: menuPosition.placement === 'bottom' ? -5 : 5, scale: 0.96 }}
                       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                      className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2000] flex flex-col overflow-hidden ring-1 ring-black/5 max-w-[calc(100vw-16px)]"
+                      className="fixed bg-[var(--lt-bg-elevated)] border border-[var(--lt-border)] shadow-2xl rounded-xl z-[2000] flex flex-col overflow-hidden max-w-[calc(100vw-16px)]"
                       style={{
                         top: menuPosition.top,
                         bottom: menuPosition.bottom,
                         left: menuPosition.left,
                         maxHeight: Math.min(400, menuPosition.maxHeight),
+                        boxShadow: 'var(--lt-shadow-overlay)',
                         transformOrigin: menuPosition.transformOrigin,
                         width: menuPosition.width,
                         pointerEvents: menuPosition.ready ? 'auto' : 'none',
@@ -1194,7 +1195,7 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                 ref={lockButtonRef}
                 type="button"
                 data-ref-lock-menu-trigger="true"
-                aria-label="Choose Excel reference lock mode"
+                aria-label="Choose reference lock mode"
                 aria-expanded={showLockMenu}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setShowLockMenu((p) => !p)}
@@ -1241,18 +1242,19 @@ const FormulaBar: React.FC<FormulaBarProps> = ({
                   animate={lockMenuPosition.ready ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0 }}
                   exit={{ opacity: 0, y: lockMenuPosition.placement === 'top' ? 5 : -5, scale: 0.96 }}
                   transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-                  className="fixed bg-white border border-slate-200 shadow-2xl rounded-xl z-[2100] py-1.5 text-xs text-slate-700 ring-1 ring-black/5"
+                  className="fixed bg-[var(--lt-bg-elevated)] border border-[var(--lt-border)] shadow-2xl rounded-xl z-[2100] py-1.5 text-xs text-[var(--lt-text-primary)]"
                   style={{
                     top: lockMenuPosition.top,
                     bottom: lockMenuPosition.bottom,
                     left: lockMenuPosition.left,
                     width: lockMenuPosition.width,
+                    boxShadow: 'var(--lt-shadow-overlay)',
                     transformOrigin: lockMenuPosition.transformOrigin,
                     pointerEvents: lockMenuPosition.ready ? 'auto' : 'none',
                   }}
                 >
                   <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Excel Reference Lock (F4)
+                    Reference Lock (F4)
                   </div>
                   {(
                     [

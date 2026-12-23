@@ -84,11 +84,11 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           className={cn(
             'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)] cursor-pointer',
             activePanel === 'sheets'
-              ? 'bg-[var(--lt-mobile-accent)] text-white font-semibold shadow-2xs'
+              ? 'bg-[var(--lt-mobile-accent)] text-[var(--lt-accent-cta-text)] font-semibold shadow-2xs'
               : 'bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:bg-[var(--lt-bg-hover)] font-medium'
           )}
         >
-          <Layers size={14} className={activePanel === 'sheets' ? 'text-white shrink-0' : 'text-[var(--lt-mobile-accent)] shrink-0'} />
+          <Layers size={14} className={activePanel === 'sheets' ? 'text-[var(--lt-accent-cta-text)] shrink-0' : 'text-[var(--lt-mobile-accent)] shrink-0'} />
           <span className="text-[11px] truncate">{activeSheetName}</span>
         </button>
 
@@ -100,11 +100,11 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           className={cn(
             'flex-1 min-w-0 h-8 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)] cursor-pointer',
             activePanel === 'editor'
-              ? 'bg-[var(--lt-mobile-accent)] text-white font-semibold shadow-2xs'
+              ? 'bg-[var(--lt-mobile-accent)] text-[var(--lt-accent-cta-text)] font-semibold shadow-2xs'
               : 'bg-[var(--lt-mobile-accent-soft)] border border-[var(--lt-mobile-accent)]/40 text-[var(--lt-mobile-accent-text)] hover:opacity-90 font-semibold'
           )}
         >
-          <Edit3 size={14} className={activePanel === 'editor' ? 'text-white shrink-0' : 'text-[var(--lt-mobile-accent)] shrink-0'} />
+          <Edit3 size={14} className={activePanel === 'editor' ? 'text-[var(--lt-accent-cta-text)] shrink-0' : 'text-[var(--lt-mobile-accent)] shrink-0'} />
           <span className="text-[11px] truncate">{activeCell ? `Edit ${activeCell}` : 'Edit'}</span>
         </button>
 
@@ -116,7 +116,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           className={cn(
             'h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-lg transition-all duration-150 active:scale-[0.98] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--lt-mobile-accent)] cursor-pointer shrink-0',
             activePanel === 'tools'
-              ? 'bg-[var(--lt-mobile-accent)] text-white font-semibold shadow-2xs'
+              ? 'bg-[var(--lt-mobile-accent)] text-[var(--lt-accent-cta-text)] font-semibold shadow-2xs'
               : hasActiveTable
               ? 'bg-[var(--lt-mobile-accent-soft)] border border-[var(--lt-mobile-accent)]/40 text-[var(--lt-mobile-accent-text)] font-semibold'
               : 'bg-[var(--lt-bg-surface)] border border-[var(--lt-border)] text-[var(--lt-text-primary)] active:bg-[var(--lt-bg-hover)] font-medium'
@@ -126,7 +126,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
             size={14}
             className={
               activePanel === 'tools'
-                ? 'text-white shrink-0'
+                ? 'text-[var(--lt-accent-cta-text)] shrink-0'
                 : hasActiveTable
                 ? 'text-[var(--lt-mobile-accent)] shrink-0'
                 : 'text-[var(--lt-text-secondary)] shrink-0'

@@ -17,3 +17,6 @@ export * from './resizeHelpers';
 export * from './editingHelpers';
 export * from './mergeHelpers';
 export * from './zoomHelpers';
+export * from './flashFill';
+export * from './goalSeek';
+export * from './scenarios';

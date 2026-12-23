@@ -3495,8 +3495,19 @@ const Grid: React.FC<GridProps> = ({
 
     // Run synchronously so zoom & scroll keep SelectionOverlay locked pixel-for-pixel to cells
     updateRect();
-    const animId = requestAnimationFrame(updateRect);
-    return () => cancelAnimationFrame(animId);
+    let animId = requestAnimationFrame(updateRect);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      ro = new ResizeObserver(() => {
+        cancelAnimationFrame(animId);
+        animId = requestAnimationFrame(updateRect);
+      });
+      ro.observe(containerRef.current);
+    }
+    return () => {
+      cancelAnimationFrame(animId);
+      ro?.disconnect();
+    };
   }, [
     effectiveSelectionBounds,
     formulaReferences,
@@ -4522,7 +4533,7 @@ const Grid: React.FC<GridProps> = ({
                           }
                         });
                       }}
-                      title="Cycle Excel $ reference lock (F4): A1 → $A$1 → A$1 → $A1"
+                      title="Cycle $ reference lock (F4): A1 → $A$1 → A$1 → $A1"
                       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-100 text-[10px] font-bold cursor-pointer pointer-events-auto"
                     >
                       <Lock size={10} />

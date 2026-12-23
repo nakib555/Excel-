@@ -1200,3 +1200,210 @@ test('NamedRange validators and freezePanes sanitization protect workbook integr
   assert.deepEqual(restored[0]?.freezePanes, { rows: 3, cols: 2 });
   assert.equal(restored[1]?.freezePanes, undefined);
 });
+
+test('Missing MS Excel functions: Matrix (MDETERM, MINVERSE), AREAS, ENCODEURL, BAHTTEXT, Financial Bonds/Depreciation, Statistical & Complex', () => {
+  const s = 'ExcelParitySheet';
+  syncWorkbookToHyperFormula(
+    [
+      {
+        name: s,
+        cells: {
+          A1: { id: 'A1', raw: '4', value: '4' },
+          B1: { id: 'B1', raw: '7', value: '7' },
+          A2: { id: 'A2', raw: '2', value: '2' },
+          B2: { id: 'B2', raw: '6', value: '6' },
+        },
+      },
+    ],
+    { clearSheetContents: true }
+  );
+
+  // Matrix determinant & dynamic inverse spill
+  updateCellInHF('D1', '=MDETERM(A1:B2)', s);
+  assert.equal(Number(getCellValueFromHF('D1', s)).toFixed(4), '10.0000');
+
+  const matrixCells = {
+    A1: { id: 'A1', raw: '4', value: '4' },
+    B1: { id: 'B1', raw: '7', value: '7' },
+    A2: { id: 'A2', raw: '2', value: '2' },
+    B2: { id: 'B2', raw: '6', value: '6' },
+    D2: { id: 'D2', raw: '=MINVERSE(A1:B2)', value: '' },
+  };
+  const spilledInv = recalculateSheetWithSpills(matrixCells, s);
+  // Inverse of [[4,7],[2,6]] is [[0.6, -0.7], [-0.2, 0.4]]
+  assert.equal(Number(spilledInv.D2?.value).toFixed(2), '0.60');
+  assert.equal(Number(spilledInv.E2?.value).toFixed(2), '-0.70');
+  assert.equal(Number(spilledInv.D3?.value).toFixed(2), '-0.20');
+  assert.equal(Number(spilledInv.E3?.value).toFixed(2), '0.40');
+
+  // AREAS single & multi-area union
+  updateCellInHF('C1', '=AREAS(A1:B2)', s);
+  assert.equal(getCellValueFromHF('C1', s), '1');
+  updateCellInHF('C2', '=AREAS((A1:B2, D1, E1:F2))', s);
+  assert.equal(getCellValueFromHF('C2', s), '3');
+
+  // ENCODEURL & BAHTTEXT
+  updateCellInHF('C3', '=ENCODEURL("hello world?x=1&y=2")', s);
+  assert.equal(getCellValueFromHF('C3', s), 'hello%20world%3Fx%3D1%26y%3D2');
+  updateCellInHF('C4', '=BAHTTEXT(123.45)', s);
+  assert.equal(getCellValueFromHF('C4', s), 'หนึ่งร้อยยี่สิบสามบาทสี่สิบห้าสตางค์');
+
+  // Financial Coupon & Bond pricing/yield
+  updateCellInHF('F1', '=COUPNUM(DATE(2024,1,25), DATE(2025,11,15), 2, 1)', s);
+  assert.equal(getCellValueFromHF('F1', s), '4');
+  updateCellInHF('F2', '=COUPDAYBS(DATE(2024,1,25), DATE(2025,11,15), 2, 1)', s);
+  assert.ok(Number(getCellValueFromHF('F2', s)) > 60);
+  updateCellInHF('F3', '=COUPDAYSNC(DATE(2024,1,25), DATE(2025,11,15), 2, 1)', s);
+  assert.ok(Number(getCellValueFromHF('F3', s)) > 100);
+  updateCellInHF('F4', '=COUPPCD(DATE(2024,1,25), DATE(2025,11,15), 2, 1)', s);
+  updateCellInHF('F5', '=COUPNCD(DATE(2024,1,25), DATE(2025,11,15), 2, 1)', s);
+  assert.ok(Number(getCellValueFromHF('F5', s)) > Number(getCellValueFromHF('F4', s)));
+
+  // ACCRINTM, AMORLINC, AMORDEGRC, INTRATE, RECEIVED, YIELDDISC, PRICEMAT, YIELDMAT
+  updateCellInHF('G1', '=ROUND(ACCRINTM(DATE(2024,4,1), DATE(2024,6,15), 0.1, 1000, 3), 2)', s);
+  assert.equal(getCellValueFromHF('G1', s), '20.55');
+  updateCellInHF('G2', '=ROUND(AMORLINC(2400, DATE(2024,8,19), DATE(2024,12,31), 300, 1, 0.15, 1), 0)', s);
+  assert.equal(getCellValueFromHF('G2', s), '360');
+  updateCellInHF('G3', '=AMORDEGRC(2400, DATE(2024,8,19), DATE(2024,12,31), 300, 1, 0.15, 1)', s);
+  assert.ok(Number(getCellValueFromHF('G3', s)) > 0);
+  updateCellInHF('G4', '=ROUND(INTRATE(DATE(2024,2,15), DATE(2024,5,15), 1000000, 1014420, 2), 4)', s);
+  assert.ok(Number(getCellValueFromHF('G4', s)) > 0.05);
+  updateCellInHF('G5', '=ROUND(RECEIVED(DATE(2024,2,15), DATE(2024,5,15), 1000000, 0.0575, 2), 0)', s);
+  assert.ok(Number(getCellValueFromHF('G5', s)) > 1000000);
+  updateCellInHF('G6', '=YIELDDISC(DATE(2024,2,16), DATE(2024,3,1), 99.795, 100, 2)', s);
+  assert.ok(Number(getCellValueFromHF('G6', s)) > 0.05);
+  updateCellInHF('G7', '=ROUND(PRICEMAT(DATE(2024,2,15), DATE(2024,4,13), DATE(2023,11,11), 0.061, 0.061, 0), 2)', s);
+  assert.equal(getCellValueFromHF('G7', s), '99.98');
+  updateCellInHF('G8', '=ROUND(YIELDMAT(DATE(2024,2,15), DATE(2024,4,13), DATE(2023,11,11), 0.061, 99.98, 0), 4)', s);
+  assert.ok(Math.abs(Number(getCellValueFromHF('G8', s)) - 0.061) < 0.001);
+
+  // PRICE / YIELD round-trip & DURATION / MDURATION
+  updateCellInHF('H1', '=ROUND(PRICE(DATE(2024,2,15), DATE(2032,11,15), 0.0575, 0.065, 100, 2, 0), 2)', s);
+  assert.equal(getCellValueFromHF('H1', s), '95.04');
+  updateCellInHF('H2', '=ROUND(YIELD(DATE(2024,2,15), DATE(2032,11,15), 0.0575, 95.04287, 100, 2, 0), 4)', s);
+  assert.equal(getCellValueFromHF('H2', s), '0.065');
+  updateCellInHF('H3', '=ROUND(DURATION(DATE(2024,7,1), DATE(2032,1,1), 0.08, 0.09, 2, 1), 2)', s);
+  updateCellInHF('H4', '=ROUND(MDURATION(DATE(2024,7,1), DATE(2032,1,1), 0.08, 0.09, 2, 1), 2)', s);
+  assert.ok(Number(getCellValueFromHF('H3', s)) > Number(getCellValueFromHF('H4', s)));
+
+  // Statistical distributions & Complex engineering
+  updateCellInHF('I1', '=ROUND(F.DIST.RT(15.2069, 6, 4), 4)', s);
+  assert.equal(getCellValueFromHF('I1', s), '0.01');
+  updateCellInHF('I2', '=ROUND(F.INV.RT(0.01, 6, 4), 2)', s);
+  assert.equal(getCellValueFromHF('I2', s), '15.21');
+  updateCellInHF('I3', '=ROUND(CHISQ.DIST.RT(18.307, 10), 2)', s);
+  assert.equal(getCellValueFromHF('I3', s), '0.05');
+  updateCellInHF('I4', '=ROUND(CHISQ.INV.RT(0.05, 10), 3)', s);
+  assert.equal(getCellValueFromHF('I4', s), '18.307');
+  updateCellInHF('I5', '=ROUND(GAMMA.DIST(10, 9, 2, TRUE), 4)', s);
+  updateCellInHF('I6', '=ROUND(GAMMA.INV(0.080301, 9, 2), 2)', s);
+  assert.ok(Number(getCellValueFromHF('I5', s)) > 0);
+  assert.ok(Number(getCellValueFromHF('I6', s)) > 9.9);
+  updateCellInHF('I7', '=ROUND(BETA.DIST(2, 8, 10, TRUE, 1, 3), 4)', s);
+  updateCellInHF('I8', '=ROUND(BETA.INV(I7, 8, 10, 1, 3), 2)', s);
+  assert.equal(getCellValueFromHF('I8', s), '2');
+  updateCellInHF('I9', '=ROUND(WEIBULL.DIST(105, 20, 100, TRUE), 4)', s);
+  assert.ok(Number(getCellValueFromHF('I9', s)) > 0.9);
+
+  updateCellInHF('J1', '=IMCONJUGATE("3+4i")', s);
+  assert.equal(getCellValueFromHF('J1', s), '3-4i');
+  updateCellInHF('J2', '=IMARGUMENT("3+4i")', s);
+  assert.ok(Math.abs(Number(getCellValueFromHF('J2', s)) - Math.atan2(4, 3)) < 1e-4);
+  updateCellInHF('J3', '=ROUND(IMREAL(IMPOWER("1+i", 2)), 6)', s);
+  assert.equal(getCellValueFromHF('J3', s), '0');
+  updateCellInHF('J4', '=ROUND(IMAGINARY(IMPOWER("1+i", 2)), 6)', s);
+  assert.equal(getCellValueFromHF('J4', s), '2');
+  updateCellInHF('J11', '=IMSQRT("3+4i")', s);
+  assert.equal(getCellValueFromHF('J11', s), '2+i');
+  updateCellInHF('J5', '=IMREAL(IMCOS("1+i"))', s);
+  assert.ok(Number(getCellValueFromHF('J5', s)) !== 0);
+  updateCellInHF('J6', '=IMAGINARY(IMSIN("1+i"))', s);
+  assert.ok(Number(getCellValueFromHF('J6', s)) !== 0);
+  updateCellInHF('J7', '=IMREAL(IMEXP("0"))', s);
+  assert.equal(getCellValueFromHF('J7', s), '1');
+  updateCellInHF('J8', '=IMREAL(IMLN("2.718281828"))', s);
+  assert.equal(Number(getCellValueFromHF('J8', s)).toFixed(2), '1.00');
+  updateCellInHF('J9', '=IMREAL(IMLOG10("100"))', s);
+  assert.equal(Number(getCellValueFromHF('J9', s)).toFixed(2), '2.00');
+  updateCellInHF('J10', '=IMREAL(IMLOG2("8"))', s);
+  assert.equal(Number(getCellValueFromHF('J10', s)).toFixed(2), '3.00');
+});
+
+test('Modern functions: TRIMRANGE spill, FORECAST.ETS, FORECAST.ETS.SEASONALITY, ODDFPRICE/YIELD, ODDLPRICE/YIELD', () => {
+  const s = 'Modern2025Test';
+  const baseCells: Record<string, any> = {
+    // 4x4 padded matrix with empty outer border around B2:C3
+    B2: { id: 'B2', raw: '10', value: '10' },
+    C2: { id: 'C2', raw: '20', value: '20' },
+    B3: { id: 'B3', raw: '30', value: '30' },
+    C3: { id: 'C3', raw: '40', value: '40' },
+    F1: { id: 'F1', raw: '=TRIMRANGE(A1:D4)', value: '' },
+  };
+  syncWorkbookToHyperFormula([{ name: s, cells: baseCells }], { clearRemovedSheets: true, clearSheetContents: true });
+  const spilled = recalculateSheetWithSpills(baseCells, s);
+  assert.equal(spilled.F1.value, '10');
+  assert.equal(spilled.G1.value, '20');
+  assert.equal(spilled.F2.value, '30');
+  assert.equal(spilled.G2.value, '40');
+  assert.equal(spilled.H1, undefined);
+  assert.equal(spilled.F3, undefined);
+
+  // Leading-only row trim (trim_rows=1, trim_cols=0) leaves trailing blank row
+  const partialCells: Record<string, any> = {
+    B2: { id: 'B2', raw: '99', value: '99' },
+    F1: { id: 'F1', raw: '=TRIMRANGE(A1:C3, 1, 0)', value: '' },
+  };
+  syncWorkbookToHyperFormula([{ name: s, cells: partialCells }], { clearRemovedSheets: true, clearSheetContents: true });
+  const partialSpill = recalculateSheetWithSpills(partialCells, s);
+  // Row 1 dropped, Cols A..C kept -> B2 lands at G1
+  assert.equal(partialSpill.G1.value, '99');
+
+  // FORECAST.ETS & FORECAST.ETS.SEASONALITY
+  const times = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const seasonalVals = [10, 20, 30, 15, 12, 22, 32, 17, 14, 24, 34, 19];
+  for (let i = 0; i < times.length; i++) {
+    updateCellInHF(`A${i + 10}`, String(times[i]), s);
+    updateCellInHF(`B${i + 10}`, String(seasonalVals[i]), s);
+  }
+  updateCellInHF('D10', '=FORECAST.ETS.SEASONALITY(B10:B21, A10:A21)', s);
+  assert.equal(Number(getCellValueFromHF('D10', s)), 4);
+
+  updateCellInHF('D11', '=FORECAST.ETS(13, B10:B21, A10:A21, 1)', s);
+  const f13 = Number(getCellValueFromHF('D11', s));
+  assert.ok(Math.abs(f13 - 16) < 1.5, `Expected seasonal forecast ~16, got ${f13}`);
+
+  updateCellInHF('D12', '=FORECAST.ETS(14, B10:B21, A10:A21, 4)', s);
+  const f14 = Number(getCellValueFromHF('D12', s));
+  assert.ok(Math.abs(f14 - 26) < 1.5, `Expected seasonal forecast ~26, got ${f14}`);
+
+  // Linear non-seasonal ETS forecast
+  const linVals = [10, 15, 20, 25, 30, 35];
+  for (let i = 0; i < linVals.length; i++) {
+    updateCellInHF(`C${i + 10}`, String(i + 1), s);
+    updateCellInHF(`D${i + 20}`, String(linVals[i]), s);
+  }
+  updateCellInHF('E10', '=FORECAST.ETS(7, D20:D25, C10:C15, 0)', s);
+  assert.ok(Math.abs(Number(getCellValueFromHF('E10', s)) - 40) < 0.5);
+
+  // Odd first coupon bond: ODDFPRICE <-> ODDFYIELD round-trip inverse
+  updateCellInHF('E11', '=ODDFPRICE(DATE(2024,11,11), DATE(2028,3,1), DATE(2024,10,15), DATE(2025,3,1), 0.0785, 0.0625, 100, 2, 0)', s);
+  const oddfPr = Number(getCellValueFromHF('E11', s));
+  assert.ok(oddfPr > 100 && oddfPr < 110, `Expected ODDFPRICE in (100,110), got ${oddfPr}`);
+  updateCellInHF('E12', `=ODDFYIELD(DATE(2024,11,11), DATE(2028,3,1), DATE(2024,10,15), DATE(2025,3,1), 0.0785, ${oddfPr}, 100, 2, 0)`, s);
+  const oddfYld = Number(getCellValueFromHF('E12', s));
+  assert.ok(Math.abs(oddfYld - 0.0625) < 1e-4, `Expected ODDFYIELD round-trip 0.0625, got ${oddfYld}`);
+
+  // Odd last coupon bond: ODDLPRICE <-> ODDLYIELD round-trip inverse
+  updateCellInHF('E13', '=ODDLPRICE(DATE(2024,2,7), DATE(2024,6,15), DATE(2023,10,15), 0.0375, 0.0405, 100, 2, 0)', s);
+  const oddlPr = Number(getCellValueFromHF('E13', s));
+  assert.ok(oddlPr > 95 && oddlPr < 105, `Expected ODDLPRICE in (95,105), got ${oddlPr}`);
+  updateCellInHF('E14', `=ODDLYIELD(DATE(2024,2,7), DATE(2024,6,15), DATE(2023,10,15), 0.0375, ${oddlPr}, 100, 2, 0)`, s);
+  const oddlYld = Number(getCellValueFromHF('E14', s));
+  assert.ok(Math.abs(oddlYld - 0.0405) < 1e-4, `Expected ODDLYIELD round-trip 0.0405, got ${oddlYld}`);
+
+  // Invalid date ordering returns #NUM!
+  updateCellInHF('E15', '=ODDFPRICE(DATE(2025,5,1), DATE(2028,3,1), DATE(2024,10,15), DATE(2025,3,1), 0.07, 0.06, 100, 2, 0)', s);
+  assert.equal(getCellValueFromHF('E15', s), '#NUM!');
+});
+
+

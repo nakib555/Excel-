@@ -306,6 +306,693 @@ const solveOls1D = (
   }
 };
 
+// --- MATRIX, SECURITY & UTILITY HELPERS ---
+
+const toNumericMatrix = (arg: unknown): number[][] | CellError => {
+  const mat = toMatrixValues(arg);
+  if (mat.length === 0 || mat[0].length === 0) return new CellError(ErrorType.VALUE);
+  const out: number[][] = [];
+  for (const row of mat) {
+    const numRow: number[] = [];
+    for (const val of row) {
+      if (val instanceof CellError) return val;
+      if (typeof val !== 'number' || !Number.isFinite(val)) {
+        return new CellError(ErrorType.VALUE);
+      }
+      numRow.push(val);
+    }
+    out.push(numRow);
+  }
+  return out;
+};
+
+const computeDeterminant = (matrix: number[][]): number => {
+  const n = matrix.length;
+  if (n === 1) return matrix[0][0];
+  if (n === 2) return matrix[0][0] * matrix[1][1] - matrix[0][1] * matrix[1][0];
+  const a = matrix.map((r) => r.slice());
+  let det = 1;
+  for (let i = 0; i < n; i++) {
+    let pivot = i;
+    for (let r = i + 1; r < n; r++) {
+      if (Math.abs(a[r][i]) > Math.abs(a[pivot][i])) pivot = r;
+    }
+    if (Math.abs(a[pivot][i]) < 1e-14) return 0;
+    if (pivot !== i) {
+      [a[i], a[pivot]] = [a[pivot], a[i]];
+      det = -det;
+    }
+    det *= a[i][i];
+    for (let r = i + 1; r < n; r++) {
+      const factor = a[r][i] / a[i][i];
+      for (let c = i + 1; c < n; c++) {
+        a[r][c] -= factor * a[i][c];
+      }
+    }
+  }
+  return det;
+};
+
+const computeInverseMatrix = (matrix: number[][]): number[][] | null => {
+  const n = matrix.length;
+  const aug = matrix.map((row, i) => {
+    const idRow = new Array(n).fill(0);
+    idRow[i] = 1;
+    return [...row, ...idRow];
+  });
+  for (let i = 0; i < n; i++) {
+    let pivot = i;
+    for (let r = i + 1; r < n; r++) {
+      if (Math.abs(aug[r][i]) > Math.abs(aug[pivot][i])) pivot = r;
+    }
+    if (Math.abs(aug[pivot][i]) < 1e-12) return null;
+    if (pivot !== i) {
+      [aug[i], aug[pivot]] = [aug[pivot], aug[i]];
+    }
+    const diag = aug[i][i];
+    for (let c = 0; c < 2 * n; c++) aug[i][c] /= diag;
+    for (let r = 0; r < n; r++) {
+      if (r === i) continue;
+      const factor = aug[r][i];
+      if (factor === 0) continue;
+      for (let c = 0; c < 2 * n; c++) {
+        aug[r][c] -= factor * aug[i][c];
+      }
+    }
+  }
+  return aug.map((row) => row.slice(n).map((v) => (Math.abs(v) < 1e-15 ? 0 : v)));
+};
+
+const parseSerialYMD = (serial: unknown): { year: number; month: number; day: number; serial: number } | null => {
+  const d = excelSerialToDate(serial);
+  if (!(d instanceof Date) || Number.isNaN(d.getTime())) return null;
+  const trunc = Math.round(d.getTime() / 86400000) + 25569;
+  return {
+    year: d.getUTCFullYear(),
+    month: d.getUTCMonth() + 1,
+    day: d.getUTCDate(),
+    serial: trunc,
+  };
+};
+
+const ymdToExcelSerial = (year: number, month: number, day: number): number =>
+  Math.round(Date.UTC(year, month - 1, day) / 86400000) + 25569;
+
+const daysInMonthCal = (year: number, month: number): number =>
+  new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+const addMonthsEom = (
+  year: number,
+  month: number,
+  day: number,
+  deltaMonths: number,
+  keepEom: boolean
+): { year: number; month: number; day: number; serial: number } => {
+  const totalMonths = year * 12 + (month - 1) + deltaMonths;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = ((totalMonths % 12) + 12) % 12 + 1;
+  const maxDay = daysInMonthCal(nextYear, nextMonth);
+  const nextDay = keepEom ? maxDay : Math.min(day, maxDay);
+  return {
+    year: nextYear,
+    month: nextMonth,
+    day: nextDay,
+    serial: ymdToExcelSerial(nextYear, nextMonth, nextDay),
+  };
+};
+
+const daysBetweenWithBasis = (startSerial: number, endSerial: number, basis: number): number => {
+  const s = parseSerialYMD(startSerial);
+  const e = parseSerialYMD(endSerial);
+  if (!s || !e) return NaN;
+  if (basis === 0) {
+    let d1 = s.day;
+    let d2 = e.day;
+    const isFeb1Eom = s.month === 2 && s.day === daysInMonthCal(s.year, 2);
+    const isFeb2Eom = e.month === 2 && e.day === daysInMonthCal(e.year, 2);
+    if (isFeb1Eom && isFeb2Eom) d2 = 30;
+    if (isFeb1Eom) d1 = 30;
+    if (d1 === 31) d1 = 30;
+    if (d2 === 31 && d1 === 30) d2 = 30;
+    return (e.year - s.year) * 360 + (e.month - s.month) * 30 + (d2 - d1);
+  }
+  if (basis === 4) {
+    const d1 = s.day === 31 ? 30 : s.day;
+    const d2 = e.day === 31 ? 30 : e.day;
+    return (e.year - s.year) * 360 + (e.month - s.month) * 30 + (d2 - d1);
+  }
+  return e.serial - s.serial;
+};
+
+const isLeapYearCal = (y: number): boolean => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+
+const annualBasisLength = (startSerial: number, endSerial: number, basis: number): number => {
+  if (basis === 0 || basis === 2 || basis === 4) return 360;
+  if (basis === 3) return 365;
+  const s = parseSerialYMD(startSerial);
+  const e = parseSerialYMD(endSerial);
+  if (!s || !e) return 365;
+  if (s.year === e.year) return isLeapYearCal(s.year) ? 366 : 365;
+  const sameDayOrBefore = e.month < s.month || (e.month === s.month && e.day <= s.day);
+  if (e.year === s.year + 1 && sameDayOrBefore) {
+    const feb29InStart = isLeapYearCal(s.year) && (s.month < 2 || (s.month === 2 && s.day <= 29));
+    const feb29InEnd = isLeapYearCal(e.year) && (e.month > 2 || (e.month === 2 && e.day >= 29));
+    return feb29InStart || feb29InEnd ? 366 : 365;
+  }
+  let totalYearDays = 0;
+  const span = e.year - s.year + 1;
+  for (let y = s.year; y <= e.year; y++) totalYearDays += isLeapYearCal(y) ? 366 : 365;
+  return totalYearDays / span;
+};
+
+const yearFracBasis = (startSerial: number, endSerial: number, basis: number): number => {
+  const num = daysBetweenWithBasis(startSerial, endSerial, basis);
+  const den = annualBasisLength(startSerial, endSerial, basis);
+  return num / den;
+};
+
+const computeCouponSchedule = (
+  settlementSerial: number,
+  maturitySerial: number,
+  frequency: number,
+  basis: number
+): {
+  pcd: number;
+  ncd: number;
+  coupNum: number;
+  coupDays: number;
+  coupDayBS: number;
+  coupDaysNC: number;
+} | CellError => {
+  const s = parseSerialYMD(settlementSerial);
+  const m = parseSerialYMD(maturitySerial);
+  const freq = Math.trunc(frequency);
+  const b = Math.trunc(basis);
+  if (!s || !m || ![1, 2, 4].includes(freq) || b < 0 || b > 4 || s.serial >= m.serial) {
+    return new CellError(ErrorType.NUM);
+  }
+  const step = 12 / freq;
+  const isMatEom = m.day === daysInMonthCal(m.year, m.month);
+  let k = 0;
+  let ncd = m;
+  let pcd = m;
+  while (k < 2000) {
+    k++;
+    const cand = addMonthsEom(m.year, m.month, m.day, -k * step, isMatEom);
+    if (cand.serial <= s.serial) {
+      pcd = cand;
+      break;
+    }
+    ncd = cand;
+  }
+  const coupNum = k;
+  const coupDayBS = daysBetweenWithBasis(pcd.serial, s.serial, b);
+  let coupDays: number;
+  let coupDaysNC: number;
+  if (b === 0 || b === 4) {
+    coupDays = 360 / freq;
+    coupDaysNC = Math.max(0, coupDays - coupDayBS);
+  } else if (b === 1) {
+    coupDays = ncd.serial - pcd.serial;
+    coupDaysNC = ncd.serial - s.serial;
+  } else if (b === 2) {
+    coupDays = 360 / freq;
+    coupDaysNC = ncd.serial - s.serial;
+  } else {
+    coupDays = 365 / freq;
+    coupDaysNC = ncd.serial - s.serial;
+  }
+  return {
+    pcd: pcd.serial,
+    ncd: ncd.serial,
+    coupNum,
+    coupDays,
+    coupDayBS,
+    coupDaysNC,
+  };
+};
+
+const computeBondPrice = (
+  settlement: number,
+  maturity: number,
+  rate: number,
+  yld: number,
+  redemption: number,
+  frequency: number,
+  basis: number
+): number | CellError => {
+  if (rate < 0 || yld < 0 || redemption <= 0) return new CellError(ErrorType.NUM);
+  const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+  if (sched instanceof CellError) return sched;
+  const freq = Math.trunc(frequency);
+  const { coupNum: n, coupDays: e, coupDayBS: a, coupDaysNC: dsc } = sched;
+  const c = (100 * rate) / freq;
+  const yFactor = 1 + yld / freq;
+  if (yFactor <= 0) return new CellError(ErrorType.NUM);
+
+  if (n === 1) {
+    const pv = (redemption + c) / (1 + (yld / freq) * (dsc / e));
+    return pv - c * (a / e);
+  }
+  let price = redemption / Math.pow(yFactor, n - 1 + dsc / e);
+  for (let k = 1; k <= n; k++) {
+    price += c / Math.pow(yFactor, k - 1 + dsc / e);
+  }
+  return price - c * (a / e);
+};
+
+// --- Odd-Coupon Bond & Holt-Winters ETS Helpers ---
+const aggregateSeriesValues = (vals: number[], method: number): number => {
+  if (vals.length === 0) return NaN;
+  const m = Math.trunc(method);
+  switch (m) {
+    case 2: // COUNT
+    case 3: // COUNTA
+      return vals.length;
+    case 4: // MAX
+      return Math.max(...vals);
+    case 5: { // MEDIAN
+      const s = vals.slice().sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+    }
+    case 6: // MIN
+      return Math.min(...vals);
+    case 7: // SUM
+      return vals.reduce((acc, v) => acc + v, 0);
+    case 1: // AVERAGE (default)
+    default:
+      return vals.reduce((acc, v) => acc + v, 0) / vals.length;
+  }
+};
+
+const prepareEtsSeries = (
+  valuesRaw: unknown[],
+  timelineRaw: unknown[],
+  dataCompletion = 1,
+  aggregation = 1
+): { times: number[]; values: number[]; step: number } | CellError => {
+  if (valuesRaw.length !== timelineRaw.length || valuesRaw.length < 2) {
+    return new CellError(ErrorType.NUM);
+  }
+  const agg = Math.trunc(aggregation);
+  const comp = Math.trunc(dataCompletion);
+  if (agg < 1 || agg > 7 || (comp !== 0 && comp !== 1)) {
+    return new CellError(ErrorType.NUM);
+  }
+  const buckets = new Map<number, number[]>();
+  for (let i = 0; i < valuesRaw.length; i++) {
+    const t = Number(timelineRaw[i]);
+    const v = Number(valuesRaw[i]);
+    if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
+    const arr = buckets.get(t) || [];
+    arr.push(v);
+    buckets.set(t, arr);
+  }
+  const sortedTimes = Array.from(buckets.keys()).sort((a, b) => a - b);
+  if (sortedTimes.length < 2) return new CellError(ErrorType.NUM);
+
+  // Determine canonical step size from median positive difference
+  const diffs: number[] = [];
+  for (let i = 1; i < sortedTimes.length; i++) {
+    const d = sortedTimes[i] - sortedTimes[i - 1];
+    if (d > 0) diffs.push(d);
+  }
+  diffs.sort((a, b) => a - b);
+  const step = diffs[Math.floor(diffs.length / 2)];
+  if (!Number.isFinite(step) || step <= 0) return new CellError(ErrorType.NUM);
+
+  const times: number[] = [];
+  const values: number[] = [];
+  const knownIdx: number[] = [];
+
+  const start = sortedTimes[0];
+  const end = sortedTimes[sortedTimes.length - 1];
+  const expectedCount = Math.round((end - start) / step) + 1;
+  if (expectedCount > 5000) {
+    // Fallback to raw sorted series for irregular/wide timelines
+    for (const t of sortedTimes) {
+      times.push(t);
+      values.push(aggregateSeriesValues(buckets.get(t)!, agg));
+    }
+    return { times, values, step };
+  }
+
+  // Bucket observations onto uniform grid
+  const grid = new Map<number, number[]>();
+  for (const t of sortedTimes) {
+    const idx = Math.round((t - start) / step);
+    const arr = grid.get(idx) || [];
+    arr.push(...buckets.get(t)!);
+    grid.set(idx, arr);
+  }
+
+  for (let idx = 0; idx < expectedCount; idx++) {
+    times.push(start + idx * step);
+    const arr = grid.get(idx);
+    if (arr && arr.length > 0) {
+      values.push(aggregateSeriesValues(arr, agg));
+      knownIdx.push(idx);
+    } else {
+      values.push(comp === 0 ? 0 : NaN);
+    }
+  }
+
+  if (comp === 1) {
+    // Linear interpolation for missing interior points
+    for (let k = 0; k < knownIdx.length - 1; k++) {
+      const i0 = knownIdx[k];
+      const i1 = knownIdx[k + 1];
+      if (i1 - i0 > 1) {
+        const v0 = values[i0];
+        const v1 = values[i1];
+        for (let j = i0 + 1; j < i1; j++) {
+          values[j] = v0 + ((v1 - v0) * (j - i0)) / (i1 - i0);
+        }
+      }
+    }
+  }
+
+  return { times, values, step };
+};
+
+const detectEtsSeasonality = (values: number[]): number => {
+  const n = values.length;
+  if (n < 6) return 0;
+  // Detrend via simple linear regression
+  let sumX = 0;
+  let sumY = 0;
+  let sumXX = 0;
+  let sumXY = 0;
+  for (let i = 0; i < n; i++) {
+    sumX += i;
+    sumY += values[i];
+    sumXX += i * i;
+    sumXY += i * values[i];
+  }
+  const denom = n * sumXX - sumX * sumX;
+  const slope = denom !== 0 ? (n * sumXY - sumX * sumY) / denom : 0;
+  const intercept = (sumY - slope * sumX) / n;
+  const detrended = values.map((v, i) => v - (intercept + slope * i));
+  const mean = detrended.reduce((a, b) => a + b, 0) / n;
+  let varSum = 0;
+  for (let i = 0; i < n; i++) varSum += (detrended[i] - mean) ** 2;
+  if (varSum <= 1e-12) return 0;
+
+  const maxLag = Math.min(Math.floor(n / 2), 64);
+  let bestLag = 0;
+  let bestAcf = 0;
+  for (let lag = 2; lag <= maxLag; lag++) {
+    let cov = 0;
+    for (let i = 0; i < n - lag; i++) {
+      cov += (detrended[i] - mean) * (detrended[i + lag] - mean);
+    }
+    const acf = cov / varSum;
+    if (acf > bestAcf) {
+      bestAcf = acf;
+      bestLag = lag;
+    }
+  }
+  return bestAcf >= 0.3 ? bestLag : 0;
+};
+
+const fitAndForecastEts = (values: number[], horizon: number, seasonPeriod: number): number => {
+  const n = values.length;
+  if (n === 1) return values[0];
+  const m = seasonPeriod >= 2 && seasonPeriod * 2 <= n ? Math.trunc(seasonPeriod) : 0;
+
+  if (m === 0) {
+    // Holt's linear exponential smoothing
+    const alphas = [0.1, 0.3, 0.5, 0.7, 0.9];
+    const betas = [0.05, 0.15, 0.3, 0.5];
+    let bestSse = Infinity;
+    let bestForecast = values[n - 1];
+
+    for (const alpha of alphas) {
+      for (const beta of betas) {
+        let level = values[0];
+        let trend = values[1] - values[0];
+        let sse = 0;
+        for (let t = 1; t < n; t++) {
+          const pred = level + trend;
+          const err = values[t] - pred;
+          sse += err * err;
+          const prevLevel = level;
+          level = alpha * values[t] + (1 - alpha) * (level + trend);
+          trend = beta * (level - prevLevel) + (1 - beta) * trend;
+        }
+        if (sse < bestSse) {
+          bestSse = sse;
+          bestForecast = level + horizon * trend;
+        }
+      }
+    }
+    return bestForecast;
+  }
+
+  // Additive Holt-Winters triple exponential smoothing
+  const alphas = [0.2, 0.4, 0.6];
+  const betas = [0.05, 0.2];
+  const gammas = [0.2, 0.4, 0.6];
+  let bestSse = Infinity;
+  let bestForecast = values[n - 1];
+
+  const firstMean = values.slice(0, m).reduce((a, b) => a + b, 0) / m;
+  const secondMean = values.slice(m, 2 * m).reduce((a, b) => a + b, 0) / m;
+  const initTrend = (secondMean - firstMean) / m;
+
+  for (const alpha of alphas) {
+    for (const beta of betas) {
+      for (const gamma of gammas) {
+        let level = firstMean;
+        let trend = initTrend;
+        const seasonals = new Array<number>(m);
+        for (let i = 0; i < m; i++) seasonals[i] = values[i] - firstMean;
+        let sse = 0;
+        for (let t = m; t < n; t++) {
+          const sIdx = t % m;
+          const pred = level + trend + seasonals[sIdx];
+          const err = values[t] - pred;
+          sse += err * err;
+          const prevLevel = level;
+          level = alpha * (values[t] - seasonals[sIdx]) + (1 - alpha) * (level + trend);
+          trend = beta * (level - prevLevel) + (1 - beta) * trend;
+          seasonals[sIdx] = gamma * (values[t] - level) + (1 - gamma) * seasonals[sIdx];
+        }
+        if (sse < bestSse) {
+          bestSse = sse;
+          const futureSteps = Math.max(0, Math.round(horizon));
+          const sIdx = ((n - 1 + futureSteps) % m + m) % m;
+          bestForecast = level + horizon * trend + seasonals[sIdx];
+        }
+      }
+    }
+  }
+  return bestForecast;
+};
+
+const computeOddFirstPrice = (
+  settlement: number,
+  maturity: number,
+  issue: number,
+  firstCoupon: number,
+  rate: number,
+  yld: number,
+  redemption: number,
+  frequency: number,
+  basis: number
+): number | CellError => {
+  const freq = Math.trunc(frequency);
+  const b = Math.trunc(basis);
+  if (
+    ![1, 2, 4].includes(freq) ||
+    b < 0 ||
+    b > 4 ||
+    rate < 0 ||
+    yld < 0 ||
+    redemption <= 0 ||
+    !(issue < settlement && settlement < firstCoupon && firstCoupon <= maturity)
+  ) {
+    return new CellError(ErrorType.NUM);
+  }
+  const c = (100 * rate) / freq;
+  const yf = 1 + yld / freq;
+  if (yf <= 0) return new CellError(ErrorType.NUM);
+
+  // Build regular coupon dates from maturity back to firstCoupon
+  const fc = parseSerialYMD(firstCoupon);
+  const mat = parseSerialYMD(maturity);
+  if (!fc || !mat) return new CellError(ErrorType.NUM);
+  const stepMonths = 12 / freq;
+  const isMatEom = mat.day === daysInMonthCal(mat.year, mat.month);
+  const remainingCoupons: number[] = [];
+  let k = 0;
+  while (k < 2000) {
+    const dt = addMonthsEom(mat.year, mat.month, mat.day, -k * stepMonths, isMatEom);
+    remainingCoupons.push(dt.serial);
+    if (dt.serial <= firstCoupon) break;
+    k++;
+  }
+  const n = remainingCoupons.length;
+
+  // Regular period length before firstCoupon
+  const prevReg = addMonthsEom(fc.year, fc.month, fc.day, -stepMonths, isMatEom).serial;
+  const regLen = Math.max(1, daysBetweenWithBasis(prevReg, firstCoupon, b));
+  const e = b === 0 || b === 4 ? 360 / freq : b === 3 ? 365 / freq : regLen;
+  const dsc = Math.max(0, daysBetweenWithBasis(settlement, firstCoupon, b));
+  const dfc = Math.max(0, daysBetweenWithBasis(issue, firstCoupon, b));
+  const a = Math.max(0, daysBetweenWithBasis(issue, settlement, b));
+
+  const firstCouponAmt = c * (dfc / e);
+  const accrued = c * (a / e);
+  const expBase = dsc / e;
+
+  let pv = redemption / Math.pow(yf, n - 1 + expBase);
+  pv += firstCouponAmt / Math.pow(yf, expBase);
+  for (let j = 2; j <= n; j++) {
+    pv += c / Math.pow(yf, j - 1 + expBase);
+  }
+  return pv - accrued;
+};
+
+const computeOddLastPrice = (
+  settlement: number,
+  maturity: number,
+  lastInterest: number,
+  rate: number,
+  yld: number,
+  redemption: number,
+  frequency: number,
+  basis: number
+): number | CellError => {
+  const freq = Math.trunc(frequency);
+  const b = Math.trunc(basis);
+  if (
+    ![1, 2, 4].includes(freq) ||
+    b < 0 ||
+    b > 4 ||
+    rate < 0 ||
+    yld < 0 ||
+    redemption <= 0 ||
+    !(lastInterest < settlement && settlement < maturity)
+  ) {
+    return new CellError(ErrorType.NUM);
+  }
+  const li = parseSerialYMD(lastInterest);
+  if (!li) return new CellError(ErrorType.NUM);
+  const stepMonths = 12 / freq;
+  const isLiEom = li.day === daysInMonthCal(li.year, li.month);
+  const nextReg = addMonthsEom(li.year, li.month, li.day, stepMonths, isLiEom).serial;
+  const regLen = Math.max(1, daysBetweenWithBasis(lastInterest, nextReg, b));
+  const nl = b === 0 || b === 4 ? 360 / freq : b === 3 ? 365 / freq : regLen;
+  const dsc = Math.max(0, daysBetweenWithBasis(settlement, maturity, b));
+  const a = Math.max(0, daysBetweenWithBasis(lastInterest, settlement, b));
+  const dim = Math.max(0, daysBetweenWithBasis(lastInterest, maturity, b));
+
+  const c = (100 * rate) / freq;
+  const num = redemption + c * (dim / nl);
+  const den = 1 + (dsc / nl) * (yld / freq);
+  if (den <= 0) return new CellError(ErrorType.NUM);
+  return num / den - c * (a / nl);
+};
+
+const solveOddBondYield = (
+  targetPrice: number,
+  priceAtYield: (y: number) => number | CellError
+): number | CellError => {
+  if (targetPrice <= 0) return new CellError(ErrorType.NUM);
+  const f = (y: number): number => {
+    const p = priceAtYield(y);
+    return typeof p === 'number' ? p - targetPrice : NaN;
+  };
+  let lo = 0;
+  let hi = 0.2;
+  let flo = f(lo);
+  let fhi = f(hi);
+  while (Number.isFinite(flo) && Number.isFinite(fhi) && flo * fhi > 0 && hi < 64) {
+    hi *= 2;
+    fhi = f(hi);
+  }
+  if (!Number.isFinite(flo) || !Number.isFinite(fhi) || flo * fhi > 0) {
+    return new CellError(ErrorType.NUM);
+  }
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    const fmid = f(mid);
+    if (!Number.isFinite(fmid)) return new CellError(ErrorType.NUM);
+    if (Math.abs(fmid) < 1e-10) return mid;
+    if (flo * fmid <= 0) {
+      hi = mid;
+      fhi = fmid;
+    } else {
+      lo = mid;
+      flo = fmid;
+    }
+  }
+  return (lo + hi) / 2;
+};
+
+const convertBahtText = (rawNum: number): string => {
+  if (!Number.isFinite(rawNum)) return '';
+  const digits = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+  const units = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน'];
+
+  const readUnderMillion = (numStr: string): string => {
+    const clean = numStr.replace(/^0+/, '') || '0';
+    if (clean === '0') return '';
+    let text = '';
+    const len = clean.length;
+    for (let i = 0; i < len; i++) {
+      const d = Number(clean[i]);
+      const pos = len - 1 - i;
+      if (d === 0) continue;
+      if (pos === 0 && d === 1 && len > 1) {
+        text += 'เอ็ด';
+      } else if (pos === 1 && d === 2) {
+        text += 'ยี่สิบ';
+      } else if (pos === 1 && d === 1) {
+        text += 'สิบ';
+      } else {
+        text += digits[d] + units[pos];
+      }
+    }
+    return text;
+  };
+
+  const readInteger = (intStr: string): string => {
+    if (intStr === '0' || /^0+$/.test(intStr)) return 'ศูนย์';
+    const groups: string[] = [];
+    for (let i = intStr.length; i > 0; i -= 6) {
+      groups.unshift(intStr.slice(Math.max(0, i - 6), i));
+    }
+    return groups
+      .map((grp, idx) => {
+        const part = readUnderMillion(grp);
+        if (!part && idx < groups.length - 1) return 'ล้าน';
+        return part + (idx < groups.length - 1 ? 'ล้าน' : '');
+      })
+      .join('');
+  };
+
+  const isNegative = rawNum < 0;
+  const rounded = Math.round(Math.abs(rawNum) * 100) / 100;
+  if (rounded === 0) return 'ศูนย์บาทถ้วน';
+  const [bahtPart, satangPart = '00'] = rounded.toFixed(2).split('.');
+  const bahtVal = Number(bahtPart);
+  const satangVal = Number(satangPart);
+
+  let result = '';
+  if (bahtVal > 0) {
+    result += readInteger(bahtPart) + 'บาท';
+  }
+  if (satangVal === 0) {
+    result += 'ถ้วน';
+  } else {
+    result += readInteger(String(satangVal)) + 'สตางค์';
+  }
+  return (isNegative ? 'ลบ' : '') + result;
+};
+
 // Forward declaration populated after HyperFormula.buildEmpty
 let hfInstance: HyperFormula;
 
@@ -977,6 +1664,29 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.STRING },
       ],
     },
+    MINVERSE: {
+      method: 'minverseFn',
+      arraySizeMethod: 'minverseArraySize',
+      arrayFunction: true,
+      parameters: [{ argumentType: FunctionArgumentType.RANGE }],
+    },
+    MDETERM: {
+      method: 'mdetermFn',
+      parameters: [{ argumentType: FunctionArgumentType.RANGE }],
+    },
+    AREAS: {
+      method: 'areasFn',
+      parameters: [{ argumentType: FunctionArgumentType.ANY }],
+      repeatLastArgs: 1,
+    },
+    ENCODEURL: {
+      method: 'encodeUrlFn',
+      parameters: [{ argumentType: FunctionArgumentType.STRING }],
+    },
+    BAHTTEXT: {
+      method: 'bahtTextFn',
+      parameters: [{ argumentType: FunctionArgumentType.NUMBER }],
+    },
 
     // --- Financial ---
     IRR: {
@@ -1006,6 +1716,40 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
       ],
     },
+    ACCRINTM: {
+      method: 'accrintmFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    AMORLINC: {
+      method: 'amorlincFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    AMORDEGRC: {
+      method: 'amordegrcFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
     DISC: {
       method: 'discFn',
       parameters: [
@@ -1025,6 +1769,103 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
       ],
     },
+    COUPDAYBS: {
+      method: 'coupdaybsFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    COUPDAYSNC: {
+      method: 'coupdaysncFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    COUPNCD: {
+      method: 'coupncdFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    COUPPCD: {
+      method: 'couppcdFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    COUPNUM: {
+      method: 'coupnumFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    DURATION: {
+      method: 'durationFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    MDURATION: {
+      method: 'mdurationFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    INTRATE: {
+      method: 'intrateFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    RECEIVED: {
+      method: 'receivedFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    YIELDDISC: {
+      method: 'yielddiscFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
     PRICEDISC: {
       method: 'pricediscFn',
       parameters: [
@@ -1032,6 +1873,136 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER },
         { argumentType: FunctionArgumentType.NUMBER },
         { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    PRICEMAT: {
+      method: 'pricematFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    YIELDMAT: {
+      method: 'yieldmatFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    PRICE: {
+      method: 'priceFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    YIELD: {
+      method: 'yieldFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ODDFPRICE: {
+      method: 'oddfPriceFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ODDFYIELD: {
+      method: 'oddfYieldFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ODDLPRICE: {
+      method: 'oddlPriceFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    ODDLYIELD: {
+      method: 'oddlYieldFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    TRIMRANGE: {
+      method: 'trimRangeFn',
+      arraySizeMethod: 'trimRangeArraySize',
+      arrayFunction: true,
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    'FORECAST.ETS': {
+      method: 'forecastEtsFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    'FORECAST.ETS.SEASONALITY': {
+      method: 'forecastEtsSeasonalityFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
       ],
     },
@@ -2951,6 +3922,666 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  // --- New Matrix, Reference, Text & Bond/Depreciation Implementations ---
+  minverseFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('MINVERSE'), (arg: SimpleRangeValue) => {
+      const mat = toNumericMatrix(arg);
+      if (mat instanceof CellError) return mat;
+      if (mat.length !== mat[0].length) return new CellError(ErrorType.VALUE);
+      const inv = computeInverseMatrix(mat);
+      if (!inv) return new CellError(ErrorType.NUM);
+      return SimpleRangeValue.onlyValues(inv as any[][]);
+    });
+  }
+
+  minverseArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, src.width), Math.max(1, src.height), false);
+  }
+
+  mdetermFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('MDETERM'), (arg: SimpleRangeValue) => {
+      const mat = toNumericMatrix(arg);
+      if (mat instanceof CellError) return mat;
+      if (mat.length !== mat[0].length) return new CellError(ErrorType.VALUE);
+      return computeDeterminant(mat);
+    });
+  }
+
+  areasFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('AREAS'), (...args: unknown[]) => {
+      if (args.length === 0) return new CellError(ErrorType.VALUE);
+      return args.length;
+    });
+  }
+
+  encodeUrlFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('ENCODEURL'), (text: string) => {
+      return encodeURIComponent(String(text ?? '')).replace(
+        /[!'()*]/g,
+        (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`
+      );
+    });
+  }
+
+  bahtTextFn(ast: any, state: any) {
+    return this.runFunction(ast.args, state, this.metadata('BAHTTEXT'), (num: number) => {
+      if (typeof num !== 'number' || !Number.isFinite(num)) return new CellError(ErrorType.VALUE);
+      return convertBahtText(num);
+    });
+  }
+
+  accrintmFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('ACCRINTM'),
+      (issue: number, settlement: number, rate: number, par = 1000, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (issue >= settlement || rate <= 0 || par <= 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        return par * rate * yearFracBasis(issue, settlement, b);
+      }
+    );
+  }
+
+  amorlincFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('AMORLINC'),
+      (
+        cost: number,
+        datePurchased: number,
+        firstPeriod: number,
+        salvage: number,
+        period: number,
+        rate: number,
+        basis = 0
+      ) => {
+        const b = Math.trunc(basis);
+        const per = Math.trunc(period);
+        if (cost < 0 || salvage < 0 || salvage > cost || rate <= 0 || per < 0 || datePurchased > firstPeriod || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const totalDepr = cost - salvage;
+        if (totalDepr <= 0) return 0;
+        const annual = cost * rate;
+        const firstFrac = yearFracBasis(datePurchased, firstPeriod, b);
+        const period0 = firstFrac > 0 ? Math.min(totalDepr, annual * firstFrac) : annual;
+        if (per === 0) return period0;
+        const remainingBefore = Math.max(0, totalDepr - period0 - (per - 1) * annual);
+        return Math.min(annual, remainingBefore);
+      }
+    );
+  }
+
+  amordegrcFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('AMORDEGRC'),
+      (
+        cost: number,
+        datePurchased: number,
+        firstPeriod: number,
+        salvage: number,
+        period: number,
+        rate: number,
+        basis = 0
+      ) => {
+        const b = Math.trunc(basis);
+        const per = Math.trunc(period);
+        if (cost < 0 || salvage < 0 || salvage > cost || rate <= 0 || per < 0 || datePurchased > firstPeriod || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const assetLife = 1 / rate;
+        const coeff = assetLife < 3 ? 1 : assetLife <= 4 ? 1.5 : assetLife <= 6 ? 2 : 2.5;
+        const deprRate = rate * coeff;
+        const firstFrac = yearFracBasis(datePurchased, firstPeriod, b);
+        let value = cost;
+        let depr = Math.round(firstFrac * deprRate * cost);
+        if (value - depr < salvage) depr = Math.max(0, Math.round(value - salvage));
+        if (per === 0) return depr;
+        value -= depr;
+        for (let p = 1; p <= per; p++) {
+          const remainingLife = Math.ceil(assetLife - firstFrac) - p + 1;
+          if (remainingLife <= 2) {
+            if (remainingLife <= 0) return 0;
+            depr = Math.round((value - salvage) / 2);
+            if (p === per) return Math.max(0, depr);
+          } else {
+            depr = Math.round(value * deprRate);
+            if (value - depr < salvage) depr = Math.max(0, Math.round(value - salvage));
+            if (p === per) return depr;
+          }
+          value -= depr;
+          if (value <= salvage) {
+            return p === per ? 0 : 0;
+          }
+        }
+        return 0;
+      }
+    );
+  }
+
+  coupdaybsFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('COUPDAYBS'),
+      (settlement: number, maturity: number, frequency: number, basis = 0) => {
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        return sched instanceof CellError ? sched : sched.coupDayBS;
+      }
+    );
+  }
+
+  coupdaysncFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('COUPDAYSNC'),
+      (settlement: number, maturity: number, frequency: number, basis = 0) => {
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        return sched instanceof CellError ? sched : sched.coupDaysNC;
+      }
+    );
+  }
+
+  coupncdFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('COUPNCD'),
+      (settlement: number, maturity: number, frequency: number, basis = 0) => {
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        return sched instanceof CellError ? sched : sched.ncd;
+      }
+    );
+  }
+
+  couppcdFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('COUPPCD'),
+      (settlement: number, maturity: number, frequency: number, basis = 0) => {
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        return sched instanceof CellError ? sched : sched.pcd;
+      }
+    );
+  }
+
+  coupnumFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('COUPNUM'),
+      (settlement: number, maturity: number, frequency: number, basis = 0) => {
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        return sched instanceof CellError ? sched : sched.coupNum;
+      }
+    );
+  }
+
+  intrateFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('INTRATE'),
+      (settlement: number, maturity: number, investment: number, redemption: number, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (settlement >= maturity || investment <= 0 || redemption <= 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const yf = yearFracBasis(settlement, maturity, b);
+        if (yf <= 0) return new CellError(ErrorType.NUM);
+        return (redemption - investment) / investment / yf;
+      }
+    );
+  }
+
+  receivedFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('RECEIVED'),
+      (settlement: number, maturity: number, investment: number, discount: number, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (settlement >= maturity || investment <= 0 || discount <= 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const denom = 1 - discount * yearFracBasis(settlement, maturity, b);
+        if (denom <= 0) return new CellError(ErrorType.NUM);
+        return investment / denom;
+      }
+    );
+  }
+
+  yielddiscFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('YIELDDISC'),
+      (settlement: number, maturity: number, pr: number, redemption: number, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (settlement >= maturity || pr <= 0 || redemption <= 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const yf = yearFracBasis(settlement, maturity, b);
+        if (yf <= 0) return new CellError(ErrorType.NUM);
+        return (redemption - pr) / pr / yf;
+      }
+    );
+  }
+
+  pricematFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('PRICEMAT'),
+      (settlement: number, maturity: number, issue: number, rate: number, yld: number, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (settlement >= maturity || issue >= maturity || rate < 0 || yld < 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const bDays = annualBasisLength(issue, maturity, b);
+        const dim = daysBetweenWithBasis(issue, maturity, b);
+        const dsm = daysBetweenWithBasis(settlement, maturity, b);
+        const a = Math.max(0, daysBetweenWithBasis(issue, settlement, b));
+        return (100 + (dim / bDays) * rate * 100) / (1 + (dsm / bDays) * yld) - (a / bDays) * rate * 100;
+      }
+    );
+  }
+
+  yieldmatFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('YIELDMAT'),
+      (settlement: number, maturity: number, issue: number, rate: number, pr: number, basis = 0) => {
+        const b = Math.trunc(basis);
+        if (settlement >= maturity || issue >= maturity || rate < 0 || pr <= 0 || b < 0 || b > 4) {
+          return new CellError(ErrorType.NUM);
+        }
+        const bDays = annualBasisLength(issue, maturity, b);
+        const dim = daysBetweenWithBasis(issue, maturity, b);
+        const dsm = daysBetweenWithBasis(settlement, maturity, b);
+        const a = Math.max(0, daysBetweenWithBasis(issue, settlement, b));
+        if (dsm <= 0) return new CellError(ErrorType.NUM);
+        return ((100 + (dim / bDays) * rate * 100) / (pr + (a / bDays) * rate * 100) - 1) * (bDays / dsm);
+      }
+    );
+  }
+
+  priceFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('PRICE'),
+      (
+        settlement: number,
+        maturity: number,
+        rate: number,
+        yld: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) => computeBondPrice(settlement, maturity, rate, yld, redemption, frequency, basis)
+    );
+  }
+
+  yieldFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('YIELD'),
+      (
+        settlement: number,
+        maturity: number,
+        rate: number,
+        pr: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) => {
+        if (rate < 0 || pr <= 0 || redemption <= 0) return new CellError(ErrorType.NUM);
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        if (sched instanceof CellError) return sched;
+        const freq = Math.trunc(frequency);
+        if (sched.coupNum === 1) {
+          const term1 = redemption / 100 + rate / freq;
+          const term2 = pr / 100 + (sched.coupDayBS / sched.coupDays) * (rate / freq);
+          if (term2 === 0 || sched.coupDaysNC === 0) return new CellError(ErrorType.NUM);
+          return ((term1 - term2) / term2) * ((freq * sched.coupDays) / sched.coupDaysNC);
+        }
+
+        const evalDiff = (y: number): number => {
+          const p = computeBondPrice(settlement, maturity, rate, y, redemption, freq, basis);
+          return typeof p === 'number' ? p - pr : NaN;
+        };
+
+        let y = rate > 0 ? rate : 0.05;
+        for (let iter = 0; iter < 100; iter++) {
+          const f = evalDiff(y);
+          if (!Number.isFinite(f)) break;
+          if (Math.abs(f) < 1e-9) return y;
+          const eps = 1e-6;
+          const f2 = evalDiff(y + eps);
+          const deriv = (f2 - f) / eps;
+          if (!Number.isFinite(deriv) || Math.abs(deriv) < 1e-12) break;
+          const next = y - f / deriv;
+          y = Math.max(0, Math.min(10, next));
+          if (Math.abs(next - y) < 1e-10 && Math.abs(evalDiff(y)) < 1e-7) return y;
+        }
+
+        // Bisection safeguard
+        let lo = 0;
+        let hi = 2;
+        let flo = evalDiff(lo);
+        let fhi = evalDiff(hi);
+        while (Number.isFinite(flo) && Number.isFinite(fhi) && flo * fhi > 0 && hi < 64) {
+          hi *= 2;
+          fhi = evalDiff(hi);
+        }
+        if (!Number.isFinite(flo) || !Number.isFinite(fhi) || flo * fhi > 0) {
+          return new CellError(ErrorType.NUM);
+        }
+        for (let iter = 0; iter < 100; iter++) {
+          const mid = (lo + hi) / 2;
+          const fmid = evalDiff(mid);
+          if (Math.abs(fmid) < 1e-9) return mid;
+          if (flo * fmid <= 0) {
+            hi = mid;
+            fhi = fmid;
+          } else {
+            lo = mid;
+            flo = fmid;
+          }
+        }
+        return (lo + hi) / 2;
+      }
+    );
+  }
+
+  oddfPriceFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('ODDFPRICE'),
+      (
+        settlement: number,
+        maturity: number,
+        issue: number,
+        firstCoupon: number,
+        rate: number,
+        yld: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) => computeOddFirstPrice(settlement, maturity, issue, firstCoupon, rate, yld, redemption, frequency, basis)
+    );
+  }
+
+  oddfYieldFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('ODDFYIELD'),
+      (
+        settlement: number,
+        maturity: number,
+        issue: number,
+        firstCoupon: number,
+        rate: number,
+        pr: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) =>
+        solveOddBondYield(pr, (y) =>
+          computeOddFirstPrice(settlement, maturity, issue, firstCoupon, rate, y, redemption, frequency, basis)
+        )
+    );
+  }
+
+  oddlPriceFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('ODDLPRICE'),
+      (
+        settlement: number,
+        maturity: number,
+        lastInterest: number,
+        rate: number,
+        yld: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) => computeOddLastPrice(settlement, maturity, lastInterest, rate, yld, redemption, frequency, basis)
+    );
+  }
+
+  oddlYieldFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('ODDLYIELD'),
+      (
+        settlement: number,
+        maturity: number,
+        lastInterest: number,
+        rate: number,
+        pr: number,
+        redemption: number,
+        frequency: number,
+        basis = 0
+      ) => {
+        const freq = Math.trunc(frequency);
+        const b = Math.trunc(basis);
+        if (
+          ![1, 2, 4].includes(freq) ||
+          b < 0 ||
+          b > 4 ||
+          rate < 0 ||
+          pr <= 0 ||
+          redemption <= 0 ||
+          !(lastInterest < settlement && settlement < maturity)
+        ) {
+          return new CellError(ErrorType.NUM);
+        }
+        const li = parseSerialYMD(lastInterest);
+        if (!li) return new CellError(ErrorType.NUM);
+        const stepMonths = 12 / freq;
+        const isLiEom = li.day === daysInMonthCal(li.year, li.month);
+        const nextReg = addMonthsEom(li.year, li.month, li.day, stepMonths, isLiEom).serial;
+        const regLen = Math.max(1, daysBetweenWithBasis(lastInterest, nextReg, b));
+        const nl = b === 0 || b === 4 ? 360 / freq : b === 3 ? 365 / freq : regLen;
+        const dsc = Math.max(0, daysBetweenWithBasis(settlement, maturity, b));
+        const a = Math.max(0, daysBetweenWithBasis(lastInterest, settlement, b));
+        const dim = Math.max(0, daysBetweenWithBasis(lastInterest, maturity, b));
+        const c = (100 * rate) / freq;
+        const denom = pr + c * (a / nl);
+        if (denom <= 0 || dsc <= 0) return new CellError(ErrorType.NUM);
+        return ((redemption + c * (dim / nl) - denom) / denom) * ((freq * nl) / dsc);
+      }
+    );
+  }
+
+  trimRangeFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('TRIMRANGE'),
+      (range: SimpleRangeValue, trimRows = 3, trimCols = 3) => {
+        const rMode = Math.trunc(trimRows);
+        const cMode = Math.trunc(trimCols);
+        if (rMode < 0 || rMode > 3 || cMode < 0 || cMode > 3) {
+          return new CellError(ErrorType.VALUE);
+        }
+        const m = toMatrixValues(range);
+        if (m.length === 0) return '' as any;
+        const isBlank = (v: unknown) =>
+          v === null || v === undefined || v === '' || typeof v === 'symbol';
+        const rowBlank = (row: unknown[]) => row.every(isBlank);
+        const numRows = m.length;
+        const numCols = Math.max(1, m[0]?.length || 1);
+        const colBlank = (c: number) => m.every((row) => isBlank(row[c]));
+
+        let top = 0;
+        let bottom = numRows - 1;
+        let left = 0;
+        let right = numCols - 1;
+
+        if (rMode === 1 || rMode === 3) {
+          while (top <= bottom && rowBlank(m[top])) top++;
+        }
+        if (rMode === 2 || rMode === 3) {
+          while (bottom >= top && rowBlank(m[bottom])) bottom--;
+        }
+        if (cMode === 1 || cMode === 3) {
+          while (left <= right && colBlank(left)) left++;
+        }
+        if (cMode === 2 || cMode === 3) {
+          while (right >= left && colBlank(right)) right--;
+        }
+        if (top > bottom || left > right) return '' as any;
+
+        const out: any[][] = [];
+        for (let r = top; r <= bottom; r++) {
+          out.push(m[r].slice(left, right + 1) as any[]);
+        }
+        if (out.length === 1 && out[0].length === 1) return out[0][0] as any;
+        return SimpleRangeValue.onlyValues(out);
+      }
+    );
+  }
+
+  trimRangeArraySize(ast: any, state: any) {
+    const src = ast?.args?.[0] ? this.arraySizeForAst(ast.args[0], state) : ArraySize.scalar();
+    return new ArraySize(Math.max(1, src.width), Math.max(1, src.height), false);
+  }
+
+  forecastEtsFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('FORECAST.ETS'),
+      (
+        targetDate: number,
+        valuesRange: SimpleRangeValue,
+        timelineRange: SimpleRangeValue,
+        seasonality = 1,
+        dataCompletion = 1,
+        aggregation = 1
+      ) => {
+        const vals = toMatrixValues(valuesRange).flat();
+        const timesRaw = toMatrixValues(timelineRange).flat();
+        const prep = prepareEtsSeries(vals, timesRaw, dataCompletion, aggregation);
+        if (prep instanceof CellError) return prep;
+        const { times, values, step } = prep;
+        const horizon = (targetDate - times[times.length - 1]) / step;
+        if (!Number.isFinite(horizon) || horizon < 0) return new CellError(ErrorType.NUM);
+        const sParam = Math.trunc(seasonality);
+        if (sParam < 0) return new CellError(ErrorType.NUM);
+        const period = sParam === 1 ? detectEtsSeasonality(values) : sParam;
+        return fitAndForecastEts(values, horizon, period);
+      }
+    );
+  }
+
+  forecastEtsSeasonalityFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('FORECAST.ETS.SEASONALITY'),
+      (
+        valuesRange: SimpleRangeValue,
+        timelineRange: SimpleRangeValue,
+        dataCompletion = 1,
+        aggregation = 1
+      ) => {
+        const vals = toMatrixValues(valuesRange).flat();
+        const timesRaw = toMatrixValues(timelineRange).flat();
+        const prep = prepareEtsSeries(vals, timesRaw, dataCompletion, aggregation);
+        if (prep instanceof CellError) return prep;
+        return detectEtsSeasonality(prep.values);
+      }
+    );
+  }
+
+  durationFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('DURATION'),
+      (
+        settlement: number,
+        maturity: number,
+        coupon: number,
+        yld: number,
+        frequency: number,
+        basis = 0
+      ) => {
+        if (coupon < 0 || yld < 0) return new CellError(ErrorType.NUM);
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        if (sched instanceof CellError) return sched;
+        const freq = Math.trunc(frequency);
+        const { coupNum: n, coupDays: e, coupDaysNC: dsc } = sched;
+        const yFactor = 1 + yld / freq;
+        const c = (100 * coupon) / freq;
+        let pvTotal = 0;
+        let weighted = 0;
+        for (let k = 1; k <= n; k++) {
+          const tPeriods = k - 1 + dsc / e;
+          const cashFlow = k === n ? c + 100 : c;
+          const pv = cashFlow / Math.pow(yFactor, tPeriods);
+          pvTotal += pv;
+          weighted += (tPeriods / freq) * pv;
+        }
+        return pvTotal > 0 ? weighted / pvTotal : new CellError(ErrorType.NUM);
+      }
+    );
+  }
+
+  mdurationFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('MDURATION'),
+      (
+        settlement: number,
+        maturity: number,
+        coupon: number,
+        yld: number,
+        frequency: number,
+        basis = 0
+      ) => {
+        if (coupon < 0 || yld < 0) return new CellError(ErrorType.NUM);
+        const sched = computeCouponSchedule(settlement, maturity, frequency, basis);
+        if (sched instanceof CellError) return sched;
+        const freq = Math.trunc(frequency);
+        const { coupNum: n, coupDays: e, coupDaysNC: dsc } = sched;
+        const yFactor = 1 + yld / freq;
+        const c = (100 * coupon) / freq;
+        let pvTotal = 0;
+        let weighted = 0;
+        for (let k = 1; k <= n; k++) {
+          const tPeriods = k - 1 + dsc / e;
+          const cashFlow = k === n ? c + 100 : c;
+          const pv = cashFlow / Math.pow(yFactor, tPeriods);
+          pvTotal += pv;
+          weighted += (tPeriods / freq) * pv;
+        }
+        if (pvTotal <= 0) return new CellError(ErrorType.NUM);
+        return weighted / pvTotal / yFactor;
+      }
+    );
+  }
+
   // --- Database Implementations ---
   dbFn(ast: any, state: any) {
     const fnName = String(ast?.procedureName || 'DSUM').toUpperCase();
@@ -3541,7 +5172,7 @@ export const preprocessModernExcelFormulas = (
     );
   }
 
-  const quickPattern = /\b(LET|LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|OFFSET|GROUPBY|PIVOTBY)\b/i;
+  const quickPattern = /\b(LET|LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|OFFSET|GROUPBY|PIVOTBY|AREAS)\b/i;
   const hasNamedLambda = namedLambdasMap.size > 0;
   if (!quickPattern.test(working) && !hasNamedLambda) {
     return working;
@@ -3848,6 +5479,17 @@ export const preprocessModernExcelFormulas = (
               out += `${fnUpper}(${processedArgs.join(',')})`;
               i = closeIdx + 1;
               continue;
+            }
+
+            // 11. AREAS((A1:B2, C3:D4)) union normalization -> AREAS(A1:B2, C3:D4)
+            if (fnUpper === 'AREAS' && rawArgs.length === 1) {
+              const innerTrim = rawArgs[0].trim();
+              if (innerTrim.startsWith('(') && innerTrim.endsWith(')')) {
+                const unionParts = splitTopLevelArgs(innerTrim.slice(1, -1));
+                out += `AREAS(${unionParts.join(',')})`;
+                i = closeIdx + 1;
+                continue;
+              }
             }
           }
         }
@@ -4253,7 +5895,7 @@ const formatHFScalarValue = (val: unknown): string => {
 };
 
 const DYNAMIC_ARRAY_TRIGGER_RE =
-  /\b(UNIQUE|FILTER|SORT|SORTBY|SEQUENCE|RANDARRAY|VSTACK|HSTACK|TAKE|DROP|CHOOSEROWS|CHOOSECOLS|EXPAND|TOCOL|TOROW|WRAPROWS|WRAPCOLS|TEXTSPLIT|GROUPBY|PIVOTBY|TREND|GROWTH|LINEST|LOGEST|FREQUENCY|REGEXEXTRACT|MODE\.MULT|MAP|SCAN|BYROW|BYCOL|MAKEARRAY|MUNIT)\s*\(/i;
+  /\b(UNIQUE|FILTER|SORT|SORTBY|SEQUENCE|RANDARRAY|VSTACK|HSTACK|TAKE|DROP|CHOOSEROWS|CHOOSECOLS|EXPAND|TOCOL|TOROW|WRAPROWS|WRAPCOLS|TEXTSPLIT|GROUPBY|PIVOTBY|TREND|GROWTH|LINEST|LOGEST|FREQUENCY|REGEXEXTRACT|MODE\.MULT|MAP|SCAN|BYROW|BYCOL|MAKEARRAY|MUNIT|MINVERSE|TRIMRANGE)\s*\(/i;
 
 const isDynamicOrInlineArrayFormula = (raw: string): boolean => {
   if (!raw.startsWith('=')) return false;

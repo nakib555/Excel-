@@ -63,6 +63,7 @@ import {
   Activity,
   CopyMinus,
   SplitSquareHorizontal,
+  Layers,
   Snowflake,
   FunctionSquare,
   ArrowDown,
@@ -90,6 +91,8 @@ import {
   Ban,
   AlertCircle,
   Calculator,
+  Zap,
+  Target,
 } from 'lucide-react';
 import { TabProps, SmartDropdown, Tooltip } from './shared';
 import { cn, formatZoomPercent, stepZoom, ZOOM_MIN_PCT, ZOOM_MAX_PCT, ZOOM_STEP_PCT } from '../utils';
@@ -250,6 +253,13 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onErrorChecking,
     onRecalculateWorkbook,
     hasAuditHighlight = false,
+    onFlashFill,
+    onOpenGoalSeek,
+    onOpenScenarios,
+    scenariosCount = 0,
+    onToggleWatchWindow,
+    isWatchWindowOpen = false,
+    watchCount = 0,
   } = props;
 
   const { theme, setTheme } = useTheme();
@@ -435,19 +445,21 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        data-theme-preview="true"
-                        className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 relative overflow-hidden"
-                        style={{
-                          backgroundColor: opt.preview.surface,
-                          borderColor: opt.preview.accent,
-                          color: opt.preview.accent,
-                        }}
-                      >
-                        {renderThemeIcon(opt.id, 13)}
+                      <span className="inline-flex items-center gap-1.5 shrink-0">
                         <span
                           data-theme-preview="true"
-                          className="absolute bottom-0 right-0 w-2 h-2 rounded-tl"
+                          className="w-7 h-7 rounded-lg border flex items-center justify-center shrink-0"
+                          style={{
+                            backgroundColor: opt.preview.surface,
+                            borderColor: opt.preview.accent,
+                            color: opt.preview.accent,
+                          }}
+                        >
+                          {renderThemeIcon(opt.id, 13)}
+                        </span>
+                        <span
+                          data-theme-preview="true"
+                          className="w-2 h-2 rounded-full shrink-0 border border-black/15"
                           style={{ backgroundColor: opt.preview.secondary }}
                         />
                       </span>
@@ -895,6 +907,19 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                 <Calculator size={14} className="text-indigo-600" />
                 <span>Evaluate Formula</span>
               </ToolIconBtn>
+              <ToolIconBtn
+                onClick={onToggleWatchWindow}
+                active={isWatchWindowOpen}
+                title="Monitor Formula Cells Across Worksheets (Watch Window)"
+              >
+                <Eye size={14} className="text-teal-600" />
+                <span>Watch Window</span>
+                {watchCount > 0 && (
+                  <span className="px-1 rounded text-[10px] font-mono bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]">
+                    {watchCount}
+                  </span>
+                )}
+              </ToolIconBtn>
 
               <StripDivider />
 
@@ -1003,6 +1028,23 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
 
               <StripDivider />
 
+              <ToolIconBtn onClick={onFlashFill} title="Flash Fill Column from Adjacent Pattern (Ctrl+E)">
+                <Zap size={14} className="text-violet-600" />
+                <span>Flash Fill</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onOpenGoalSeek} title="Goal Seek (What-If Analysis)">
+                <Target size={14} className="text-emerald-600" />
+                <span>Goal Seek</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onOpenScenarios} title="Scenario Snapshots (Compare What-If Cases)">
+                <Layers size={14} className="text-indigo-600" />
+                <span>Scenarios</span>
+                {scenariosCount > 0 && (
+                  <span className="px-1 rounded text-[10px] font-mono bg-[var(--lt-accent-soft)] text-[var(--lt-accent-text)]">
+                    {scenariosCount}
+                  </span>
+                )}
+              </ToolIconBtn>
               <ToolIconBtn onClick={onRemoveDuplicates} title="Remove Duplicate Rows in Selection">
                 <CopyMinus size={14} className="text-blue-600" />
                 <span>Deduplicate</span>

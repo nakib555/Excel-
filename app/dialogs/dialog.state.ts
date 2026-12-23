@@ -16,6 +16,9 @@ export const useDialogState = () => {
   const [showNameManager, setShowNameManager] = useState(false);
   const [nameManagerCreateMode, setNameManagerCreateMode] = useState(false);
   const [showEvaluateFormula, setShowEvaluateFormula] = useState(false);
+  const [showGoalSeek, setShowGoalSeek] = useState(false);
+  const [showScenarios, setShowScenarios] = useState(false);
+  const [showWatchWindow, setShowWatchWindow] = useState(false);
 
   const handleOpenFormatDialog = (tab?: string) => { 
       setFormatDialogTab(tab || 'Number'); 
@@ -36,6 +39,9 @@ export const useDialogState = () => {
     showNameManager, setShowNameManager,
     nameManagerCreateMode, setNameManagerCreateMode,
     showEvaluateFormula, setShowEvaluateFormula,
+    showGoalSeek, setShowGoalSeek,
+    showScenarios, setShowScenarios,
+    showWatchWindow, setShowWatchWindow,
     handleOpenFormatDialog
   };
 };

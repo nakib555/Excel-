@@ -254,3 +254,19 @@ export type GridSize = {
   rows: number;
   cols: number;
 };
+
+export interface WatchEntry {
+  id: string;
+  sheetId: string;
+  cellId: CellId;
+}
+
+export interface ScenarioSnapshot {
+  id: string;
+  sheetId: string;
+  name: string;
+  note?: string;
+  values: Record<CellId, string>;
+  resultCells: CellId[];
+  updatedAt: number;
+}

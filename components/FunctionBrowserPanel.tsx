@@ -83,7 +83,7 @@ export const FunctionBrowserPanel: React.FC<FunctionBrowserPanelProps> = memo(({
   onSelectFunction,
   layout = 'split',
   maxHeightClass = 'max-h-[260px]',
-  searchPlaceholder = `Search ${FUNCTION_NAMES.length}+ Excel functions (SUM, XLOOKUP, TEXTSPLIT, DSUM...)`,
+  searchPlaceholder = `Search ${FUNCTION_NAMES.length}+ Lattice functions (SUM, XLOOKUP, TRIMRANGE, FORECAST.ETS...)`,
   autoFocusSearch = false,
   className,
 }) => {
