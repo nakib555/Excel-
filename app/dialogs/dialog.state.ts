@@ -1,6 +1,6 @@
 
 import { useState } from 'react';
-import { ValidationRule } from '../../types';
+import { ConditionalFormatRuleType, ValidationRule } from '../../types';
 
 export const useDialogState = () => {
   const [showMobileResize, setShowMobileResize] = useState(false);
@@ -19,6 +19,14 @@ export const useDialogState = () => {
   const [showGoalSeek, setShowGoalSeek] = useState(false);
   const [showScenarios, setShowScenarios] = useState(false);
   const [showWatchWindow, setShowWatchWindow] = useState(false);
+  const [cfDialogState, setCfDialogState] = useState<{
+    open: boolean;
+    mode: 'manage' | 'new';
+    initialRuleType?: ConditionalFormatRuleType;
+  }>({ open: false, mode: 'manage' });
+  const [showPivotBuilder, setShowPivotBuilder] = useState(false);
+  const [showSubtotalDialog, setShowSubtotalDialog] = useState(false);
+  const [showTextToColumns, setShowTextToColumns] = useState(false);
 
   const handleOpenFormatDialog = (tab?: string) => { 
       setFormatDialogTab(tab || 'Number'); 
@@ -42,6 +50,10 @@ export const useDialogState = () => {
     showGoalSeek, setShowGoalSeek,
     showScenarios, setShowScenarios,
     showWatchWindow, setShowWatchWindow,
+    cfDialogState, setCfDialogState,
+    showPivotBuilder, setShowPivotBuilder,
+    showSubtotalDialog, setShowSubtotalDialog,
+    showTextToColumns, setShowTextToColumns,
     handleOpenFormatDialog
   };
 };

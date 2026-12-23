@@ -7,11 +7,11 @@ import RecommendedPivots from './RecommendedPivots';
 import Table from './Table';
 import Forms from '../Forms/Forms';
 
-const TablesGroup: React.FC<TabProps> = ({ onInsertTable }) => {
+const TablesGroup: React.FC<TabProps> = ({ onInsertTable, onOpenPivotBuilder }) => {
   return (
     <RibbonGroup label="Tables">
-        <PivotTable />
-        <RecommendedPivots />
+        <PivotTable onOpenPivotBuilder={onOpenPivotBuilder} />
+        <RecommendedPivots onOpenPivotBuilder={onOpenPivotBuilder} />
         <Table onInsertTable={onInsertTable} />
         <Forms />
     </RibbonGroup>

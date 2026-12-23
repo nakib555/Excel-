@@ -1,13 +1,21 @@
 
 import React, { useCallback, useRef } from 'react';
-import { Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType, MergeType, MergeExecutionOptions } from '../../types';
+import {
+    Sheet, CellData, CellStyle, ValidationRule, CellId, ColumnFilterCriteria, SheetChart, SheetChartType, SparklineType, MergeType, MergeExecutionOptions,
+    ConditionalFormatRule, ConditionalFormatRuleType, ConditionalFormatIconStyle, PivotAggregationType, PivotSummaryMeta, Table
+} from '../../types';
 import { 
     validateCellValue, parseCellId, getCellId, adjustFormulaReferences, getRange, checkIntersect, getStyleId, calculateRotatedDimensions, numToChar, charToNum,
     updateCellInHF, getCellValueFromHF, extractDependencies, computeFilteredHiddenRows, resolveChartRangeBounds, extractChartDataset,
     renameSheetInHF, deleteSheetInHF, syncWorkbookToHyperFormula, recalculateSheetWithSpills, isValidCellOrRangeRef, formatSelectionReference, sanitizeTabColor,
     resolveMergeMasterId, expandBoundsWithMerges, computeAutoFillPatches, AutoFillMode,
     countDiscardableMergeCells, applyMergeToSheet, isCellLockedOnProtectedSheet,
-    computeFlashFillPatches
+    computeFlashFillPatches,
+    CF_STYLE_PRESETS, evaluateSheetConditionalFormats, clearCFRulesForScope,
+    extractSourceDataset, buildCrossTabPivot,
+    buildSubtotalPlan, buildRemoveSubtotalsPlan,
+    computeTextToColumnsPatches, TextToColumnsConfig,
+    getEffectiveHiddenRows, setSheetContextForEvaluator
 } from '../../utils';
 import { DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
 
@@ -55,12 +63,13 @@ interface UseCellHandlersProps {
     onNotify?: (message: string, variant?: 'info' | 'success' | 'warning' | 'error') => void;
     onConfirm?: (opts: { title: string; message: string; confirmLabel?: string; destructive?: boolean }) => Promise<boolean>;
     onPrompt?: (opts: { title: string; label?: string; defaultValue?: string; placeholder?: string; confirmLabel?: string }) => Promise<string | null>;
+    onOpenCFDialog?: (mode: 'manage' | 'new', ruleType?: ConditionalFormatRuleType) => void;
     isWorkbookProtected?: boolean;
 }
 
 export const useCellHandlers = ({ 
     sheets, setSheets, activeSheetId, activeSheetName, validations, activeCell, selectionRange, cells, setActiveSheetId, gridSize,
-    onNotify, onConfirm, onPrompt, isWorkbookProtected = false
+    onNotify, onConfirm, onPrompt, onOpenCFDialog, isWorkbookProtected = false
 }: UseCellHandlersProps) => {
     const sheetsRef = useRef<Sheet[]>(sheets || []);
     sheetsRef.current = sheets || [];
@@ -1193,75 +1202,187 @@ export const useCellHandlers = ({
     }, [activeCell, selectionRange, activeSheetId, setSheets]);
 
     const handleClearRules = useCallback((scope: 'selection' | 'sheet') => {
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
-            const nextCells = { ...sheet.cells };
-            const targets = scope === 'selection' 
-                ? (selectionRange || (activeCell ? [activeCell] : []))
-                : Object.keys(sheet.cells);
-
-            targets.forEach(id => {
-                if (nextCells[id]) {
-                    const { styleId, ...rest } = nextCells[id];
-                    nextCells[id] = rest as CellData;
-                }
-            });
-            return { ...sheet, cells: nextCells };
+            const nextRules = clearCFRulesForScope(sheet.conditionalFormats, scope, targets);
+            return { ...sheet, conditionalFormats: nextRules };
         }));
-    }, [activeCell, selectionRange, activeSheetId, setSheets]);
+        onNotify?.(
+            scope === 'sheet'
+                ? 'Cleared all conditional formatting rules on this sheet.'
+                : 'Cleared conditional formatting rules for selected cells.',
+            'info'
+        );
+    }, [activeCell, selectionRange, activeSheetId, setSheets, onNotify]);
+
+    const handleSaveCFRules = useCallback((nextRules: ConditionalFormatRule[]) => {
+        setSheets(prev => prev.map(sheet => (
+            sheet.id === activeSheetId ? { ...sheet, conditionalFormats: nextRules } : sheet
+        )));
+        onNotify?.(`Updated conditional formatting rules (${nextRules.length} active).`, 'success');
+    }, [activeSheetId, setSheets, onNotify]);
 
     const handleApplyCFRule = useCallback((ruleType: string, customVal?: any) => {
-        const targets = selectionRange || (activeCell ? [activeCell] : []);
-        if (!targets.length) return;
+        const targets = selectionRange && selectionRange.length > 0
+            ? selectionRange
+            : (activeCell ? [activeCell] : []);
+        if (!targets.length) {
+            onNotify?.('Select a cell or range before adding conditional formatting.', 'info');
+            return;
+        }
 
-        setSheets(prev => prev.map(sheet => {
-            if (sheet.id !== activeSheetId) return sheet;
-            const nextCells = { ...sheet.cells };
-            let registry = { ...sheet.styles };
+        const MODAL_THRESHOLD_TYPES = new Set([
+            'greaterThan',
+            'lessThan',
+            'between',
+            'equal',
+            'containsText',
+            'dateOccurring',
+        ]);
 
-            let cfStyle: CellStyle = {};
-            if (ruleType === 'greaterThan' || ruleType === 'highlight-red') {
-                cfStyle = { bg: '#fee2e2', color: '#991b1b', bold: true };
-            } else if (ruleType === 'lessThan' || ruleType === 'highlight-green') {
-                cfStyle = { bg: '#dcfce7', color: '#166534', bold: true };
-            } else if (ruleType === 'between' || ruleType === 'highlight-yellow') {
-                cfStyle = { bg: '#fef9c3', color: '#854d0e' };
-            } else if (ruleType === 'equal' || ruleType === 'duplicate') {
-                cfStyle = { bg: '#e0e7ff', color: '#3730a3', bold: true };
-            } else if (ruleType === 'databar') {
-                const barTintMap: Record<string, { bg: string; color: string }> = {
-                    '#107c41': { bg: '#dcfce7', color: '#0f5e32' },
-                    '#2563eb': { bg: '#dbeafe', color: '#1e40af' },
-                    '#10b981': { bg: '#d1fae5', color: '#065f46' },
-                    '#ef4444': { bg: '#fee2e2', color: '#991b1b' },
-                    '#f59e0b': { bg: '#fef3c7', color: '#92400e' },
-                    '#06b6d4': { bg: '#cffafe', color: '#155e75' },
-                    '#8b5cf6': { bg: '#ede9fe', color: '#5b21b6' },
-                };
-                const picked = typeof customVal === 'string' ? barTintMap[customVal.toLowerCase()] : undefined;
-                cfStyle = picked || { bg: '#e0f2fe', color: '#0369a1' };
-            } else if (ruleType === 'colorscale') {
-                const pickedBg = Array.isArray(customVal) && customVal[0] && customVal[0] !== '#ffffff'
-                    ? customVal[0]
-                    : Array.isArray(customVal) && customVal[1] && customVal[1] !== '#ffffff'
-                    ? customVal[1]
-                    : '#ecfdf5';
-                cfStyle = { bg: pickedBg, color: '#0f172a' };
+        if (MODAL_THRESHOLD_TYPES.has(ruleType) && customVal === undefined && onOpenCFDialog) {
+            onOpenCFDialog('new', ruleType as ConditionalFormatRuleType);
+            return;
+        }
+
+        const formattedRef = formatSelectionReference(targets, activeCell || targets[0]);
+        const rangeStr = targets.length === 1
+            ? targets[0]
+            : formattedRef.includes(':')
+            ? formattedRef
+            : targets.join(', ');
+
+        const id = `cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        let newRule: ConditionalFormatRule;
+
+        if (ruleType === 'databar') {
+            const barColor =
+                typeof customVal === 'string' && customVal.startsWith('#')
+                    ? customVal
+                    : typeof customVal === 'object' && customVal !== null && typeof customVal.color === 'string'
+                    ? customVal.color
+                    : '#2563eb';
+            const barGradient =
+                typeof customVal === 'object' && customVal !== null && typeof customVal.gradient === 'boolean'
+                    ? customVal.gradient
+                    : true;
+            newRule = {
+                id,
+                range: rangeStr,
+                type: 'databar',
+                enabled: true,
+                priority: 1,
+                barColor,
+                barGradient,
+            };
+        } else if (ruleType === 'colorscale') {
+            let stops: string[] = ['#22c55e', '#facc15', '#ef4444'];
+            if (Array.isArray(customVal) && customVal.length >= 2) {
+                const rawStops = customVal.filter((c: unknown): c is string => typeof c === 'string' && c.startsWith('#'));
+                const nonWhite = rawStops.filter((c) => c.toLowerCase() !== '#ffffff');
+                if (nonWhite.length >= 3) {
+                    stops = [nonWhite[0], nonWhite[1], nonWhite[2]];
+                } else if (nonWhite.length === 2) {
+                    stops = [nonWhite[0], nonWhite[1]];
+                } else if (rawStops.length >= 2) {
+                    stops = [rawStops[0], rawStops[1]];
+                }
             }
+            newRule = {
+                id,
+                range: rangeStr,
+                type: 'colorscale',
+                enabled: true,
+                priority: 1,
+                scaleColors: stops,
+            };
+        } else if (ruleType === 'iconset') {
+            const validIconStyles: ConditionalFormatIconStyle[] = ['arrows', 'trafficLights', 'stars', 'signalDots'];
+            const iconStyle: ConditionalFormatIconStyle = validIconStyles.includes(customVal)
+                ? customVal
+                : 'arrows';
+            newRule = {
+                id,
+                range: rangeStr,
+                type: 'iconset',
+                enabled: true,
+                priority: 1,
+                iconStyle,
+            };
+        } else if (ruleType === 'topN' || ruleType === 'topPercent' || ruleType === 'bottomN' || ruleType === 'bottomPercent') {
+            const isBottom = ruleType.startsWith('bottom');
+            newRule = {
+                id,
+                range: rangeStr,
+                type: ruleType as ConditionalFormatRuleType,
+                enabled: true,
+                priority: 1,
+                rank: typeof customVal === 'number' && customVal > 0 ? customVal : 10,
+                style: CF_STYLE_PRESETS[isBottom ? 0 : 1].style,
+            };
+        } else if (ruleType === 'aboveAverage' || ruleType === 'belowAverage') {
+            newRule = {
+                id,
+                range: rangeStr,
+                type: ruleType as ConditionalFormatRuleType,
+                enabled: true,
+                priority: 1,
+                style: CF_STYLE_PRESETS[ruleType === 'aboveAverage' ? 1 : 2].style,
+            };
+        } else if (ruleType === 'duplicate' || ruleType === 'unique') {
+            newRule = {
+                id,
+                range: rangeStr,
+                type: ruleType as ConditionalFormatRuleType,
+                enabled: true,
+                priority: 1,
+                style: CF_STYLE_PRESETS[ruleType === 'duplicate' ? 0 : 3].style,
+            };
+        } else {
+            const stylePresetIndex =
+                ruleType === 'lessThan' || ruleType === 'highlight-green'
+                    ? 1
+                    : ruleType === 'between' || ruleType === 'highlight-yellow'
+                    ? 2
+                    : ruleType === 'equal'
+                    ? 4
+                    : 0;
+            const resolvedType: ConditionalFormatRuleType =
+                ruleType === 'highlight-red'
+                    ? 'greaterThan'
+                    : ruleType === 'highlight-green'
+                    ? 'lessThan'
+                    : ruleType === 'highlight-yellow'
+                    ? 'between'
+                    : (ruleType as ConditionalFormatRuleType);
+            newRule = {
+                id,
+                range: rangeStr,
+                type: resolvedType,
+                enabled: true,
+                priority: 1,
+                value1: customVal !== undefined ? String(customVal) : '0',
+                ...(resolvedType === 'between' ? { value2: '100' } : {}),
+                style: CF_STYLE_PRESETS[stylePresetIndex].style,
+            };
+        }
 
-            const { id: newStyleId, registry: updatedReg } = getStyleId(registry, cfStyle);
-            registry = updatedReg;
-
-            targets.forEach(id => {
-                nextCells[id] = {
-                    ...(nextCells[id] || { id, raw: '', value: '' }),
-                    styleId: newStyleId
-                };
-            });
-
-            return { ...sheet, cells: nextCells, styles: registry };
-        }));
-    }, [activeCell, selectionRange, activeSheetId, setSheets]);
+        setSheets(prev => prev.map(sheet => (
+            sheet.id === activeSheetId
+                ? {
+                    ...sheet,
+                    conditionalFormats: [newRule, ...(sheet.conditionalFormats || [])].map((r, idx) => ({
+                        ...r,
+                        priority: idx + 1,
+                    })),
+                }
+                : sheet
+        )));
+        onNotify?.(`Applied conditional formatting rule to ${rangeStr}.`, 'success');
+    }, [activeCell, selectionRange, activeSheetId, setSheets, onOpenCFDialog, onNotify]);
 
     const handleInsertCheckbox = useCallback(() => {
         const targets = selectionRange && selectionRange.length > 0
@@ -1335,6 +1456,11 @@ export const useCellHandlers = ({
     }, [activeCell, cells, activeSheetId, setSheets, onPrompt, onNotify]);
 
     const handleSelectSpecial = useCallback((type: 'formulas' | 'comments' | 'constants' | 'validation' | 'conditional' | 'blanks' | 'errors') => {
+        const currentSheet = sheetsRef.current.find(s => s.id === activeSheetId);
+        const evaluatedCF = type === 'conditional'
+            ? evaluateSheetConditionalFormats(cells, currentSheet?.conditionalFormats)
+            : {};
+        const cfMatchedSet = new Set(Object.keys(evaluatedCF));
         const matchedIds: string[] = [];
 
         if (type === 'validation') {
@@ -1353,9 +1479,14 @@ export const useCellHandlers = ({
                 if (type === 'formulas' && cell.raw?.startsWith('=')) matchedIds.push(cell.id);
                 else if (type === 'comments' && cell.comment) matchedIds.push(cell.id);
                 else if (type === 'constants' && cell.raw && !cell.raw.startsWith('=')) matchedIds.push(cell.id);
-                else if (type === 'conditional' && cell.styleId) matchedIds.push(cell.id);
+                else if (type === 'conditional' && (cfMatchedSet.has(cell.id) || cell.styleId)) matchedIds.push(cell.id);
                 else if (type === 'errors' && /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|SPILL!|CALC!|ERR)/i.test(valStr)) matchedIds.push(cell.id);
             });
+            if (type === 'conditional') {
+                cfMatchedSet.forEach(cid => {
+                    if (!cells[cid]) matchedIds.push(cid);
+                });
+            }
         }
 
         if (matchedIds.length === 0) {
@@ -1365,7 +1496,7 @@ export const useCellHandlers = ({
 
         handleBatchSelection(matchedIds);
         onNotify?.(`Selected ${matchedIds.length} ${type} cell${matchedIds.length === 1 ? '' : 's'}.`, 'info');
-    }, [cells, validations, selectionRange, gridSize, handleBatchSelection, onNotify]);
+    }, [activeSheetId, cells, validations, selectionRange, gridSize, handleBatchSelection, onNotify]);
 
     const handleRemoveDuplicates = useCallback(() => {
         const bounds = resolveChartRangeBounds(cells, selectionRange, activeCell);
@@ -1438,67 +1569,337 @@ export const useCellHandlers = ({
         );
     }, [cells, selectionRange, activeCell, activeSheetId, setSheets, onNotify]);
 
-    const handleTextToColumns = useCallback(async () => {
-        const targets = selectionRange && selectionRange.length > 0
-            ? selectionRange
-            : (activeCell ? [activeCell] : []);
-        if (!targets.length) {
+    const handleApplyTextToColumns = useCallback((sourceCellIds: CellId[], config: TextToColumnsConfig) => {
+        if (!sourceCellIds.length) {
             onNotify?.('Select cells containing delimited text first.', 'info');
             return;
         }
 
-        const delimiterInput = onPrompt
-            ? await onPrompt({
-                title: 'Split Text to Columns',
-                label: 'Delimiter character (leave as comma, or enter tab / ; / | / space)',
-                defaultValue: ',',
-                placeholder: ',',
-                confirmLabel: 'Split Columns'
-              })
-            : ',';
-        if (delimiterInput === null) return;
-
-        const sep = delimiterInput === 'tab' ? '\t' : (delimiterInput === 'space' ? ' ' : (delimiterInput || ','));
-        let splitCount = 0;
+        let appliedCount = 0;
+        let maxCols = 0;
 
         setSheets(prev => prev.map(sheet => {
             if (sheet.id !== activeSheetId) return sheet;
+            const res = computeTextToColumnsPatches(sheet.cells, sourceCellIds, config, gridSize.cols);
+            if (res.patches.length === 0) return sheet;
+            appliedCount = res.splitRowCount;
+            maxCols = res.maxOutputCols;
+
             const nextCells = { ...sheet.cells };
+            for (const patch of res.patches) {
+                nextCells[patch.cellId] = {
+                    ...(nextCells[patch.cellId] || { id: patch.cellId }),
+                    raw: patch.value,
+                    value: patch.value,
+                    isSpill: false,
+                    spillSource: undefined
+                };
+                updateCellInHF(patch.cellId, patch.value, sheet.name);
+            }
 
-            targets.forEach(id => {
-                const pos = parseCellId(id);
-                const cell = nextCells[id];
-                if (!pos || !cell) return;
-                const rawText = String(cell.value ?? cell.raw ?? '');
-                if (!rawText.includes(sep)) return;
-
-                const parts = rawText.split(sep).map(p => p.trim());
-                if (parts.length <= 1) return;
-                splitCount++;
-
-                parts.forEach((part, idx) => {
-                    const targetCol = pos.col + idx;
-                    if (targetCol >= gridSize.cols) return;
-                    const tid = getCellId(targetCol, pos.row);
-                    nextCells[tid] = {
-                        ...(nextCells[tid] || { id: tid }),
-                        raw: part,
-                        value: part
-                    };
-                    updateCellInHF(tid, part, sheet.name);
-                });
-            });
-
-            return { ...sheet, cells: nextCells };
+            recalculateSheetFormulas(nextCells, sheet.name, gridSize, sheet.merges || []);
+            return {
+                ...sheet,
+                cells: nextCells,
+                selectionRange: res.patches.map(p => p.cellId)
+            };
         }));
 
         onNotify?.(
-            splitCount > 0
-                ? `Split ${splitCount} cell${splitCount === 1 ? '' : 's'} into columns.`
-                : `No values contained delimiter "${sep}".`,
-            splitCount > 0 ? 'success' : 'info'
+            appliedCount > 0
+                ? `Split ${appliedCount} row${appliedCount === 1 ? '' : 's'} into up to ${maxCols} column${maxCols === 1 ? '' : 's'}.`
+                : 'No values were split with the selected settings.',
+            appliedCount > 0 ? 'success' : 'info'
         );
-    }, [selectionRange, activeCell, activeSheetId, gridSize.cols, setSheets, onPrompt, onNotify]);
+    }, [activeSheetId, gridSize, setSheets, onNotify]);
+
+    const handleCreatePivotSummary = useCallback((options: {
+        sourceRange: string;
+        rowFields: string[];
+        colField?: string;
+        valueField: string;
+        aggregation: PivotAggregationType;
+        sortBy: 'keyAsc' | 'keyDesc' | 'totalDesc';
+        showRowGrandTotals: boolean;
+        showColGrandTotals: boolean;
+        destinationMode: 'newSheet' | 'existingCell';
+        targetCellId: string;
+        useDynamicFormula: boolean;
+    }) => {
+        const currentSheet = sheetsRef.current.find(s => s.id === activeSheetId);
+        if (!currentSheet) return;
+        const dataset = extractSourceDataset(currentSheet.cells, options.sourceRange, selectionRange, activeCell);
+        if (!dataset) {
+            onNotify?.('Could not read a valid table from the source range.', 'warning');
+            return;
+        }
+
+        const startCell = options.destinationMode === 'newSheet' ? 'A1' : (options.targetCellId || 'A1').toUpperCase();
+        const built = buildCrossTabPivot({
+            dataset,
+            sourceSheetName: currentSheet.name,
+            rowFields: options.rowFields,
+            colField: options.colField,
+            valueField: options.valueField,
+            aggregation: options.aggregation,
+            sortBy: options.sortBy,
+            showRowGrandTotals: options.showRowGrandTotals,
+            showColGrandTotals: options.showColGrandTotals,
+            targetStartCellId: startCell,
+            useDynamicFormula: options.useDynamicFormula,
+        });
+
+        if (!built) {
+            onNotify?.('Choose at least one Row Field and a Value Field to create the Pivot Summary.', 'warning');
+            return;
+        }
+
+        let createdSheetId: string | null = null;
+        let createdSheetName = currentSheet.name;
+
+        setSheets(prev => {
+            const writeIntoSheet = (targetSheet: Sheet): Sheet => {
+                const nextCells: Record<CellId, CellData> = { ...targetSheet.cells };
+                let stylesReg = { ...targetSheet.styles };
+
+                const headerStyle = getStyleId(stylesReg, { bold: true, bg: '#1e3a8a', color: '#ffffff' });
+                stylesReg = headerStyle.registry;
+                const totalStyle = getStyleId(stylesReg, { bold: true, bg: '#eff6ff', color: '#1e3a8a' });
+                stylesReg = totalStyle.registry;
+                const rowLabelStyle = getStyleId(stylesReg, { bold: true });
+                stylesReg = rowLabelStyle.registry;
+
+                for (const w of built.cellWrites) {
+                    const styleId =
+                        w.role === 'header'
+                            ? headerStyle.id
+                            : w.role === 'total'
+                            ? totalStyle.id
+                            : w.role === 'rowLabel'
+                            ? rowLabelStyle.id
+                            : nextCells[w.cellId]?.styleId;
+
+                    nextCells[w.cellId] = {
+                        ...(nextCells[w.cellId] || { id: w.cellId }),
+                        id: w.cellId,
+                        raw: w.raw,
+                        value: w.value,
+                        ...(styleId ? { styleId } : {}),
+                        isSpill: false,
+                        spillSource: undefined
+                    };
+                }
+
+                const tableId = `tbl_pivot_${Date.now()}`;
+                const nextTable: Table = {
+                    id: tableId,
+                    name: `PivotSummary_${Object.keys(targetSheet.tables || {}).length + 1}`,
+                    range: built.tableRange,
+                    style: {
+                        name: 'LatticePivotCobalt',
+                        headerBg: '#1e3a8a',
+                        headerColor: '#ffffff',
+                        rowOddBg: '#f8fafc',
+                        rowEvenBg: '#ffffff',
+                        category: 'Medium',
+                    },
+                    headerRow: true,
+                    totalRow: options.showColGrandTotals,
+                    bandedRows: true,
+                    bandedColumns: false,
+                    firstColumn: true,
+                    lastColumn: Boolean(options.colField && options.showRowGrandTotals),
+                    filterButton: false,
+                };
+
+                const nextPivotMeta: PivotSummaryMeta[] = [
+                    ...(targetSheet.pivotMeta || []).filter(pm => pm.targetRange !== built.meta.targetRange),
+                    built.meta,
+                ];
+
+                return {
+                    ...targetSheet,
+                    cells: nextCells,
+                    styles: stylesReg,
+                    tables: { ...targetSheet.tables, [tableId]: nextTable },
+                    pivotMeta: nextPivotMeta,
+                    activeCell: startCell,
+                    selectionAnchor: startCell,
+                    selectionRange: [startCell],
+                };
+            };
+
+            let updatedSheets: Sheet[];
+            if (options.destinationMode === 'newSheet') {
+                const existingNames = new Set(prev.map(s => s.name.toLowerCase()));
+                let idx = 1;
+                let sheetName = `Pivot ${idx}`;
+                while (existingNames.has(sheetName.toLowerCase())) {
+                    idx++;
+                    sheetName = `Pivot ${idx}`;
+                }
+                createdSheetId = `sheet_pivot_${Date.now()}`;
+                createdSheetName = sheetName;
+                const blankSheet: Sheet = {
+                    id: createdSheetId,
+                    name: sheetName,
+                    cells: {},
+                    styles: {},
+                    merges: [],
+                    tables: {},
+                    validations: {},
+                    dependentsMap: {},
+                    activeCell: startCell,
+                    selectionAnchor: startCell,
+                    selectionRange: [startCell],
+                    columnWidths: { A: 180 },
+                    rowHeights: {},
+                };
+                const populated = writeIntoSheet(blankSheet);
+                updatedSheets = [...prev, populated];
+            } else {
+                updatedSheets = prev.map(s => (s.id === activeSheetId ? writeIntoSheet(s) : s));
+            }
+
+            syncWorkbookToHyperFormula(updatedSheets, { clearRemovedSheets: true, clearSheetContents: true });
+            return updatedSheets.map(s => {
+                if (s.name !== createdSheetName) return s;
+                return {
+                    ...s,
+                    cells: recalculateSheetWithSpills(s.cells, s.name, gridSize, s.merges || [])
+                };
+            });
+        });
+
+        if (createdSheetId) {
+            setActiveSheetId(createdSheetId);
+        }
+        onNotify?.(`Created Pivot Summary in ${createdSheetName}!${built.tableRange}.`, 'success');
+    }, [activeSheetId, activeCell, selectionRange, gridSize, setSheets, setActiveSheetId, onNotify]);
+
+    const handleApplySubtotals = useCallback((options: {
+        groupByHeader: string;
+        functionCode: number;
+        subtotalHeaders: string[];
+        replaceExisting: boolean;
+        summaryBelowData: boolean;
+    }) => {
+        const currentSheet = sheetsRef.current.find(s => s.id === activeSheetId);
+        if (!currentSheet) return;
+        const dataset = extractSourceDataset(currentSheet.cells, null, selectionRange, activeCell);
+        if (!dataset) {
+            onNotify?.('Select a table with headers and data rows before inserting subtotals.', 'warning');
+            return;
+        }
+
+        const plan = buildSubtotalPlan({
+            cells: currentSheet.cells,
+            dataset,
+            groupByHeader: options.groupByHeader,
+            functionCode: options.functionCode,
+            subtotalHeaders: options.subtotalHeaders,
+            replaceExisting: options.replaceExisting,
+            summaryBelowData: options.summaryBelowData,
+        });
+
+        if (!plan) {
+            onNotify?.('Select at least one value column to calculate subtotals.', 'warning');
+            return;
+        }
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells: Record<CellId, CellData> = { ...sheet.cells };
+            let stylesReg = { ...sheet.styles };
+
+            const subtotalStyle = getStyleId(stylesReg, { bold: true, bg: '#f1f5f9', color: '#0f172a' });
+            stylesReg = subtotalStyle.registry;
+            const grandTotalStyle = getStyleId(stylesReg, {
+                bold: true,
+                bg: '#dbeafe',
+                color: '#1e3a8a',
+                borders: { top: { style: 'thin', color: '#3b82f6' }, bottom: { style: 'double', color: '#1e3a8a' } }
+            });
+            stylesReg = grandTotalStyle.registry;
+
+            for (const cid of plan.clearedCellIds) {
+                delete nextCells[cid];
+                updateCellInHF(cid, '', sheet.name);
+            }
+
+            for (const patch of plan.patches) {
+                if (patch.styleKind === 'data') {
+                    if (patch.sourceCell) {
+                        nextCells[patch.cellId] = { ...patch.sourceCell, id: patch.cellId };
+                    } else if (patch.raw !== '') {
+                        nextCells[patch.cellId] = { id: patch.cellId, raw: patch.raw, value: patch.value };
+                    } else {
+                        delete nextCells[patch.cellId];
+                    }
+                    updateCellInHF(patch.cellId, patch.raw, sheet.name);
+                } else {
+                    const styleId = patch.styleKind === 'grandTotal' ? grandTotalStyle.id : subtotalStyle.id;
+                    nextCells[patch.cellId] = {
+                        id: patch.cellId,
+                        raw: patch.raw,
+                        value: patch.value,
+                        styleId,
+                    };
+                    updateCellInHF(patch.cellId, patch.raw, sheet.name);
+                }
+            }
+
+            setSheetContextForEvaluator(sheet.name, {
+                cells: nextCells,
+                hiddenRows: getEffectiveHiddenRows(sheet),
+                ...(sheet.pivotMeta !== undefined ? { pivotMeta: sheet.pivotMeta } : {}),
+            });
+            recalculateSheetFormulas(nextCells, sheet.name, gridSize, sheet.merges || []);
+            return { ...sheet, cells: nextCells, styles: stylesReg };
+        }));
+
+        onNotify?.(`Applied SUBTOTAL(${options.functionCode}) across ${plan.groupCount} group${plan.groupCount === 1 ? '' : 's'}.`, 'success');
+    }, [activeSheetId, activeCell, selectionRange, gridSize, setSheets, onNotify]);
+
+    const handleRemoveSubtotals = useCallback(() => {
+        const currentSheet = sheetsRef.current.find(s => s.id === activeSheetId);
+        if (!currentSheet) return;
+        const dataset = extractSourceDataset(currentSheet.cells, null, selectionRange, activeCell);
+        if (!dataset) {
+            onNotify?.('No table detected to remove subtotals from.', 'info');
+            return;
+        }
+
+        const plan = buildRemoveSubtotalsPlan(currentSheet.cells, dataset);
+        if (!plan) {
+            onNotify?.('No subtotal rows found in the selected table.', 'info');
+            return;
+        }
+
+        setSheets(prev => prev.map(sheet => {
+            if (sheet.id !== activeSheetId) return sheet;
+            const nextCells: Record<CellId, CellData> = { ...sheet.cells };
+
+            for (const cid of plan.clearedCellIds) {
+                delete nextCells[cid];
+                updateCellInHF(cid, '', sheet.name);
+            }
+            for (const patch of plan.patches) {
+                nextCells[patch.cellId] = patch.sourceCell;
+                updateCellInHF(patch.cellId, patch.sourceCell.raw || '', sheet.name);
+            }
+
+            setSheetContextForEvaluator(sheet.name, {
+                cells: nextCells,
+                hiddenRows: getEffectiveHiddenRows(sheet),
+                ...(sheet.pivotMeta !== undefined ? { pivotMeta: sheet.pivotMeta } : {}),
+            });
+            recalculateSheetFormulas(nextCells, sheet.name, gridSize, sheet.merges || []);
+            return { ...sheet, cells: nextCells };
+        }));
+
+        onNotify?.(`Removed ${plan.removedRowsCount} subtotal row${plan.removedRowsCount === 1 ? '' : 's'}.`, 'success');
+    }, [activeSheetId, activeCell, selectionRange, gridSize, setSheets, onNotify]);
 
     const handleApplyColumnFilter = useCallback((colIdx: number, criteria: ColumnFilterCriteria | null) => {
         setSheets(prev => prev.map(sheet => {
@@ -1510,13 +1911,22 @@ export const useCellHandlers = ({
                 nextFilters[colIdx] = criteria;
             }
             const nextHiddenRows = computeFilteredHiddenRows(sheet.cells, nextFilters, gridSize.rows);
+            const effectiveHidden = getEffectiveHiddenRows({ hiddenRows: nextHiddenRows, rowHeights: sheet.rowHeights });
+            setSheetContextForEvaluator(sheet.name, {
+                cells: sheet.cells,
+                hiddenRows: effectiveHidden,
+                ...(sheet.pivotMeta !== undefined ? { pivotMeta: sheet.pivotMeta } : {}),
+            });
+            const nextCells = { ...sheet.cells };
+            recalculateSheetFormulas(nextCells, sheet.name, gridSize, sheet.merges || []);
             return {
                 ...sheet,
+                cells: nextCells,
                 columnFilters: nextFilters,
                 hiddenRows: nextHiddenRows
             };
         }));
-    }, [activeSheetId, gridSize.rows, setSheets]);
+    }, [activeSheetId, gridSize, setSheets]);
 
     const handleSortColumn = useCallback((colIdx: number, order: 'asc' | 'desc', headerRowHint?: number) => {
         setSheets(prev => prev.map(sheet => {
@@ -1845,6 +2255,7 @@ export const useCellHandlers = ({
         handleApplyColumnFilter,
         handleClearRules,
         handleApplyCFRule,
+        handleSaveCFRules,
         handleClear,
         handleAddSheet,
         handleRenameSheet,
@@ -1860,7 +2271,10 @@ export const useCellHandlers = ({
         handleInsertLink,
         handleSelectSpecial,
         handleRemoveDuplicates,
-        handleTextToColumns,
+        handleApplyTextToColumns,
+        handleCreatePivotSummary,
+        handleApplySubtotals,
+        handleRemoveSubtotals,
         handleInsertChart,
         handleUpdateChart,
         handleDeleteChart,

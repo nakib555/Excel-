@@ -13,7 +13,7 @@ import { cn } from '../../../utils';
 const TableStylesGallery = lazy(() => import('../Home/Styles/TableStylesGallery'));
 
 const TableDesignTab: React.FC<TabProps> = (props) => {
-  const { activeTable, onTableOptionChange } = props;
+  const { activeTable, onTableOptionChange, onOpenPivotBuilder, onRemoveDuplicates, onConvertToRange, onExportCSV } = props;
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
 
   if (!activeTable) return null;
@@ -52,20 +52,20 @@ const TableDesignTab: React.FC<TabProps> = (props) => {
         {/* Group 2: Tools */}
         <RibbonGroup label="Tools">
              <div className="flex items-center gap-1 h-full">
-                 <RibbonButton variant="large" icon={<TableIcon size={20} className="text-blue-600" />} label="Summarize with" subLabel="PivotTable" onClick={() => {}} />
+                 <RibbonButton variant="large" icon={<TableIcon size={20} className="text-blue-600" />} label="Summarize" subLabel="with Pivot" onClick={onOpenPivotBuilder} />
                  <div className="flex flex-col gap-0 justify-center">
-                     <RibbonButton variant="small" icon={<div className="relative"><X size={14} className="text-red-500 absolute -bottom-1 -right-1 bg-white rounded-full"/><TableIcon size={14} className="text-slate-500"/></div>} label="Remove Duplicates" onClick={() => {}} />
-                     <RibbonButton variant="small" icon={<div className="font-bold text-[9px] text-slate-600 border border-slate-400 rounded-[1px] px-0.5">Range</div>} label="Convert to Range" onClick={() => {}} />
+                     <RibbonButton variant="small" icon={<div className="relative"><X size={14} className="text-red-500 absolute -bottom-1 -right-1 bg-white rounded-full"/><TableIcon size={14} className="text-slate-500"/></div>} label="Remove Duplicates" onClick={onRemoveDuplicates} />
+                     <RibbonButton variant="small" icon={<div className="font-bold text-[9px] text-slate-600 border border-slate-400 rounded-[1px] px-0.5">Range</div>} label="Convert to Range" onClick={() => onConvertToRange?.(activeTable.id)} />
                  </div>
-                 <RibbonButton variant="large" icon={<Filter size={20} className="text-blue-500" />} label="Insert" subLabel="Slicer" onClick={() => {}} />
+                 <RibbonButton variant="large" icon={<Filter size={20} className="text-blue-500" />} label="Toggle" subLabel="Filter" onClick={() => onTableOptionChange?.(activeTable.id, 'filterButton', !activeTable.filterButton)} />
              </div>
         </RibbonGroup>
 
-        {/* Group 3: External Table Data */}
-        <RibbonGroup label="External Table Data">
+        {/* Group 3: Table Data */}
+        <RibbonGroup label="Table Data">
             <div className="flex items-center gap-1 h-full">
-                <RibbonButton variant="large" icon={<FileUp size={20} className="text-emerald-600" />} label="Export" hasDropdown onClick={() => {}} />
-                <RibbonButton variant="large" icon={<RefreshCw size={20} className="text-green-600" />} label="Refresh" hasDropdown onClick={() => {}} />
+                <RibbonButton variant="large" icon={<FileUp size={20} className="text-emerald-600" />} label="Export CSV" onClick={onExportCSV} />
+                <RibbonButton variant="large" icon={<RefreshCw size={20} className="text-green-600" />} label="Refresh" onClick={() => onTableOptionChange?.(activeTable.id, 'totalRow', activeTable.totalRow)} />
                 <div className="flex flex-col gap-0 justify-center">
                     <RibbonButton variant="small" icon={<Sliders size={14} className="text-slate-400" />} label="Properties" disabled onClick={() => {}} />
                     <RibbonButton variant="small" icon={<Globe size={14} className="text-slate-400" />} label="Open in Browser" disabled onClick={() => {}} />

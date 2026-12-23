@@ -10,6 +10,8 @@ import {
   Palette,
   Shapes,
   Trash2,
+  Plus,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { RibbonButton, SmartDropdown, Tooltip } from '../../shared';
 import { createPortal } from 'react-dom';
@@ -25,12 +27,14 @@ const IconSetsMenu = lazy(() => import('./CFMenus').then((m) => ({ default: m.Ic
 interface ConditionalFormattingProps {
   onApplyCFRule?: (ruleType: string, customVal?: any) => void;
   onClearRules?: (scope: 'selection' | 'sheet') => void;
+  onManageCFRules?: () => void;
   compact?: boolean;
 }
 
 const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
   onApplyCFRule,
   onClearRules,
+  onManageCFRules,
   compact = false,
 }) => {
   const [open, setOpen] = useState(false);
@@ -261,6 +265,37 @@ const ConditionalFormatting: React.FC<ConditionalFormattingProps> = ({
               </button>
             </div>
           </CFMenuItem>
+
+          {onManageCFRules && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onApplyCFRule?.('greaterThan');
+                  closeAll();
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-all w-full rounded-md text-left cursor-pointer"
+              >
+                <div className="w-5 h-5 rounded-md flex justify-center items-center shrink-0">
+                  <Plus size={15} className="text-blue-600" />
+                </div>
+                <span>New Rule...</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onManageCFRules();
+                  closeAll();
+                }}
+                className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-slate-700 hover:bg-blue-50 hover:text-blue-700 transition-all w-full rounded-md text-left cursor-pointer"
+              >
+                <div className="w-5 h-5 rounded-md flex justify-center items-center shrink-0">
+                  <SlidersHorizontal size={15} className="text-slate-600" />
+                </div>
+                <span>Manage Rules...</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </SmartDropdown>

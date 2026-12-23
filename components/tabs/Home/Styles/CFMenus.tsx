@@ -82,12 +82,12 @@ export const HighlightCellsMenu: React.FC<CFMenuCallbacks> = ({ onApplyRule, onC
       <SubMenuItem
         label="Text Contains Highlight"
         icon={<Type size={14} className="text-blue-600 stroke-[2.5]" />}
-        onClick={() => trigger('between')}
+        onClick={() => trigger('containsText')}
       />
       <SubMenuItem
         label="Date Occurring Highlight"
         icon={<Calendar size={14} className="text-sky-500 stroke-[2.5]" />}
-        onClick={() => trigger('equal')}
+        onClick={() => trigger('dateOccurring')}
       />
       <SubMenuItem
         label="Duplicate Values Highlight"
@@ -109,34 +109,34 @@ export const TopBottomRulesMenu: React.FC<CFMenuCallbacks> = ({ onApplyRule, onC
       <SubMenuItem
         label="Top 10 Items"
         icon={<ArrowUp size={14} className="text-blue-600 stroke-[3]" />}
-        onClick={() => trigger('lessThan')}
+        onClick={() => trigger('topN')}
       />
       <SubMenuItem
         label="Top 10%"
         icon={<Percent size={14} className="text-blue-600 stroke-[3]" />}
-        onClick={() => trigger('lessThan')}
+        onClick={() => trigger('topPercent')}
       />
       <SubMenuItem
         label="Bottom 10 Items"
         icon={<ArrowDown size={14} className="text-rose-500 stroke-[3]" />}
-        onClick={() => trigger('greaterThan')}
+        onClick={() => trigger('bottomN')}
       />
       <SubMenuItem
         label="Bottom 10%"
         icon={<Percent size={14} className="text-rose-500 stroke-[3]" />}
-        onClick={() => trigger('greaterThan')}
+        onClick={() => trigger('bottomPercent')}
       />
       <div className="h-[1px] bg-slate-100 my-1 mx-4" />
       <MenuHeader label="Average" />
       <SubMenuItem
         label="Above Average"
         icon={<TrendingUp size={14} className="text-blue-600 stroke-[2.5]" />}
-        onClick={() => trigger('colorscale')}
+        onClick={() => trigger('aboveAverage')}
       />
       <SubMenuItem
         label="Below Average"
         icon={<TrendingDown size={14} className="text-amber-500 stroke-[2.5]" />}
-        onClick={() => trigger('between')}
+        onClick={() => trigger('belowAverage')}
       />
     </div>
   );
@@ -146,34 +146,38 @@ const BarPreview: React.FC<{ color: string; gradient?: boolean; onClick?: () => 
   color,
   gradient = false,
   onClick,
-}) => (
-  <Tooltip content={gradient ? `Gradient Fill - ${color}` : `Solid Fill - ${color}`} delayDuration={300}>
-    <button
-      type="button"
-      onClick={onClick}
-      className="p-1 hover:bg-blue-50 hover:scale-105 transition-all rounded-md border border-transparent hover:border-blue-200 group"
-    >
-      <div className="w-9 h-9 bg-white border border-slate-200 p-1 flex flex-col justify-center gap-[3px] shadow-xs rounded-sm">
-        {[0.8, 0.6, 0.4, 0.9].map((w, i) => (
-          <div
-            key={i}
-            className="h-1 rounded-[1px]"
-            style={{
-              width: `${w * 100}%`,
-              background: gradient ? `linear-gradient(to right, ${color}, white)` : color,
-            }}
-          />
-        ))}
-      </div>
-    </button>
-  </Tooltip>
-);
+}) => {
+  const label = gradient ? `Gradient Data Bar ${color}` : `Solid Data Bar ${color}`;
+  return (
+    <Tooltip content={label} delayDuration={300}>
+      <button
+        type="button"
+        aria-label={label}
+        onClick={onClick}
+        className="p-1 hover:bg-blue-50 hover:scale-105 transition-all rounded-md border border-transparent hover:border-blue-200 group"
+      >
+        <div className="w-9 h-9 bg-white border border-slate-200 p-1 flex flex-col justify-center gap-[3px] shadow-xs rounded-sm">
+          {[0.8, 0.6, 0.4, 0.9].map((w, i) => (
+            <div
+              key={i}
+              className="h-1 rounded-[1px]"
+              style={{
+                width: `${w * 100}%`,
+                background: gradient ? `linear-gradient(to right, ${color}, white)` : color,
+              }}
+            />
+          ))}
+        </div>
+      </button>
+    </Tooltip>
+  );
+};
 
 const BAR_COLORS = ['#2563eb', '#10b981', '#ef4444', '#f59e0b', '#06b6d4', '#8b5cf6'];
 
 export const DataBarsMenu: React.FC<CFMenuCallbacks> = ({ onApplyRule, onClose }) => {
-  const trigger = (color: string) => {
-    onApplyRule?.('databar', color);
+  const trigger = (color: string, gradient: boolean) => {
+    onApplyRule?.('databar', { color, gradient });
     onClose?.();
   };
   return (
@@ -181,14 +185,14 @@ export const DataBarsMenu: React.FC<CFMenuCallbacks> = ({ onApplyRule, onClose }
       <MenuHeader label="Gradient Fill" />
       <div className="grid grid-cols-6 gap-1.5 px-3 pb-2.5">
         {BAR_COLORS.map((c) => (
-          <BarPreview key={`grad-${c}`} color={c} gradient onClick={() => trigger(c)} />
+          <BarPreview key={`grad-${c}`} color={c} gradient onClick={() => trigger(c, true)} />
         ))}
       </div>
 
       <MenuHeader label="Solid Fill" />
       <div className="grid grid-cols-6 gap-1.5 px-3 pb-2">
         {BAR_COLORS.map((c) => (
-          <BarPreview key={`solid-${c}`} color={c} onClick={() => trigger(c)} />
+          <BarPreview key={`solid-${c}`} color={c} onClick={() => trigger(c, false)} />
         ))}
       </div>
     </div>
@@ -199,6 +203,7 @@ const ScalePreview: React.FC<{ colors: string[]; onClick?: () => void }> = ({ co
   <Tooltip content="Apply Color Scale" delayDuration={300}>
     <button
       type="button"
+      aria-label={`Color Scale ${colors.slice(0, 3).join(' ')}`}
       onClick={onClick}
       className="p-1 hover:bg-blue-50 hover:scale-105 transition-all rounded-md border border-transparent hover:border-blue-200 group"
     >
@@ -250,26 +255,26 @@ const SetRow = ({ children, onClick }: { children?: React.ReactNode; onClick?: (
 );
 
 export const IconSetsMenu: React.FC<CFMenuCallbacks> = ({ onApplyRule, onClose }) => {
-  const trigger = (ruleType: string) => {
-    onApplyRule?.(ruleType);
+  const trigger = (iconStyle: string) => {
+    onApplyRule?.('iconset', iconStyle);
     onClose?.();
   };
   return (
     <div className="flex flex-col py-1 w-56 max-w-full">
       <MenuHeader label="Status Indicators" />
       <div className="px-2 flex flex-col gap-1">
-        <SetRow onClick={() => trigger('lessThan')}>
+        <SetRow onClick={() => trigger('arrows')}>
           <span className="text-xs font-semibold text-emerald-700">▲ Positive</span>
           <span className="text-xs font-semibold text-amber-600">● Neutral</span>
           <span className="text-xs font-semibold text-rose-600">▼ Alert</span>
         </SetRow>
-        <SetRow onClick={() => trigger('databar')}>
+        <SetRow onClick={() => trigger('signalDots')}>
           <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
           <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
           <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
           <span className="text-xs text-slate-600 font-medium">Signal Dots</span>
         </SetRow>
-        <SetRow onClick={() => trigger('between')}>
+        <SetRow onClick={() => trigger('stars')}>
           <span className="text-xs font-bold text-amber-500">★ ★ ★</span>
           <span className="text-xs text-slate-600 font-medium">Highlight Tier</span>
         </SetRow>

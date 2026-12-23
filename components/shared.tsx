@@ -89,6 +89,9 @@ export interface TabProps {
   onToggleFilter?: () => void;
   onClearRules?: (scope: 'selection' | 'sheet') => void;
   onApplyCFRule?: (ruleType: string, customVal?: any) => void;
+  onManageCFRules?: () => void;
+  onOpenPivotBuilder?: () => void;
+  onOpenSubtotalDialog?: () => void;
   onFormatPainter?: () => void;
   isFormatPainterActive?: boolean;
   onPasteSpecial?: (mode: 'all' | 'formulas' | 'values' | 'formats' | 'transpose') => void;

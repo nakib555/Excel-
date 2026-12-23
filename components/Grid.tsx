@@ -15,7 +15,8 @@ import {
   SheetChart,
   NavigationDirection,
   MergeType,
-  MergeExecutionOptions
+  MergeExecutionOptions,
+  ConditionalFormatRule
 } from '../types';
 import {
   numToChar,
@@ -59,7 +60,9 @@ import {
   computeInlineEditorBox,
   parseMergeRangeBounds,
   checkIntersect,
-  parseImageCellValue
+  parseImageCellValue,
+  evaluateSheetConditionalFormats,
+  EvaluatedCellCF
 } from '../utils';
 import { ExternalLink, ChevronDown, Filter as FilterIcon, AlertTriangle, Sparkles, Lock } from 'lucide-react';
 import { Tooltip } from './shared';
@@ -88,6 +91,7 @@ interface GridProps {
   hiddenRows?: number[];
   columnFilters?: Record<number, ColumnFilterCriteria>;
   sparklines?: Record<CellId, SparklineConfig>;
+  conditionalFormats?: ConditionalFormatRule[];
   charts?: SheetChart[];
   scale?: number;
   centerActiveCell?: boolean;
@@ -560,6 +564,7 @@ interface CustomCellRendererExtraProps {
   mergeMap: MergeMap;
   validations: Record<CellId, ValidationRule>;
   sparklines: Record<CellId, SparklineConfig>;
+  evaluatedCFMap: Record<CellId, EvaluatedCellCF>;
   columnFilters: Record<number, ColumnFilterCriteria>;
   columnWidths: Record<string, number>;
   rowHeights: Record<number, number>;
@@ -620,6 +625,7 @@ const CustomCellRenderer = memo(
     mergeMap,
     validations,
     sparklines,
+    evaluatedCFMap,
     columnFilters,
     columnWidths,
     rowHeights,
@@ -791,6 +797,12 @@ const CustomCellRenderer = memo(
 
     const styleId = cellData?.styleId;
     const style = styleId ? styles[styleId] || {} : {};
+    const cfEntry = evaluatedCFMap[cellId];
+    const effectiveBg = cfEntry?.style?.bg || style.bg;
+    const effectiveColorProp = cfEntry?.style?.color || style.color;
+    const effectiveBold = cfEntry?.style?.bold ?? style.bold;
+    const effectiveItalic = cfEntry?.style?.italic ?? style.italic;
+    const effectiveUnderlineProp = cfEntry?.style?.underline ?? style.underline;
     const sparklineConfig = sparklines[cellId];
     const formulaHidden = isFormulaHiddenOnProtectedSheet(isSheetProtected, style);
     const isCellLocked = isCellLockedOnProtectedSheet(isSheetProtected, style);
@@ -859,7 +871,7 @@ const CustomCellRenderer = memo(
     );
     const rightActionInset = metrics.getRightActionInsetPx(showFilter || hasListValidation);
 
-    const effectiveUnderline = style.underlineStyle || (style.underline ? 'single' : 'none');
+    const effectiveUnderline = style.underlineStyle || (effectiveUnderlineProp ? 'single' : 'none');
     const isAccountingUnderline = effectiveUnderline === 'singleAccounting' || effectiveUnderline === 'doubleAccounting';
     const decorationLines: string[] = [];
     if (effectiveUnderline === 'single' || effectiveUnderline === 'double') {
@@ -872,9 +884,9 @@ const CustomCellRenderer = memo(
     const hasErrorVal = Boolean(cellData?.value && String(cellData.value).startsWith('#'));
     const resolvedColor = hasErrorVal
       ? (isDark ? '#fda4af' : '#be123c')
-      : formattedMeta.isNegativeRed
+      : formattedMeta.isNegativeRed && !cfEntry?.style?.color
       ? (isDark ? '#f87171' : '#dc2626')
-      : style.color || (style.bg ? getContrastTextForHex(style.bg) : 'inherit');
+      : effectiveColorProp || (effectiveBg ? getContrastTextForHex(effectiveBg) : 'inherit');
 
     const baseStyle: React.CSSProperties = {
       width: mergedWidthPx ? `${mergedWidthPx}px` : '100%',
@@ -897,11 +909,11 @@ const CustomCellRenderer = memo(
       fontVariantNumeric: 'tabular-nums',
       fontSize: `${fontSize}px`,
       lineHeight: metrics.getCellLineHeight(Boolean(style.wrapText)),
-      fontWeight: style.bold ? '700' : '400',
-      fontStyle: style.italic ? 'italic' : 'normal',
+      fontWeight: effectiveBold ? '700' : '400',
+      fontStyle: effectiveItalic ? 'italic' : 'normal',
       textDecorationLine: decorationLines.length > 0 ? decorationLines.join(' ') : 'none',
       textDecorationStyle: effectiveUnderline === 'double' ? 'double' : 'solid',
-      backgroundColor: style.bg || (masterSpan ? 'var(--lt-grid-bg)' : 'transparent'),
+      backgroundColor: effectiveBg || (masterSpan ? 'var(--lt-grid-bg)' : 'transparent'),
       color: resolvedColor,
       whiteSpace: style.wrapText ? 'pre-wrap' : 'nowrap',
       ...(verticalText
@@ -1134,7 +1146,8 @@ const CustomCellRenderer = memo(
         }}
         className={cn('relative group select-none', masterSpan && 'lattice-merge-master')}
         data-cell-id={cellId}
-        data-cell-bg={style.bg ? 'true' : undefined}
+        data-cell-bg={effectiveBg ? 'true' : undefined}
+        data-preserve-fill={effectiveBg ? 'true' : undefined}
         data-suppress-grid-right={suppressRightGrid ? 'true' : undefined}
         data-suppress-grid-bottom={suppressBottomGrid ? 'true' : undefined}
         data-freeze-bottom={freezeLastRowIdx !== undefined && row.id === freezeLastRowIdx ? 'true' : undefined}
@@ -1145,6 +1158,35 @@ const CustomCellRenderer = memo(
             aria-hidden="true"
             className="absolute inset-0 pointer-events-none z-[2]"
             style={fillPatternCss}
+          />
+        )}
+
+        {/* Dynamic Conditional Formatting Data Bar Layer */}
+        {!isEditing && !isRemoteLiveEditing && cfEntry?.dataBar && (
+          <div
+            aria-hidden="true"
+            data-cf-databar="true"
+            data-preserve-fill="true"
+            className="absolute inset-y-[3px] pointer-events-none z-[3] rounded-[3px] overflow-hidden"
+            style={
+              cfEntry.dataBar.isNegative
+                ? {
+                    right: `${100 - cfEntry.dataBar.zeroOffsetPct}%`,
+                    width: `${Math.max(2, cfEntry.dataBar.ratio * cfEntry.dataBar.zeroOffsetPct)}%`,
+                    background: cfEntry.dataBar.gradient
+                      ? `linear-gradient(270deg, ${cfEntry.dataBar.color}55 0%, ${cfEntry.dataBar.color}cc 100%)`
+                      : `${cfEntry.dataBar.color}b8`,
+                    borderLeft: `2px solid ${cfEntry.dataBar.color}`,
+                  }
+                : {
+                    left: `${cfEntry.dataBar.zeroOffsetPct}%`,
+                    width: `${Math.max(2, cfEntry.dataBar.ratio * (100 - cfEntry.dataBar.zeroOffsetPct))}%`,
+                    background: cfEntry.dataBar.gradient
+                      ? `linear-gradient(90deg, ${cfEntry.dataBar.color}cc 0%, ${cfEntry.dataBar.color}44 100%)`
+                      : `${cfEntry.dataBar.color}99`,
+                    borderRight: `2px solid ${cfEntry.dataBar.color}`,
+                  }
+            }
           />
         )}
 
@@ -1474,6 +1516,78 @@ const CustomCellRenderer = memo(
                   : 'left'
             }}
           >
+            {cfEntry?.iconSet && !isRemoteLiveEditing && (
+              <span
+                aria-hidden="true"
+                data-cf-iconset={cfEntry.iconSet.style}
+                data-cf-tier={cfEntry.iconSet.tier}
+                data-preserve-fill="true"
+                className="inline-flex items-center justify-center shrink-0 mr-1.5"
+              >
+                <svg width={12} height={12} viewBox="0 0 16 16" fill="none">
+                  {cfEntry.iconSet.style === 'arrows' && cfEntry.iconSet.tier === 'high' && (
+                    <path d="M8 2L14 9H10.5V14H5.5V9H2L8 2Z" fill="#16a34a" />
+                  )}
+                  {cfEntry.iconSet.style === 'arrows' && cfEntry.iconSet.tier === 'mid' && (
+                    <path d="M14 8L7 2.5V6H2V10H7V13.5L14 8Z" fill="#eab308" />
+                  )}
+                  {cfEntry.iconSet.style === 'arrows' && cfEntry.iconSet.tier === 'low' && (
+                    <path d="M8 14L2 7H5.5V2H10.5V7H14L8 14Z" fill="#dc2626" />
+                  )}
+                  {cfEntry.iconSet.style === 'trafficLights' && (
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="5.5"
+                      fill={
+                        cfEntry.iconSet.tier === 'high'
+                          ? '#22c55e'
+                          : cfEntry.iconSet.tier === 'mid'
+                          ? '#f59e0b'
+                          : '#ef4444'
+                      }
+                      stroke="#0f172a33"
+                      strokeWidth="1"
+                    />
+                  )}
+                  {cfEntry.iconSet.style === 'stars' && (
+                    <path
+                      d="M8 1.5L10.1 5.8L14.8 6.5L11.4 9.8L12.2 14.5L8 12.3L3.8 14.5L4.6 9.8L1.2 6.5L5.9 5.8L8 1.5Z"
+                      fill={
+                        cfEntry.iconSet.tier === 'high'
+                          ? '#f59e0b'
+                          : cfEntry.iconSet.tier === 'mid'
+                          ? '#cbd5e1'
+                          : 'none'
+                      }
+                      stroke="#d97706"
+                      strokeWidth="1.2"
+                    />
+                  )}
+                  {cfEntry.iconSet.style === 'signalDots' && (
+                    <>
+                      <rect x="2" y="10" width="3" height="4" rx="0.8" fill="#2563eb" />
+                      <rect
+                        x="6.5"
+                        y="6"
+                        width="3"
+                        height="8"
+                        rx="0.8"
+                        fill={cfEntry.iconSet.tier === 'low' ? '#cbd5e1' : '#2563eb'}
+                      />
+                      <rect
+                        x="11"
+                        y="2"
+                        width="3"
+                        height="12"
+                        rx="0.8"
+                        fill={cfEntry.iconSet.tier === 'high' ? '#2563eb' : '#cbd5e1'}
+                      />
+                    </>
+                  )}
+                </svg>
+              </span>
+            )}
             {safeHref && !isRemoteLiveEditing ? (
               <a
                 href={safeHref}
@@ -1732,6 +1846,7 @@ const Grid: React.FC<GridProps> = ({
   hiddenRows = [],
   columnFilters = {},
   sparklines = {},
+  conditionalFormats = [],
   charts = [],
   centerActiveCell,
   scale = 1,
@@ -1907,6 +2022,10 @@ const Grid: React.FC<GridProps> = ({
 
   const mergeMap = useMemo(() => buildMergeMap(merges), [merges]);
   const hiddenRowSet = useMemo(() => new Set(hiddenRows), [hiddenRows]);
+  const evaluatedCFMap = useMemo(
+    () => evaluateSheetConditionalFormats(cells, conditionalFormats),
+    [cells, conditionalFormats]
+  );
 
   // Synchronize external updates back to inline grid editor (when formula pointing updates draft)
   // Also closes grid inline editor smoothly if committed/cancelled externally or handed off
@@ -3025,6 +3144,7 @@ const Grid: React.FC<GridProps> = ({
           mergeMap,
           validations,
           sparklines,
+          evaluatedCFMap,
           columnFilters,
           columnWidths,
           rowHeights,

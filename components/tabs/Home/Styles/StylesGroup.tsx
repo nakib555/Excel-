@@ -5,11 +5,11 @@ import ConditionalFormatting from './ConditionalFormatting';
 import FormatAsTable from './FormatAsTable';
 import CellStyles from './CellStyles';
 
-const StylesGroup: React.FC<TabProps> = memo(({ onApplyStyle, onMergeStyles, onFormatAsTable }) => {
+const StylesGroup: React.FC<TabProps> = memo(({ onApplyStyle, onMergeStyles, onFormatAsTable, onApplyCFRule, onClearRules, onManageCFRules }) => {
   return (
     <RibbonGroup label="Styles">
         <div className="flex gap-1 h-full items-center">
-            <ConditionalFormatting />
+            <ConditionalFormatting onApplyCFRule={onApplyCFRule} onClearRules={onClearRules} onManageCFRules={onManageCFRules} />
             <FormatAsTable onFormatAsTable={onFormatAsTable} />
             <CellStyles onApplyStyle={onApplyStyle} onMergeStyles={onMergeStyles} />
         </div>

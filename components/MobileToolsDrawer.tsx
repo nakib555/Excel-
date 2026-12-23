@@ -156,6 +156,9 @@ interface MobileToolsDrawerProps {
   onFillDirection?: (dir: 'down' | 'right' | 'up' | 'left') => void;
   onApplyCFRule?: (ruleType: string, customVal?: any) => void;
   onClearRules?: (scope: 'selection' | 'sheet') => void;
+  onManageCFRules?: () => void;
+  onOpenPivotBuilder?: () => void;
+  onOpenSubtotalDialog?: () => void;
   onFormatAsTable?: (stylePreset: any) => void;
   onInsertTable?: () => void;
   onTableOptionChange?: (tableId: string, key: keyof Table, value: any) => void;
@@ -613,6 +616,9 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
   onFillDirection,
   onApplyCFRule,
   onClearRules,
+  onManageCFRules,
+  onOpenPivotBuilder,
+  onOpenSubtotalDialog,
   onFormatAsTable,
   onInsertTable,
   onTableOptionChange,
@@ -1481,10 +1487,10 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                           <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[38px] px-2 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
                             <Equal size={12} /> <span>Equal To</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[38px] px-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('containsText')} className="min-h-[38px] px-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
                             <Type size={12} /> <span>Text Contains</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('equal')} className="min-h-[38px] px-2 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('dateOccurring')} className="min-h-[38px] px-2 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer">
                             <Calendar size={12} /> <span>Date Occur</span>
                           </button>
                           <button type="button" onClick={() => onApplyCFRule?.('duplicate')} className="min-h-[38px] px-2 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer col-span-3">
@@ -1495,22 +1501,22 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
 
                       {cfSubSection === 'topbottom' && (
                         <div className="grid grid-cols-3 gap-1.5 pt-1">
-                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('topN')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <ArrowUp size={12} className="text-[#107c41]" /> <span>Top 10</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('topPercent')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <Percent size={12} className="text-[#107c41]" /> <span>Top 10%</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('bottomN')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <ArrowDown size={12} className="text-rose-600" /> <span>Btm 10</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('greaterThan')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('bottomPercent')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <Percent size={12} className="text-rose-600" /> <span>Btm 10%</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('colorscale')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('aboveAverage')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <TrendingUp size={12} className="text-[#107c41]" /> <span>Above Avg</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('belowAverage')} className="min-h-[38px] px-2 rounded-lg border border-slate-200 bg-slate-50 text-[11px] font-medium text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer">
                             <TrendingDown size={12} className="text-amber-600" /> <span>Below Avg</span>
                           </button>
                         </div>
@@ -1553,15 +1559,15 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
 
                       {cfSubSection === 'icons' && (
                         <div className="grid grid-cols-3 gap-1.5 pt-1">
-                          <button type="button" onClick={() => onApplyCFRule?.('lessThan')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('iconset', 'arrows')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
                             <IconSetGlyph kind="arrows" />
                             <span>Traffic Shapes</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('databar')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('iconset', 'signalDots')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
                             <IconSetGlyph kind="dots" />
                             <span>Signal Dots</span>
                           </button>
-                          <button type="button" onClick={() => onApplyCFRule?.('between')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                          <button type="button" onClick={() => onApplyCFRule?.('iconset', 'stars')} className="min-h-[42px] px-2 rounded-lg border border-slate-200 bg-white text-[10px] font-semibold text-slate-700 flex flex-col items-center justify-center gap-1 cursor-pointer">
                             <IconSetGlyph kind="stars" />
                             <span>Star Ratings</span>
                           </button>
@@ -1571,11 +1577,16 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                   )}
                 </AnimatePresence>
 
-                {onClearRules && (
-                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                  {onManageCFRules && (
+                    <ActionBtn icon={<SlidersHorizontal size={13} />} label="Manage Rules..." onClick={() => { onClose(); onManageCFRules(); }} />
+                  )}
+                  {onClearRules && (
                     <ActionBtn icon={<Eraser size={13} />} label="Clear Selection" onClick={() => onClearRules('selection')} />
-                    <ActionBtn icon={<Trash2 size={13} />} label="Clear Sheet Rules" onClick={() => onClearRules('sheet')} />
-                  </div>
+                  )}
+                </div>
+                {onClearRules && (
+                  <ActionBtn icon={<Trash2 size={13} />} label="Clear Sheet Rules" tone="danger" onClick={() => onClearRules('sheet')} />
                 )}
               </SubSection>
 
@@ -1639,7 +1650,7 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               <ToolSection icon={<FunctionSquare size={13} />} title="Formulas">
                 <ActionBtn
                   icon={<FunctionSquare size={16} />}
-                  label="Browse & Insert Excel Function (fx)"
+                  label="Browse & Insert Lattice Function (fx)"
                   tone="primary"
                   onClick={() => {
                     onClose();
@@ -1649,17 +1660,21 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
               </ToolSection>
             )}
 
-            <ToolSection icon={<Table2 size={13} />} title="Tables">
+            <ToolSection icon={<Table2 size={13} />} title="Tables & Summaries">
               <div className="grid grid-cols-2 gap-1.5">
                 <ActionBtn icon={<Table2 size={15} className="text-[#107c41]" />} label="Create Table..." onClick={() => { onClose(); onInsertTable?.(); }} />
-                <ActionBtn
-                  icon={<Table2 size={15} className="text-[#107c41]" />}
-                  label="Quick Styled Table"
-                  onClick={() => {
-                    onClose();
-                    onFormatAsTable?.(TABLE_STYLES[0]);
-                  }}
-                />
+                {onOpenPivotBuilder ? (
+                  <ActionBtn icon={<Layers size={15} className="text-blue-600" />} label="Pivot Summary..." onClick={() => { onClose(); onOpenPivotBuilder(); }} />
+                ) : (
+                  <ActionBtn
+                    icon={<Table2 size={15} className="text-[#107c41]" />}
+                    label="Quick Styled Table"
+                    onClick={() => {
+                      onClose();
+                      onFormatAsTable?.(TABLE_STYLES[0]);
+                    }}
+                  />
+                )}
               </div>
               {onFormatAsTable && (
                 <SubSection label="Table Style Gallery">
@@ -1848,7 +1863,10 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                 <ActionBtn icon={<Target size={15} className="text-emerald-600" />} label="Goal Seek..." onClick={() => { onClose(); onOpenGoalSeek?.(); }} />
                 <ActionBtn icon={<Layers size={15} className="text-indigo-600" />} label={scenariosCount > 0 ? `Scenarios (${scenariosCount})` : 'Scenarios...'} onClick={() => { onClose(); onOpenScenarios?.(); }} />
                 <ActionBtn icon={<CopyMinus size={15} />} label="Deduplicate" onClick={() => onRemoveDuplicates?.()} />
-                <ActionBtn icon={<SplitSquareHorizontal size={15} />} label="Text to Cols" onClick={() => onTextToColumns?.()} />
+                <ActionBtn icon={<SplitSquareHorizontal size={15} />} label="Text to Cols" onClick={() => { onClose(); onTextToColumns?.(); }} />
+                {onOpenSubtotalDialog && (
+                  <ActionBtn icon={<Calculator size={15} className="text-indigo-600" />} label="Subtotals..." onClick={() => { onClose(); onOpenSubtotalDialog(); }} />
+                )}
                 <ActionBtn icon={<ShieldCheck size={15} />} label="Validation" onClick={() => { onClose(); onDataValidation(); }} />
                 <ActionBtn icon={<Table2 size={15} />} label="Create Table" onClick={() => { onClose(); onInsertTable?.(); }} />
               </div>
@@ -2352,6 +2370,18 @@ const MobileToolsDrawerContent: React.FC<MobileToolsDrawerProps> = ({
                   </button>
                 ))}
               </div>
+
+              {onOpenPivotBuilder && (
+                <ActionBtn
+                  icon={<Layers size={15} />}
+                  label="Summarize with Pivot..."
+                  tone="primary"
+                  onClick={() => {
+                    onClose();
+                    onOpenPivotBuilder();
+                  }}
+                />
+              )}
 
               <ActionBtn
                 icon={<Table2 size={15} />}

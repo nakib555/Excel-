@@ -5,9 +5,28 @@ import {
     parseCellId,
     numToChar,
     computeAutoFitColumnWidth,
-    computeAutoFitRowHeight
+    computeAutoFitRowHeight,
+    getEffectiveHiddenRows,
+    setSheetContextForEvaluator,
+    recalculateSheetWithSpills
 } from '../../utils';
 import { MIN_ROW_HEIGHT, MIN_COL_WIDTH, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from '../constants/grid.constants';
+
+const recalculateAfterVisibilityChange = (sheet: Sheet, nextRowHeights: Record<number, number>): Sheet => {
+    const nextHidden = getEffectiveHiddenRows({ hiddenRows: sheet.hiddenRows, rowHeights: nextRowHeights });
+    setSheetContextForEvaluator(sheet.name, {
+        cells: sheet.cells || {},
+        hiddenRows: nextHidden,
+        ...(sheet.pivotMeta !== undefined ? { pivotMeta: sheet.pivotMeta } : {}),
+    });
+    const nextCells = recalculateSheetWithSpills(
+        sheet.cells || {},
+        sheet.name,
+        { rows: 1000, cols: 100 },
+        sheet.merges || []
+    );
+    return { ...sheet, rowHeights: nextRowHeights, cells: nextCells };
+};
 
 interface UseResizeHandlersProps {
     setSheets: React.Dispatch<React.SetStateAction<Sheet[]>>;
@@ -87,6 +106,7 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
             
             const newColWidths = { ...s.columnWidths };
             const newRowHeights = { ...s.rowHeights };
+            let unhidAny = false;
             
             const targets = s.selectionRange && s.selectionRange.length > 0 
                 ? s.selectionRange 
@@ -97,15 +117,17 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
                 if (p) {
                     const c = numToChar(p.col);
                     delete newColWidths[c];
+                    if (newRowHeights[p.row] === 0) unhidAny = true;
                     delete newRowHeights[p.row];
                 }
             });
             
-            return { 
+            const nextSheet = { 
                 ...s, 
                 columnWidths: newColWidths, 
                 rowHeights: newRowHeights 
             };
+            return unhidAny ? recalculateAfterVisibilityChange(nextSheet, newRowHeights) : nextSheet;
         })); 
     }, [activeSheetId, activeCell, setSheets]);
 
@@ -184,8 +206,15 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
             setSheets(prev => prev.map(s => {
                 if (s.id !== activeSheetId) return s;
                 const nextRowHeights = { ...s.rowHeights };
-                rows.forEach(r => { nextRowHeights[r] = Math.min(400, Math.max(0, parsed)); });
-                return { ...s, rowHeights: nextRowHeights };
+                let visibilityChanged = false;
+                const clamped = Math.min(400, Math.max(0, parsed));
+                rows.forEach(r => {
+                    if ((nextRowHeights[r] === 0) !== (clamped === 0)) visibilityChanged = true;
+                    nextRowHeights[r] = clamped;
+                });
+                return visibilityChanged
+                    ? recalculateAfterVisibilityChange(s, nextRowHeights)
+                    : { ...s, rowHeights: nextRowHeights };
             }));
         }
     }, [activeCell, activeSheet, activeSheetId, setSheets, onPrompt]);
@@ -216,13 +245,23 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
     }, [activeCell, activeSheet, activeSheetId, setSheets, onPrompt]);
 
     const handleHideRow = useCallback(() => {
-        const p = activeCell ? parseCellId(activeCell) : null;
-        if (!p) return;
+        const targets = activeSheet.selectionRange && activeSheet.selectionRange.length > 0
+            ? activeSheet.selectionRange
+            : (activeCell ? [activeCell] : []);
+        const rows = new Set<number>();
+        targets.forEach(id => {
+            const parsed = parseCellId(id);
+            if (parsed) rows.add(parsed.row);
+        });
+        if (rows.size === 0) return;
+
         setSheets(prev => prev.map(s => {
             if (s.id !== activeSheetId) return s;
-            return { ...s, rowHeights: { ...s.rowHeights, [p.row]: 0 } };
+            const nextHeights = { ...s.rowHeights };
+            rows.forEach(r => { nextHeights[r] = 0; });
+            return recalculateAfterVisibilityChange(s, nextHeights);
         }));
-    }, [activeCell, activeSheetId, setSheets]);
+    }, [activeCell, activeSheet.selectionRange, activeSheetId, setSheets]);
 
     const handleUnhideRow = useCallback(() => {
         const targets = activeSheet.selectionRange && activeSheet.selectionRange.length > 0
@@ -247,7 +286,7 @@ export const useResizeHandlers = ({ setSheets, activeSheetId, activeSheet, activ
                     }
                 });
             }
-            return { ...s, rowHeights: nextHeights };
+            return recalculateAfterVisibilityChange(s, nextHeights);
         }));
     }, [activeCell, activeSheet.selectionRange, activeSheetId, setSheets]);
 

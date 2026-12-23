@@ -8,8 +8,8 @@ import {
   ArraySize,
 } from 'hyperformula';
 import * as formulajs from '@formulajs/formulajs';
-import { CellData, CellId, NamedRange } from '../types';
-import { expandBoundsWithMerges, getCellId, parseCellId } from './helpers';
+import { CellData, CellId, NamedRange, PivotSummaryMeta } from '../types';
+import { expandBoundsWithMerges, getCellId, numToChar, parseCellId } from './helpers';
 
 export const IMAGE_CELL_MARKER_PREFIX = '__LATTICE_IMAGE__';
 
@@ -716,27 +716,90 @@ const detectEtsSeasonality = (values: number[]): number => {
   return bestAcf >= 0.3 ? bestLag : 0;
 };
 
-const fitAndForecastEts = (values: number[], horizon: number, seasonPeriod: number): number => {
+interface EtsFitMetrics {
+  forecast: number;
+  alpha: number;
+  beta: number;
+  gamma: number;
+  mae: number;
+  rmse: number;
+  smape: number;
+  mase: number;
+}
+
+const normSInv = (p: number): number => {
+  // Acklam's rational approximation for standard normal inverse CDF
+  if (p <= 0 || p >= 1) return NaN;
+  const a1 = -3.969683028665376e1;
+  const a2 = 2.209460984245205e2;
+  const a3 = -2.759285104469687e2;
+  const a4 = 1.38357751867269e2;
+  const a5 = -3.066479806614716e1;
+  const a6 = 2.506628277459239;
+  const b1 = -5.447609879822406e1;
+  const b2 = 1.615858368580409e2;
+  const b3 = -1.556989798598866e2;
+  const b4 = 6.680131188771972e1;
+  const b5 = -1.328068155288572e1;
+  const c1 = -7.784894002430293e-3;
+  const c2 = -3.223964580411365e-1;
+  const c3 = -2.400758277161838;
+  const c4 = -2.549732539343734;
+  const c5 = 4.374664141464968;
+  const c6 = 2.938163982698783;
+  const d1 = 7.784695709041462e-3;
+  const d2 = 3.224671290700398e-1;
+  const d3 = 2.445134137142996;
+  const d4 = 3.754408661907416;
+  const pLow = 0.02425;
+  const pHigh = 1 - pLow;
+  if (p < pLow) {
+    const q = Math.sqrt(-2 * Math.log(p));
+    return (((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+  }
+  if (p <= pHigh) {
+    const q = p - 0.5;
+    const r = q * q;
+    return ((((((a1 * r + a2) * r + a3) * r + a4) * r + a5) * r + a6) * q) / (((((b1 * r + b2) * r + b3) * r + b4) * r + b5) * r + 1);
+  }
+  const q = Math.sqrt(-2 * Math.log(1 - p));
+  return -(((((c1 * q + c2) * q + c3) * q + c4) * q + c5) * q + c6) / ((((d1 * q + d2) * q + d3) * q + d4) * q + 1);
+};
+
+const fitEtsDetailed = (values: number[], horizon: number, seasonPeriod: number): EtsFitMetrics => {
   const n = values.length;
-  if (n === 1) return values[0];
+  if (n <= 1) {
+    const v = values[0] ?? 0;
+    return { forecast: v, alpha: 0.5, beta: 0, gamma: 0, mae: 0, rmse: 0, smape: 0, mase: 0 };
+  }
   const m = seasonPeriod >= 2 && seasonPeriod * 2 <= n ? Math.trunc(seasonPeriod) : 0;
 
+  let bestSse = Infinity;
+  let bestForecast = values[n - 1];
+  let bestAlpha = 0.3;
+  let bestBeta = 0.1;
+  let bestGamma = 0;
+  let bestAbsErrSum = 0;
+  let bestSmapeSum = 0;
+  let bestSteps = 1;
+
   if (m === 0) {
-    // Holt's linear exponential smoothing
     const alphas = [0.1, 0.3, 0.5, 0.7, 0.9];
     const betas = [0.05, 0.15, 0.3, 0.5];
-    let bestSse = Infinity;
-    let bestForecast = values[n - 1];
-
     for (const alpha of alphas) {
       for (const beta of betas) {
         let level = values[0];
         let trend = values[1] - values[0];
         let sse = 0;
+        let absSum = 0;
+        let smapeSum = 0;
         for (let t = 1; t < n; t++) {
           const pred = level + trend;
           const err = values[t] - pred;
           sse += err * err;
+          absSum += Math.abs(err);
+          const denom = Math.abs(values[t]) + Math.abs(pred);
+          smapeSum += denom > 0 ? (2 * Math.abs(err)) / denom : 0;
           const prevLevel = level;
           level = alpha * values[t] + (1 - alpha) * (level + trend);
           trend = beta * (level - prevLevel) + (1 - beta) * trend;
@@ -744,52 +807,90 @@ const fitAndForecastEts = (values: number[], horizon: number, seasonPeriod: numb
         if (sse < bestSse) {
           bestSse = sse;
           bestForecast = level + horizon * trend;
+          bestAlpha = alpha;
+          bestBeta = beta;
+          bestGamma = 0;
+          bestAbsErrSum = absSum;
+          bestSmapeSum = smapeSum;
+          bestSteps = Math.max(1, n - 1);
         }
       }
     }
-    return bestForecast;
-  }
+  } else {
+    const alphas = [0.2, 0.4, 0.6];
+    const betas = [0.05, 0.2];
+    const gammas = [0.2, 0.4, 0.6];
+    const firstMean = values.slice(0, m).reduce((a, b) => a + b, 0) / m;
+    const secondMean = values.slice(m, 2 * m).reduce((a, b) => a + b, 0) / m;
+    const initTrend = (secondMean - firstMean) / m;
 
-  // Additive Holt-Winters triple exponential smoothing
-  const alphas = [0.2, 0.4, 0.6];
-  const betas = [0.05, 0.2];
-  const gammas = [0.2, 0.4, 0.6];
-  let bestSse = Infinity;
-  let bestForecast = values[n - 1];
-
-  const firstMean = values.slice(0, m).reduce((a, b) => a + b, 0) / m;
-  const secondMean = values.slice(m, 2 * m).reduce((a, b) => a + b, 0) / m;
-  const initTrend = (secondMean - firstMean) / m;
-
-  for (const alpha of alphas) {
-    for (const beta of betas) {
-      for (const gamma of gammas) {
-        let level = firstMean;
-        let trend = initTrend;
-        const seasonals = new Array<number>(m);
-        for (let i = 0; i < m; i++) seasonals[i] = values[i] - firstMean;
-        let sse = 0;
-        for (let t = m; t < n; t++) {
-          const sIdx = t % m;
-          const pred = level + trend + seasonals[sIdx];
-          const err = values[t] - pred;
-          sse += err * err;
-          const prevLevel = level;
-          level = alpha * (values[t] - seasonals[sIdx]) + (1 - alpha) * (level + trend);
-          trend = beta * (level - prevLevel) + (1 - beta) * trend;
-          seasonals[sIdx] = gamma * (values[t] - level) + (1 - gamma) * seasonals[sIdx];
-        }
-        if (sse < bestSse) {
-          bestSse = sse;
-          const futureSteps = Math.max(0, Math.round(horizon));
-          const sIdx = ((n - 1 + futureSteps) % m + m) % m;
-          bestForecast = level + horizon * trend + seasonals[sIdx];
+    for (const alpha of alphas) {
+      for (const beta of betas) {
+        for (const gamma of gammas) {
+          let level = firstMean;
+          let trend = initTrend;
+          const seasonals = new Array<number>(m);
+          for (let i = 0; i < m; i++) seasonals[i] = values[i] - firstMean;
+          let sse = 0;
+          let absSum = 0;
+          let smapeSum = 0;
+          for (let t = m; t < n; t++) {
+            const sIdx = t % m;
+            const pred = level + trend + seasonals[sIdx];
+            const err = values[t] - pred;
+            sse += err * err;
+            absSum += Math.abs(err);
+            const denom = Math.abs(values[t]) + Math.abs(pred);
+            smapeSum += denom > 0 ? (2 * Math.abs(err)) / denom : 0;
+            const prevLevel = level;
+            level = alpha * (values[t] - seasonals[sIdx]) + (1 - alpha) * (level + trend);
+            trend = beta * (level - prevLevel) + (1 - beta) * trend;
+            seasonals[sIdx] = gamma * (values[t] - level) + (1 - gamma) * seasonals[sIdx];
+          }
+          if (sse < bestSse) {
+            bestSse = sse;
+            const futureSteps = Math.max(0, Math.round(horizon));
+            const sIdx = ((n - 1 + futureSteps) % m + m) % m;
+            bestForecast = level + horizon * trend + seasonals[sIdx];
+            bestAlpha = alpha;
+            bestBeta = beta;
+            bestGamma = gamma;
+            bestAbsErrSum = absSum;
+            bestSmapeSum = smapeSum;
+            bestSteps = Math.max(1, n - m);
+          }
         }
       }
     }
   }
-  return bestForecast;
+
+  const naiveStep = m > 0 ? m : 1;
+  let naiveMaeSum = 0;
+  let naiveCount = 0;
+  for (let t = naiveStep; t < n; t++) {
+    naiveMaeSum += Math.abs(values[t] - values[t - naiveStep]);
+    naiveCount++;
+  }
+  const naiveMae = naiveCount > 0 ? naiveMaeSum / naiveCount : 0;
+  const mae = bestAbsErrSum / bestSteps;
+  const rmse = Math.sqrt(bestSse / bestSteps);
+  const smape = (bestSmapeSum / bestSteps) * 100;
+  const mase = naiveMae > 1e-12 ? mae / naiveMae : mae;
+
+  return {
+    forecast: bestForecast,
+    alpha: bestAlpha,
+    beta: bestBeta,
+    gamma: bestGamma,
+    mae,
+    rmse,
+    smape,
+    mase,
+  };
 };
+
+const fitAndForecastEts = (values: number[], horizon: number, seasonPeriod: number): number =>
+  fitEtsDetailed(values, horizon, seasonPeriod).forecast;
 
 const computeOddFirstPrice = (
   settlement: number,
@@ -995,6 +1096,31 @@ const convertBahtText = (rawNum: number): string => {
 
 // Forward declaration populated after HyperFormula.buildEmpty
 let hfInstance: HyperFormula;
+const sheetRawFormulaMap = new Map<string, Map<CellId, string>>();
+const sheetHiddenRowsMap = new Map<string, Set<number>>();
+const sheetPivotMetaMap = new Map<string, PivotSummaryMeta[]>();
+
+export const setSheetContextForEvaluator = (
+  sheetName: string,
+  opts: { hiddenRows?: number[]; pivotMeta?: PivotSummaryMeta[]; cells?: Record<CellId, CellData> }
+) => {
+  if (!sheetName) return;
+  if (opts.hiddenRows !== undefined) {
+    sheetHiddenRowsMap.set(sheetName, new Set(opts.hiddenRows));
+  }
+  if (opts.pivotMeta !== undefined) {
+    sheetPivotMetaMap.set(sheetName, opts.pivotMeta);
+  }
+  if (opts.cells !== undefined) {
+    const fMap = new Map<CellId, string>();
+    for (const [id, cell] of Object.entries(opts.cells)) {
+      if (cell?.raw?.startsWith('=')) {
+        fMap.set(id.toUpperCase(), cell.raw);
+      }
+    }
+    sheetRawFormulaMap.set(sheetName, fMap);
+  }
+};
 
 class LatticeExcelPlugin extends FunctionPlugin {
   static implementedFunctions = {
@@ -2005,6 +2131,37 @@ class LatticeExcelPlugin extends FunctionPlugin {
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
         { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
       ],
+    },
+    'FORECAST.ETS.CONFINT': {
+      method: 'forecastEtsConfintFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    'FORECAST.ETS.STAT': {
+      method: 'forecastEtsStatFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.RANGE },
+        { argumentType: FunctionArgumentType.NUMBER },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+        { argumentType: FunctionArgumentType.NUMBER, optionalArg: true },
+      ],
+    },
+    GETPIVOTDATA: {
+      method: 'getpivotdataFn',
+      parameters: [
+        { argumentType: FunctionArgumentType.STRING },
+        { argumentType: FunctionArgumentType.ANY },
+      ],
+      repeatLastArgs: 2,
     },
     VDB: {
       method: 'vdbFn',
@@ -4513,6 +4670,264 @@ class LatticeExcelPlugin extends FunctionPlugin {
     );
   }
 
+  forecastEtsConfintFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('FORECAST.ETS.CONFINT'),
+      (
+        targetDate: number,
+        valuesRange: SimpleRangeValue,
+        timelineRange: SimpleRangeValue,
+        confidenceLevel = 0.95,
+        seasonality = 1,
+        dataCompletion = 1,
+        aggregation = 1
+      ) => {
+        if (!Number.isFinite(confidenceLevel) || confidenceLevel <= 0 || confidenceLevel >= 1) {
+          return new CellError(ErrorType.NUM);
+        }
+        const vals = toMatrixValues(valuesRange).flat();
+        const timesRaw = toMatrixValues(timelineRange).flat();
+        const prep = prepareEtsSeries(vals, timesRaw, dataCompletion, aggregation);
+        if (prep instanceof CellError) return prep;
+        const { times, values, step } = prep;
+        const horizon = (targetDate - times[times.length - 1]) / step;
+        if (!Number.isFinite(horizon) || horizon < 0) return new CellError(ErrorType.NUM);
+        const sParam = Math.trunc(seasonality);
+        if (sParam < 0) return new CellError(ErrorType.NUM);
+        const period = sParam === 1 ? detectEtsSeasonality(values) : sParam;
+        const fit = fitEtsDetailed(values, horizon, period);
+        const z = normSInv((1 + confidenceLevel) / 2);
+        const horizonScale = Math.sqrt(1 + 0.1 * Math.max(0, horizon - 1));
+        return Math.abs(z) * fit.rmse * horizonScale;
+      }
+    );
+  }
+
+  forecastEtsStatFn(ast: any, state: any) {
+    return this.runFunction(
+      ast.args,
+      state,
+      this.metadata('FORECAST.ETS.STAT'),
+      (
+        valuesRange: SimpleRangeValue,
+        timelineRange: SimpleRangeValue,
+        statisticType: number,
+        seasonality = 1,
+        dataCompletion = 1,
+        aggregation = 1
+      ) => {
+        const statType = Math.trunc(statisticType);
+        if (statType < 1 || statType > 8) return new CellError(ErrorType.NUM);
+        const vals = toMatrixValues(valuesRange).flat();
+        const timesRaw = toMatrixValues(timelineRange).flat();
+        const prep = prepareEtsSeries(vals, timesRaw, dataCompletion, aggregation);
+        if (prep instanceof CellError) return prep;
+        const sParam = Math.trunc(seasonality);
+        if (sParam < 0) return new CellError(ErrorType.NUM);
+        const period = sParam === 1 ? detectEtsSeasonality(prep.values) : sParam;
+        const fit = fitEtsDetailed(prep.values, 1, period);
+        switch (statType) {
+          case 1:
+            return fit.alpha;
+          case 2:
+            return fit.beta;
+          case 3:
+            return fit.gamma;
+          case 4:
+            return fit.mase;
+          case 5:
+            return fit.smape;
+          case 6:
+            return fit.mae;
+          case 7:
+            return fit.rmse;
+          case 8:
+          default:
+            return prep.step;
+        }
+      }
+    );
+  }
+
+  getpivotdataFn(ast: any, state: any) {
+    if (!hfInstance || !ast?.args || ast.args.length < 2 || (ast.args.length - 2) % 2 !== 0) {
+      return new CellError(ErrorType.VALUE);
+    }
+
+    const evalArgVal = (argAst: any): unknown => {
+      const v = this.evaluateAst(argAst, state);
+      if (v instanceof SimpleRangeValue) {
+        const data = v.data;
+        return data?.[0]?.[0];
+      }
+      return v;
+    };
+
+    const dataFieldVal = evalArgVal(ast.args[0]);
+    if (dataFieldVal instanceof CellError) return dataFieldVal;
+    const dataField = String(dataFieldVal ?? '').trim().toLowerCase();
+
+    const refNode = ast.args[1];
+    let anchorCol = 0;
+    let anchorRow = 0;
+    let targetSheetId: number | undefined;
+    if (refNode?.type === 'CELL_REFERENCE' && refNode.reference) {
+      const addr =
+        typeof refNode.reference.toSimpleCellAddress === 'function'
+          ? refNode.reference.toSimpleCellAddress(state.formulaAddress)
+          : refNode.reference;
+      anchorCol = addr.col;
+      anchorRow = addr.row;
+      targetSheetId = addr.sheet;
+    } else if (refNode?.type === 'CELL_RANGE' && refNode.start) {
+      const addr =
+        typeof refNode.start.toSimpleCellAddress === 'function'
+          ? refNode.start.toSimpleCellAddress(state.formulaAddress)
+          : refNode.start;
+      anchorCol = addr.col;
+      anchorRow = addr.row;
+      targetSheetId = addr.sheet;
+    } else {
+      return new CellError(ErrorType.REF);
+    }
+
+    const sheetId = targetSheetId ?? state.formulaAddress.sheet;
+    const sheetName = hfInstance.getSheetName(sheetId) || 'Sheet1';
+    const pairs: Array<{ field: string; item: string }> = [];
+    for (let k = 2; k < ast.args.length; k += 2) {
+      const fVal = evalArgVal(ast.args[k]);
+      const iVal = evalArgVal(ast.args[k + 1]);
+      if (fVal instanceof CellError) return fVal;
+      if (iVal instanceof CellError) return iVal;
+      pairs.push({
+        field: String(fVal ?? '').trim().toLowerCase(),
+        item: String(iVal ?? '').trim().toLowerCase(),
+      });
+    }
+
+    // Check registered PivotSummaryMeta first
+    const metas = sheetPivotMetaMap.get(sheetName) || [];
+    for (const meta of metas) {
+      const [sStr, eStr] = meta.targetRange.split(':');
+      const sCoords = parseCellId(sStr);
+      const eCoords = parseCellId(eStr || sStr);
+      if (!sCoords || !eCoords) continue;
+      if (
+        anchorCol >= sCoords.col &&
+        anchorCol <= eCoords.col &&
+        anchorRow >= sCoords.row &&
+        anchorRow <= eCoords.row
+      ) {
+        if (dataField) {
+          const validDataNames = new Set([
+            meta.valueField.toLowerCase(),
+            `${meta.aggregation} of ${meta.valueField}`.toLowerCase(),
+          ]);
+          if (!validDataNames.has(dataField)) return new CellError(ErrorType.REF);
+        }
+
+        const rowFieldNames = meta.rowFields.map((f) => f.toLowerCase());
+        const colFieldName = meta.colField?.toLowerCase() || '';
+        const selectedRowFilters = new Map<number, string>();
+        let selectedColItem: string | null = null;
+
+        for (const p of pairs) {
+          const rIdx = rowFieldNames.indexOf(p.field);
+          if (rIdx >= 0) {
+            selectedRowFilters.set(rIdx, p.item);
+          } else if (colFieldName && p.field === colFieldName) {
+            selectedColItem = p.item;
+          } else {
+            return new CellError(ErrorType.REF);
+          }
+        }
+
+        let targetRowOffset = -1;
+        if (selectedRowFilters.size === 0) {
+          targetRowOffset = meta.rowKeys.length; // Grand Total row
+        } else {
+          targetRowOffset = meta.rowKeys.findIndex((keyStr) => {
+            const parts = keyStr.split(' · ').map((s) => s.trim().toLowerCase());
+            if (selectedRowFilters.size === 1 && rowFieldNames.length === 1) {
+              return keyStr.trim().toLowerCase() === selectedRowFilters.get(0);
+            }
+            for (const [fIdx, expectedItem] of selectedRowFilters.entries()) {
+              if ((parts[fIdx] ?? '') !== expectedItem) return false;
+            }
+            return true;
+          });
+        }
+        if (targetRowOffset < 0) return new CellError(ErrorType.REF);
+
+        let targetColOffset = 1;
+        if (meta.colField) {
+          if (selectedColItem === null) {
+            if (!meta.grandTotalColLabel) return new CellError(ErrorType.REF);
+            targetColOffset = 1 + meta.colKeys.length;
+          } else {
+            const cIdx = meta.colKeys.findIndex((ck) => ck.trim().toLowerCase() === selectedColItem);
+            if (cIdx < 0) return new CellError(ErrorType.REF);
+            targetColOffset = 1 + cIdx;
+          }
+        }
+
+        const lookupCol = sCoords.col + targetColOffset;
+        const lookupRow = sCoords.row + 1 + targetRowOffset;
+        if (lookupCol > eCoords.col || lookupRow > eCoords.row) return new CellError(ErrorType.REF);
+        const val = hfInstance.getCellValue({ sheet: sheetId, col: lookupCol, row: lookupRow });
+        return val === null || val === undefined ? 0 : (val as any);
+      }
+    }
+
+    // Fallback: scan live grid table anchored at (anchorCol, anchorRow)
+    const readStr = (c: number, r: number): string => {
+      const v = hfInstance.getCellValue({ sheet: sheetId, col: c, row: r });
+      return v === null || v === undefined ? '' : String(v).trim();
+    };
+    let maxCol = anchorCol;
+    while (maxCol < anchorCol + 64 && readStr(maxCol + 1, anchorRow) !== '') maxCol++;
+    let maxRow = anchorRow;
+    while (maxRow < anchorRow + 200 && readStr(anchorCol, maxRow + 1) !== '') maxRow++;
+    if (maxCol === anchorCol || maxRow === anchorRow) return new CellError(ErrorType.REF);
+
+    const colHeaders: string[] = [];
+    for (let c = anchorCol + 1; c <= maxCol; c++) {
+      colHeaders.push(readStr(c, anchorRow).toLowerCase());
+    }
+    const rowLabels: string[] = [];
+    for (let r = anchorRow + 1; r <= maxRow; r++) {
+      rowLabels.push(readStr(anchorCol, r).toLowerCase());
+    }
+
+    const cornerField = readStr(anchorCol, anchorRow).toLowerCase();
+    let matchedRowIdx = rowLabels.findIndex((lbl) => lbl === 'grand total');
+    let matchedColIdx = colHeaders.length === 1 ? 0 : colHeaders.findIndex((h) => h === 'grand total');
+
+    for (const p of pairs) {
+      const rMatch = rowLabels.findIndex((lbl) => lbl === p.item);
+      const cMatch = colHeaders.findIndex((h) => h === p.item);
+      if (cornerField.includes(p.field) && rMatch >= 0) {
+        matchedRowIdx = rMatch;
+      } else if (cMatch >= 0) {
+        matchedColIdx = cMatch;
+      } else if (rMatch >= 0) {
+        matchedRowIdx = rMatch;
+      } else {
+        return new CellError(ErrorType.REF);
+      }
+    }
+
+    if (matchedRowIdx < 0 || matchedColIdx < 0) return new CellError(ErrorType.REF);
+    const val = hfInstance.getCellValue({
+      sheet: sheetId,
+      col: anchorCol + 1 + matchedColIdx,
+      row: anchorRow + 1 + matchedRowIdx,
+    });
+    return val === null || val === undefined ? 0 : (val as any);
+  }
+
   durationFn(ast: any, state: any) {
     return this.runFunction(
       ast.args,
@@ -5172,7 +5587,7 @@ export const preprocessModernExcelFormulas = (
     );
   }
 
-  const quickPattern = /\b(LET|LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|OFFSET|GROUPBY|PIVOTBY|AREAS)\b/i;
+  const quickPattern = /\b(LET|LAMBDA|MAP|REDUCE|SCAN|BYROW|BYCOL|MAKEARRAY|OFFSET|GROUPBY|PIVOTBY|AREAS|SUBTOTAL)\b/i;
   const hasNamedLambda = namedLambdasMap.size > 0;
   if (!quickPattern.test(working) && !hasNamedLambda) {
     return working;
@@ -5491,6 +5906,118 @@ export const preprocessModernExcelFormulas = (
                 continue;
               }
             }
+
+            // 12. SUBTOTAL(function_num, ref1, [ref2], ...) — true nested-SUBTOTAL exclusion & 101–111 hidden-row skip
+            if (fnUpper === 'SUBTOTAL' && rawArgs.length >= 2) {
+              const rawCode = preprocessModernExcelFormulas('=' + rawArgs[0].trim(), sheetId, depth + 1);
+              let codeNum = Number(rawArgs[0].trim());
+              if (Number.isNaN(codeNum)) {
+                try {
+                  const evalCode = hfInstance.calculateFormula(rawCode, sheetId);
+                  codeNum = Number(evalCode);
+                } catch {
+                  codeNum = NaN;
+                }
+              }
+              const fnInt = Math.trunc(codeNum);
+              const ignoreHidden = fnInt >= 101 && fnInt <= 111;
+              const baseCode = ignoreHidden ? fnInt - 100 : fnInt;
+              const aggFnMap: Record<number, string> = {
+                1: 'AVERAGE',
+                2: 'COUNT',
+                3: 'COUNTA',
+                4: 'MAX',
+                5: 'MIN',
+                6: 'PRODUCT',
+                7: 'STDEV.S',
+                8: 'STDEV.P',
+                9: 'SUM',
+                10: 'VAR.S',
+                11: 'VAR.P',
+              };
+              const targetAggFn = aggFnMap[baseCode];
+              if (!targetAggFn) {
+                out += '#VALUE!';
+                i = closeIdx + 1;
+                continue;
+              }
+
+              const activeSheetName = hfInstance.getSheetName(sheetId) || 'Sheet1';
+              const rewrittenRefs: string[] = [];
+              let hadRef = false;
+
+              for (const rawRefArg of rawArgs.slice(1)) {
+                const trimmedArg = rawRefArg.trim();
+                const refMatch = trimmedArg.match(
+                  /^((?:(?:'(?:''|[^'])*'|[A-Za-z0-9_]+)!))?(\$?[A-Z]+\$?\d+)(?::(\$?[A-Z]+\$?\d+))?$/i
+                );
+                if (!refMatch) {
+                  rewrittenRefs.push(
+                    preprocessModernExcelFormulas('=' + trimmedArg, sheetId, depth + 1).slice(1)
+                  );
+                  hadRef = true;
+                  continue;
+                }
+
+                hadRef = true;
+                const sheetPrefix = refMatch[1] || '';
+                const targetSheetName = sheetPrefix
+                  ? sheetPrefix.slice(0, -1).replace(/^'(.*)'$/, '$1').replace(/''/g, "'")
+                  : activeSheetName;
+                const sCoords = parseCellId(refMatch[2].replace(/\$/g, '').toUpperCase());
+                const eCoords = parseCellId((refMatch[3] || refMatch[2]).replace(/\$/g, '').toUpperCase());
+                if (!sCoords || !eCoords) continue;
+
+                const minCol = Math.min(sCoords.col, eCoords.col);
+                const maxCol = Math.max(sCoords.col, eCoords.col);
+                const minRow = Math.min(sCoords.row, eCoords.row);
+                const maxRow = Math.max(sCoords.row, eCoords.row);
+
+                const rawFormulas = sheetRawFormulaMap.get(targetSheetName);
+                const hiddenSet = ignoreHidden ? sheetHiddenRowsMap.get(targetSheetName) : undefined;
+
+                // Filter column-by-column into contiguous row intervals to preserve clean range refs
+                for (let c = minCol; c <= maxCol; c++) {
+                  const colChar = numToChar(c);
+                  let runStart: number | null = null;
+                  for (let r = minRow; r <= maxRow; r++) {
+                    const cid = `${colChar}${r + 1}`;
+                    const cellRaw = rawFormulas?.get(cid) || '';
+                    const isNestedSubtotal = /^\s*=\s*(?:SUBTOTAL|AGGREGATE)\s*\(/i.test(cellRaw);
+                    const isHiddenRow = Boolean(hiddenSet?.has(r));
+                    const keep = !isNestedSubtotal && !isHiddenRow;
+
+                    if (keep && runStart === null) {
+                      runStart = r;
+                    } else if (!keep && runStart !== null) {
+                      const segRef =
+                        runStart === r - 1
+                          ? `${sheetPrefix}${colChar}${runStart + 1}`
+                          : `${sheetPrefix}${colChar}${runStart + 1}:${colChar}${r}`;
+                      rewrittenRefs.push(segRef);
+                      runStart = null;
+                    }
+                  }
+                  if (runStart !== null) {
+                    const segRef =
+                      runStart === maxRow
+                        ? `${sheetPrefix}${colChar}${runStart + 1}`
+                        : `${sheetPrefix}${colChar}${runStart + 1}:${colChar}${maxRow + 1}`;
+                    rewrittenRefs.push(segRef);
+                  }
+                }
+              }
+
+              if (!hadRef) {
+                out += '#VALUE!';
+              } else if (rewrittenRefs.length === 0) {
+                out += baseCode === 9 || baseCode === 2 || baseCode === 3 ? '0' : '#DIV/0!';
+              } else {
+                out += `${targetAggFn}(${rewrittenRefs.join(',')})`;
+              }
+              i = closeIdx + 1;
+              continue;
+            }
           }
         }
       }
@@ -5659,6 +6186,18 @@ export const getSheetId = (sheetName: string): number => {
 export const renameSheetInHF = (oldName: string, newName: string) => {
   if (!oldName || !newName || oldName === newName) return;
   try {
+    if (sheetRawFormulaMap.has(oldName)) {
+      sheetRawFormulaMap.set(newName, sheetRawFormulaMap.get(oldName)!);
+      sheetRawFormulaMap.delete(oldName);
+    }
+    if (sheetHiddenRowsMap.has(oldName)) {
+      sheetHiddenRowsMap.set(newName, sheetHiddenRowsMap.get(oldName)!);
+      sheetHiddenRowsMap.delete(oldName);
+    }
+    if (sheetPivotMetaMap.has(oldName)) {
+      sheetPivotMetaMap.set(newName, sheetPivotMetaMap.get(oldName)!);
+      sheetPivotMetaMap.delete(oldName);
+    }
     if (!hfInstance.doesSheetExist(oldName) || hfInstance.doesSheetExist(newName)) return;
     const sheetId = hfInstance.getSheetId(oldName);
     if (sheetId === undefined) return;
@@ -5673,6 +6212,9 @@ export const renameSheetInHF = (oldName: string, newName: string) => {
 export const deleteSheetInHF = (sheetName: string) => {
   if (!sheetName) return;
   try {
+    sheetRawFormulaMap.delete(sheetName);
+    sheetHiddenRowsMap.delete(sheetName);
+    sheetPivotMetaMap.delete(sheetName);
     if (!hfInstance.doesSheetExist(sheetName)) return;
     const sheetId = hfInstance.getSheetId(sheetName);
     if (sheetId === undefined) return;
@@ -5683,12 +6225,54 @@ export const deleteSheetInHF = (sheetName: string) => {
   }
 };
 
+export const getEffectiveHiddenRows = (sheet: {
+  hiddenRows?: number[];
+  rowHeights?: Record<number, number>;
+}): number[] => {
+  const hidden = new Set<number>(Array.isArray(sheet.hiddenRows) ? sheet.hiddenRows : []);
+  if (sheet.rowHeights && typeof sheet.rowHeights === 'object') {
+    for (const [k, h] of Object.entries(sheet.rowHeights)) {
+      const rowIdx = Number(k);
+      if (Number.isInteger(rowIdx) && rowIdx >= 0 && h === 0) {
+        hidden.add(rowIdx);
+      }
+    }
+  }
+  return Array.from(hidden);
+};
+
 export const syncWorkbookToHyperFormula = (
-  sheets: Array<{ name: string; cells: Record<CellId, CellData> }>,
+  sheets: Array<{
+    name: string;
+    cells: Record<CellId, CellData>;
+    hiddenRows?: number[];
+    rowHeights?: Record<number, number>;
+    pivotMeta?: PivotSummaryMeta[];
+  }>,
   options: { clearRemovedSheets?: boolean; clearSheetContents?: boolean } = {}
 ) => {
   if (!Array.isArray(sheets)) return;
   try {
+    // Populate sheet-level metadata snapshots BEFORE compiling formulas so SUBTOTAL & GETPIVOTDATA see full sheet context
+    if (options.clearRemovedSheets) {
+      const activeNames = new Set(sheets.map((s) => s.name));
+      for (const name of Array.from(sheetRawFormulaMap.keys())) {
+        if (!activeNames.has(name)) {
+          sheetRawFormulaMap.delete(name);
+          sheetHiddenRowsMap.delete(name);
+          sheetPivotMetaMap.delete(name);
+        }
+      }
+    }
+    for (const sheet of sheets) {
+      const hasHiddenInfo = sheet.hiddenRows !== undefined || sheet.rowHeights !== undefined;
+      setSheetContextForEvaluator(sheet.name, {
+        cells: sheet.cells || {},
+        ...(hasHiddenInfo ? { hiddenRows: getEffectiveHiddenRows(sheet) } : {}),
+        ...(sheet.pivotMeta !== undefined ? { pivotMeta: sheet.pivotMeta } : {}),
+      });
+    }
+
     hfInstance.batch(() => {
       if (options.clearRemovedSheets) {
         const activeNames = new Set(sheets.map((s) => s.name));
@@ -5721,8 +6305,12 @@ export const syncWorkbookToHyperFormula = (
   }
 };
 
-export const syncHyperFormula = (cells: Record<CellId, CellData>, sheetName: string) => {
-  syncWorkbookToHyperFormula([{ name: sheetName, cells }], { clearSheetContents: true });
+export const syncHyperFormula = (
+  cells: Record<CellId, CellData>,
+  sheetName: string,
+  opts?: { hiddenRows?: number[]; pivotMeta?: PivotSummaryMeta[] }
+) => {
+  syncWorkbookToHyperFormula([{ name: sheetName, cells, ...opts }], { clearSheetContents: true });
 };
 
 export const updateCellInHF = (id: string, raw: string, sheetName: string) => {
@@ -5731,6 +6319,15 @@ export const updateCellInHF = (id: string, raw: string, sheetName: string) => {
   if (!coords) return;
 
   try {
+    let fMap = sheetRawFormulaMap.get(sheetName);
+    if (!fMap) {
+      fMap = new Map<CellId, string>();
+      sheetRawFormulaMap.set(sheetName, fMap);
+    }
+    const upperId = id.toUpperCase();
+    if (raw.startsWith('=')) fMap.set(upperId, raw);
+    else fMap.delete(upperId);
+
     const val = normalizeHfInputValue(raw, sheetId);
 
     if (sheetId === undefined || sheetId === null) {

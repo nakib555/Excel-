@@ -91,6 +91,10 @@ import EvaluateFormulaDialog from '../components/dialogs/EvaluateFormulaDialog';
 import GoalSeekDialog from '../components/dialogs/GoalSeekDialog';
 import ScenarioSnapshotsDialog from '../components/dialogs/ScenarioSnapshotsDialog';
 import WatchWindowPanel from '../components/WatchWindowPanel';
+import ConditionalFormatDialog from '../components/dialogs/ConditionalFormatDialog';
+import PivotBuilderDialog from '../components/dialogs/PivotBuilderDialog';
+import SubtotalDialog from '../components/dialogs/SubtotalDialog';
+import TextToColumnsDialog from '../components/dialogs/TextToColumnsDialog';
 
 const REVISIONS_STORAGE_KEY = 'lattice_revisions_v1';
 const AUTOSAVE_STORAGE_KEY = 'lattice_autosave_v1';
@@ -372,6 +376,7 @@ export const AppRoot: React.FC = () => {
     columnFilters,
     sparklines,
     charts,
+    conditionalFormats,
     activeStyle,
     activeTable,
     isProtected
@@ -409,7 +414,9 @@ export const AppRoot: React.FC = () => {
     isWorkbookProtected,
     onNotify: notify,
     onConfirm: confirmAsync,
-    onPrompt: promptAsync
+    onPrompt: promptAsync,
+    onOpenCFDialog: (mode, ruleType) =>
+      dialogs.setCfDialogState({ open: true, mode, initialRuleType: ruleType })
   });
 
   const handleEffectiveCellClick = useCallback(
@@ -601,6 +608,10 @@ export const AppRoot: React.FC = () => {
       dialogs.showEvaluateFormula ||
       dialogs.showGoalSeek ||
       dialogs.showScenarios ||
+      dialogs.cfDialogState.open ||
+      dialogs.showPivotBuilder ||
+      dialogs.showSubtotalDialog ||
+      dialogs.showTextToColumns ||
       dialogs.showMobileResize ||
       Boolean(gridContextMenu?.open) ||
       mobileDrawerState.open
@@ -2024,9 +2035,12 @@ export const AppRoot: React.FC = () => {
             onImportCSV={guardMutation(() => setShowImportCSV(true), 'import files')}
             onApplyCFRule={guardMutation(cellHandlers.handleApplyCFRule, 'apply conditional formatting')}
             onClearRules={guardMutation(cellHandlers.handleClearRules, 'clear conditional formatting')}
+            onManageCFRules={guardMutation(() => dialogs.setCfDialogState({ open: true, mode: 'manage' }), 'manage conditional formatting rules')}
+            onOpenPivotBuilder={guardMutation(() => dialogs.setShowPivotBuilder(true), 'create a Pivot Summary')}
+            onOpenSubtotalDialog={guardMutation(() => dialogs.setShowSubtotalDialog(true), 'apply subtotals')}
             onFillDirection={guardMutation(cellHandlers.handleDirectionalFill, 'fill cells')}
             onRemoveDuplicates={guardMutation(cellHandlers.handleRemoveDuplicates, 'remove duplicates')}
-            onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
+            onTextToColumns={guardMutation(() => dialogs.setShowTextToColumns(true), 'split text to columns')}
             onInsertChart={guardMutation(cellHandlers.handleInsertChart, 'insert charts')}
             onInsertSparkline={guardMutation(cellHandlers.handleInsertSparkline, 'insert sparklines')}
             onProtectSheet={guardMutation(handleToggleSheetProtection, 'change sheet protection')}
@@ -2125,6 +2139,7 @@ export const AppRoot: React.FC = () => {
             columnFilters={columnFilters}
             sparklines={sparklines}
             charts={charts}
+            conditionalFormats={conditionalFormats}
             scale={zoom}
             centerActiveCell={forceCenter}
             showGridlines={showGridlines}
@@ -2309,11 +2324,14 @@ export const AppRoot: React.FC = () => {
         onFormatPainter={guardMutation(handleToggleFormatPainter, 'use Format Painter')}
         onApplyCFRule={guardMutation(cellHandlers.handleApplyCFRule, 'apply conditional formatting')}
         onClearRules={guardMutation(cellHandlers.handleClearRules, 'clear conditional formatting')}
+        onManageCFRules={guardMutation(() => dialogs.setCfDialogState({ open: true, mode: 'manage' }), 'manage conditional formatting rules')}
+        onOpenPivotBuilder={guardMutation(() => dialogs.setShowPivotBuilder(true), 'create a Pivot Summary')}
+        onOpenSubtotalDialog={guardMutation(() => dialogs.setShowSubtotalDialog(true), 'apply subtotals')}
         onFillDirection={guardMutation(cellHandlers.handleDirectionalFill, 'fill cells')}
         onInsertChart={guardMutation(cellHandlers.handleInsertChart, 'insert charts')}
         onInsertSparkline={guardMutation(cellHandlers.handleInsertSparkline, 'insert sparklines')}
         onRemoveDuplicates={guardMutation(cellHandlers.handleRemoveDuplicates, 'remove duplicates')}
-        onTextToColumns={guardMutation(cellHandlers.handleTextToColumns, 'split text to columns')}
+        onTextToColumns={guardMutation(() => dialogs.setShowTextToColumns(true), 'split text to columns')}
         showFormulas={showFormulas}
         onToggleShowFormulas={() => setShowFormulas((prev) => !prev)}
         freezeHeaderRow={Boolean(effectiveFreezePanes && effectiveFreezePanes.rows > 0)}
@@ -2617,6 +2635,64 @@ export const AppRoot: React.FC = () => {
           activeCell={activeCell}
           onImport={guardMutation(importCSV, 'import data')}
           onImportWorkbook={guardMutation(importWorkbook, 'import a workbook')}
+        />
+      </Suspense>
+
+      {/* Conditional Formatting Rule Manager Dialog */}
+      <Suspense fallback={null}>
+        <ConditionalFormatDialog
+          isOpen={dialogs.cfDialogState.open}
+          onClose={() => dialogs.setCfDialogState((p) => ({ ...p, open: false }))}
+          rules={conditionalFormats}
+          currentSelectionRef={activeSelectionRef || activeCell || 'A1'}
+          initialMode={dialogs.cfDialogState.mode}
+          initialRuleType={dialogs.cfDialogState.initialRuleType}
+          onSaveRules={guardMutation(cellHandlers.handleSaveCFRules, 'save conditional formatting rules')}
+          onClearScope={guardMutation(cellHandlers.handleClearRules, 'clear conditional formatting rules')}
+          onNotify={notify}
+        />
+      </Suspense>
+
+      {/* Cross-Tab Pivot Summary Builder Dialog */}
+      <Suspense fallback={null}>
+        <PivotBuilderDialog
+          isOpen={dialogs.showPivotBuilder}
+          onClose={() => dialogs.setShowPivotBuilder(false)}
+          cells={cells}
+          sheetName={activeSheet.name}
+          selectionRange={selectionRange}
+          activeCell={activeCell}
+          onCreatePivot={guardMutation(cellHandlers.handleCreatePivotSummary, 'create a Pivot Summary')}
+        />
+      </Suspense>
+
+      {/* Grouped Data Subtotals Dialog */}
+      <Suspense fallback={null}>
+        <SubtotalDialog
+          isOpen={dialogs.showSubtotalDialog}
+          onClose={() => dialogs.setShowSubtotalDialog(false)}
+          cells={cells}
+          selectionRange={selectionRange}
+          activeCell={activeCell}
+          onApplySubtotals={guardMutation(cellHandlers.handleApplySubtotals, 'apply subtotals')}
+          onRemoveSubtotals={guardMutation(cellHandlers.handleRemoveSubtotals, 'remove subtotals')}
+        />
+      </Suspense>
+
+      {/* Visual Text-to-Columns Split Dialog */}
+      <Suspense fallback={null}>
+        <TextToColumnsDialog
+          isOpen={dialogs.showTextToColumns}
+          onClose={() => dialogs.setShowTextToColumns(false)}
+          cells={cells}
+          targetCellIds={
+            selectionRange && selectionRange.length > 0
+              ? selectionRange
+              : activeCell
+              ? [activeCell]
+              : []
+          }
+          onApplySplit={guardMutation(cellHandlers.handleApplyTextToColumns, 'split text to columns')}
         />
       </Suspense>
     </div>

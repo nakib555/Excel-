@@ -18,7 +18,7 @@ const AutomateTab: React.FC<TabProps> = () => {
         className="flex h-full min-w-max gap-1"
     >
         <Suspense fallback={<GroupSkeleton width={140} />}>
-            <RibbonGroup label="Office Scripts">
+            <RibbonGroup label="Lattice Automations">
                  <div className="flex items-center gap-1 h-full">
                      <NewScript />
                      <ViewScripts />
@@ -27,13 +27,13 @@ const AutomateTab: React.FC<TabProps> = () => {
         </Suspense>
         
         <Suspense fallback={<GroupSkeleton width={200} />}>
-            <RibbonGroup label="Office Scripts Gallery">
+            <RibbonGroup label="Automation Library">
                 <ScriptsGallery />
             </RibbonGroup>
         </Suspense>
 
         <Suspense fallback={<GroupSkeleton width={100} />}>
-            <RibbonGroup label="Power Automate">
+            <RibbonGroup label="Workflows">
                  <div className="flex items-center gap-1 h-full">
                      <FlowTemplates />
                  </div>

@@ -209,6 +209,9 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
     onApplyBorder,
     onApplyCFRule,
     onClearRules,
+    onManageCFRules,
+    onOpenPivotBuilder,
+    onOpenSubtotalDialog,
     onFormatAsTable,
     activeTable,
     onTableOptionChange,
@@ -702,7 +705,12 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               <StripDivider />
 
               <CellStyles onApplyStyle={onApplyStyle} onMergeStyles={onMergeStyles} />
-              <ConditionalFormatting compact onApplyCFRule={onApplyCFRule} onClearRules={onClearRules} />
+              <ConditionalFormatting
+                compact
+                onApplyCFRule={onApplyCFRule}
+                onClearRules={onClearRules}
+                onManageCFRules={onManageCFRules}
+              />
               <FormatAsTable compact onFormatAsTable={onFormatAsTable} />
               <ToolIconBtn
                 onClick={() => onOpenFormatDialog?.('Number')}
@@ -720,6 +728,10 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               <ToolIconBtn onClick={onInsertTable} title="Format Selection as Table">
                 <Table2 size={14} className="text-blue-600" />
                 <span>Table</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onOpenPivotBuilder} title="Create Cross-Tab Pivot Summary">
+                <Layers size={14} className="text-emerald-600" />
+                <span>Pivot Summary</span>
               </ToolIconBtn>
               <FormatAsTable compact onFormatAsTable={onFormatAsTable} />
 
@@ -1052,6 +1064,10 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
               <ToolIconBtn onClick={onTextToColumns} title="Split Text Across Columns">
                 <SplitSquareHorizontal size={14} />
                 <span>Text to Cols</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onOpenSubtotalDialog} title="Insert Grouped Subtotals (=SUBTOTAL)">
+                <Calculator size={14} className="text-indigo-600" />
+                <span>Subtotals</span>
               </ToolIconBtn>
               <ToolIconBtn onClick={onDataValidation} title="Data Validation Rules">
                 <ShieldCheck size={14} />
@@ -1542,6 +1558,14 @@ const Toolbar: React.FC<ToolbarProps> = (props) => {
                 </Suspense>
               </SmartDropdown>
 
+              <ToolIconBtn onClick={onOpenPivotBuilder} title="Summarize Table with Cross-Tab Pivot">
+                <Layers size={14} className="text-emerald-600" />
+                <span>Pivot Summary</span>
+              </ToolIconBtn>
+              <ToolIconBtn onClick={onRemoveDuplicates} title="Remove Duplicate Rows">
+                <CopyMinus size={14} className="text-blue-600" />
+                <span>Deduplicate</span>
+              </ToolIconBtn>
               <ToolIconBtn onClick={() => onConvertToRange?.(activeTable.id)} title="Convert Table back to Regular Cells">
                 <span>Convert to Range</span>
               </ToolIconBtn>
