@@ -1,0 +1,7 @@
+assets/aistudio
+assets/aistudio/**
+.playwright-cli
+.playwright-cli/**
+*.mp4
+*.webm
+*.mov

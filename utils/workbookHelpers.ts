@@ -153,6 +153,8 @@ export const hasWorkbookContentChanged = (
       a.hiddenRows !== b.hiddenRows ||
       a.columnFilters !== b.columnFilters ||
       a.sparklines !== b.sparklines ||
+      a.conditionalFormats !== b.conditionalFormats ||
+      a.pivotMeta !== b.pivotMeta ||
       a.charts !== b.charts ||
       Boolean(a.isProtected) !== Boolean(b.isProtected) ||
       (a.freezePanes?.rows ?? 0) !== (b.freezePanes?.rows ?? 0) ||
@@ -222,6 +224,8 @@ export const sanitizeRestoredSheets = (rawSheets: unknown): Sheet[] => {
         : undefined,
       columnFilters: raw.columnFilters && typeof raw.columnFilters === 'object' ? { ...raw.columnFilters } : undefined,
       sparklines: raw.sparklines ? sanitizePlainRecord(raw.sparklines) : undefined,
+      conditionalFormats: Array.isArray(raw.conditionalFormats) ? raw.conditionalFormats : undefined,
+      pivotMeta: Array.isArray(raw.pivotMeta) ? raw.pivotMeta : undefined,
       charts: Array.isArray(raw.charts) ? raw.charts : undefined,
       isProtected: Boolean(raw.isProtected),
       freezePanes: freezeRows > 0 || freezeCols > 0 ? { rows: freezeRows, cols: freezeCols } : undefined,

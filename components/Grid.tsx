@@ -284,7 +284,7 @@ const SelectionHandle = ({
   size: number;
   onResizeInit: (e: React.PointerEvent, type: 'tl' | 'tr' | 'bl' | 'br') => void;
 }) => {
-  const hitSize = Math.max(size + 22, 42);
+  const hitSize = size < 11 ? 24 : Math.max(size + 18, 36);
   const cursorClass = type === 'tl' || type === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize';
   return (
     <div
@@ -339,8 +339,6 @@ interface SelectionOverlayProps {
   scroll: { left: number; top: number };
   scale: number;
   headerHeightPx?: number;
-  isScrolling: boolean;
-  isInteracting?: boolean;
   isTouch: boolean;
   showHandles?: boolean;
   canMove?: boolean;
@@ -361,7 +359,6 @@ const SelectionOverlay = memo(
     scroll,
     scale,
     headerHeightPx,
-    isInteracting = false,
     isTouch,
     showHandles = false,
     canMove = false,
@@ -421,7 +418,9 @@ const SelectionOverlay = memo(
     const fillHandleSize = isTouch
       ? Math.max(11, Math.min(13, Math.round(12 * Math.sqrt(scale))))
       : Math.max(7, Math.min(10, Math.round(8 * Math.sqrt(scale))));
-    const selectionHandleSize = Math.max(14, Math.min(20, Math.round(16 * Math.sqrt(scale))));
+    const selectionHandleSize = scale < 0.5
+      ? Math.max(8, Math.round(14 * Math.sqrt(scale)))
+      : Math.max(14, Math.min(20, Math.round(16 * Math.sqrt(scale))));
     const cornerInset = isTouch
       ? Math.min(20, Math.max(8, Math.floor(Math.min(width, height) / 3)))
       : Math.min(10, Math.max(3, Math.floor(Math.min(width, height) / 4)));
@@ -435,9 +434,7 @@ const SelectionOverlay = memo(
           left: `${left}px`,
           width: `${width}px`,
           height: `${height}px`,
-          transition: isInteracting
-            ? 'none'
-            : 'top 100ms cubic-bezier(0.22, 1, 0.36, 1), left 100ms cubic-bezier(0.22, 1, 0.36, 1), width 100ms cubic-bezier(0.22, 1, 0.36, 1), height 100ms cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: 'none',
         }}
       >
         {/* Interactive Excel Border Strips for Drag-to-Move & Double-Click Jump-to-Edge (desktop pointer only so touch scrolls cleanly) */}
@@ -1773,8 +1770,10 @@ const CustomCellRenderer = memo(
     const cellId = getCellId(colKey, rowId);
 
     if (prev.scale !== next.scale) return false;
+    if (prev.isDark !== next.isDark) return false;
     if (prev.cells[cellId] !== next.cells[cellId]) return false;
     if (prev.styles !== next.styles) return false;
+    if (prev.evaluatedCFMap[cellId] !== next.evaluatedCFMap[cellId]) return false;
     if (prev.mergeMap !== next.mergeMap) return false;
     if (prev.validations[cellId] !== next.validations[cellId]) return false;
     if (prev.sparklines[cellId] !== next.sparklines[cellId]) return false;
@@ -1923,8 +1922,6 @@ const Grid: React.FC<GridProps> = ({
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
   const [containerHeight, setContainerHeight] = useState<number>(0);
-  const [isZoomInteracting, setIsZoomInteracting] = useState(false);
-  const lastScaleRef = useRef<number>(scale);
   const lastAutoExpandRowsRef = useRef<number>(-1);
   const gridRef = useRef<DataGridHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -1998,8 +1995,8 @@ const Grid: React.FC<GridProps> = ({
   } | null>(null);
 
   const [scrollPos, setScrollPos] = useState({ left: 0, top: 0 });
-  const [isScrolling, setIsScrolling] = useState(false);
-  const scrollTimeout = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const scrollRafRef = useRef<number>(0);
+  const pendingScrollRef = useRef<{ left: number; top: number } | null>(null);
 
   // Column Filter Popover State
   const [activeFilterMenu, setActiveFilterMenu] = useState<{
@@ -2578,14 +2575,25 @@ const Grid: React.FC<GridProps> = ({
     scrollCellIntoView,
   ]);
 
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    };
+  }, []);
+
   const handleScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
       const { scrollTop, scrollHeight, clientHeight, scrollLeft, scrollWidth, clientWidth } = event.currentTarget;
 
-      setScrollPos({ left: scrollLeft, top: scrollTop });
-      setIsScrolling(true);
-      if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
-      scrollTimeout.current = setTimeout(() => setIsScrolling(false), 150);
+      pendingScrollRef.current = { left: scrollLeft, top: scrollTop };
+      if (!scrollRafRef.current) {
+        scrollRafRef.current = requestAnimationFrame(() => {
+          scrollRafRef.current = 0;
+          if (pendingScrollRef.current) {
+            setScrollPos(pendingScrollRef.current);
+          }
+        });
+      }
 
       if (scrollHeight - scrollTop - clientHeight < 200) onExpandGrid?.('row');
       if (scrollWidth - scrollLeft - clientWidth < 200) onExpandGrid?.('col');
@@ -3054,7 +3062,7 @@ const Grid: React.FC<GridProps> = ({
                 ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
                 : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
             )}
-            style={{ fontSize: `${Math.max(4, Math.round(11 * scale))}px` }}
+            style={{ fontSize: `${Math.max(7, Math.round(11 * scale))}px` }}
             onPointerDown={(e) => {
               if ((e.target as Element).closest('[data-row-resize-handle]')) return;
               if (e.pointerType !== 'touch' && e.button === 0) {
@@ -3116,8 +3124,8 @@ const Grid: React.FC<GridProps> = ({
       {
         key: 'row-header',
         name: '',
-        width: Math.max(12, Math.round(46 * scale)),
-        minWidth: 12,
+        width: Math.max(24, Math.round(46 * scale)),
+        minWidth: 24,
         frozen: true,
         resizable: false,
         renderCell: (props: RenderCellProps<{ id: number }, { id: number }>) => renderRowHeaderCell(props.row.id),
@@ -3221,7 +3229,7 @@ const Grid: React.FC<GridProps> = ({
                       ? 'bg-[var(--lt-grid-header-active-bg)] text-[var(--lt-grid-header-active-text)] font-bold'
                       : 'bg-[var(--lt-grid-header-bg)] text-[var(--lt-grid-header-text)] hover:bg-[var(--lt-bg-hover)]'
                   )}
-                  style={{ fontSize: `${Math.max(4, Math.round(12 * scale))}px` }}
+                  style={{ fontSize: `${Math.max(8, Math.round(12 * scale))}px` }}
                   onPointerDown={(e) => {
                     if ((e.target as Element).closest('[data-col-resize-handle]')) return;
                     if (e.pointerType !== 'touch' && e.button === 0) {
@@ -3287,7 +3295,9 @@ const Grid: React.FC<GridProps> = ({
     mergeMap,
     validations,
     sparklines,
+    evaluatedCFMap,
     columnFilters,
+    isDark,
     hiddenRowSet,
     showGridlines,
     showFormulas,
@@ -3353,7 +3363,7 @@ const Grid: React.FC<GridProps> = ({
   const rowHeaderWidthPx = gridMetrics.rowHeaderWidthPx;
   const defaultRowHeightPx = gridMetrics.defaultRowHeightPx;
   const summaryRowHeightPx = Math.max(
-    7,
+    9,
     Math.round(
       ((topSummaryRows && topSummaryRows.length === 1 ? rowHeights[topSummaryRows[0].id] : undefined) || DEFAULT_ROW_HEIGHT) *
         gridMetrics.scale
@@ -3363,14 +3373,14 @@ const Grid: React.FC<GridProps> = ({
 
   const uniformRowHeightPx = useMemo(() => {
     for (let i = 0; i < rows.length; i++) {
-      const h = Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale);
+      const h = Math.max(9, Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale));
       if (h !== defaultRowHeightPx) return null;
     }
     return defaultRowHeightPx;
   }, [rows, rowHeights, scale, defaultRowHeightPx]);
 
   const dynamicRowHeightFn = useCallback(
-    (row: { id: number }) => Math.round((rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale),
+    (row: { id: number }) => Math.max(9, Math.round((rowHeights[row.id] || DEFAULT_ROW_HEIGHT) * scale)),
     [rowHeights, scale]
   );
 
@@ -3401,7 +3411,7 @@ const Grid: React.FC<GridProps> = ({
     if (!onExpandGrid || containerHeight <= 0) return;
     let totalHeight = headerRowHeightPx + topSummaryCount * summaryRowHeightPx;
     for (let i = 0; i < rows.length; i++) {
-      totalHeight += Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale);
+      totalHeight += Math.max(9, Math.round((rowHeights[rows[i].id] || DEFAULT_ROW_HEIGHT) * scale));
       if (totalHeight >= containerHeight + 120) return;
     }
     if (lastAutoExpandRowsRef.current !== size.rows && size.rows < 50000) {
@@ -3485,36 +3495,27 @@ const Grid: React.FC<GridProps> = ({
     let y = 0;
     for (let r = 0; r < effectiveSelectionBounds.minRow; r++) {
       if (!hiddenRowSet.has(r)) {
-        y += Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale);
+        y += Math.max(9, Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale));
       }
     }
     let h = 0;
     for (let r = effectiveSelectionBounds.minRow; r <= effectiveSelectionBounds.maxRow; r++) {
       if (!hiddenRowSet.has(r)) {
-        h += Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale);
+        h += Math.max(9, Math.round((rowHeights[r] ?? DEFAULT_ROW_HEIGHT) * scale));
       }
     }
 
     let x = 0;
     for (let c = 0; c < effectiveSelectionBounds.minCol; c++) {
-      x += Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale);
+      x += Math.max(18, Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale));
     }
     let w = 0;
     for (let c = effectiveSelectionBounds.minCol; c <= effectiveSelectionBounds.maxCol; c++) {
-      w += Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale);
+      w += Math.max(18, Math.round((columnWidths[numToChar(c)] ?? DEFAULT_COL_WIDTH) * scale));
     }
 
     return { x, y, w, h };
   }, [effectiveSelectionBounds, rowHeights, columnWidths, hiddenRowSet, scale]);
-
-  // Keep selection overlay transition disabled briefly whenever zoom changes so it snaps cleanly with cells
-  useLayoutEffect(() => {
-    if (lastScaleRef.current === scale) return;
-    lastScaleRef.current = scale;
-    setIsZoomInteracting(true);
-    const timer = window.setTimeout(() => setIsZoomInteracting(false), 120);
-    return () => window.clearTimeout(timer);
-  }, [scale]);
 
   // Wire Ctrl/Cmd + Wheel zoom (desktop mouse & trackpad pinch-to-zoom)
   useEffect(() => {
@@ -4344,17 +4345,6 @@ const Grid: React.FC<GridProps> = ({
           topSummaryCount > 0 && effectiveSelectionBounds && effectiveSelectionBounds.minRow >= effectiveFreezeRows
             ? headerRowHeightPx + topSummaryCount * summaryRowHeightPx
             : headerRowHeightPx
-        }
-        isScrolling={isScrolling}
-        isInteracting={
-          isScrolling ||
-          isZoomInteracting ||
-          isMouseDragging ||
-          Boolean(resizingHandle) ||
-          Boolean(headerDrag) ||
-          Boolean(headerResize) ||
-          isFilling ||
-          Boolean(movingState)
         }
         isTouch={isTouch}
         showHandles={!!formulaSession?.isPickingOnGrid}

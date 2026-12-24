@@ -21,6 +21,8 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     hiddenRows = [],
     columnFilters = {},
     sparklines = {},
+    conditionalFormats = [],
+    pivotMeta = [],
     charts = [],
     isProtected = false
   } = activeSheet;
@@ -62,6 +64,8 @@ export const useActiveSheet = (sheets: Sheet[], activeSheetId: string) => {
     hiddenRows,
     columnFilters,
     sparklines,
+    conditionalFormats,
+    pivotMeta,
     charts,
     isProtected: Boolean(isProtected),
     activeStyle,

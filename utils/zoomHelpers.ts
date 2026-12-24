@@ -73,11 +73,11 @@ export const getScaledGridMetrics = (
   defaultRowHeight = 28
 ): ScaledGridMetrics => {
   const scale = clampZoom(rawScale);
-  const headerRowHeightPx = Math.max(8, Math.round(BASE_HEADER_ROW_HEIGHT * scale));
-  const rowHeaderWidthPx = Math.max(12, Math.round(BASE_ROW_HEADER_WIDTH * scale));
-  const defaultRowHeightPx = Math.max(7, Math.round(defaultRowHeight * scale));
-  const colHeaderFontSizePx = Math.max(4, Math.round(BASE_COL_HEADER_FONT_SIZE * scale));
-  const rowHeaderFontSizePx = Math.max(4, Math.round(BASE_ROW_HEADER_FONT_SIZE * scale));
+  const headerRowHeightPx = Math.max(12, Math.round(BASE_HEADER_ROW_HEIGHT * scale));
+  const rowHeaderWidthPx = Math.max(24, Math.round(BASE_ROW_HEADER_WIDTH * scale));
+  const defaultRowHeightPx = Math.max(9, Math.round(defaultRowHeight * scale));
+  const colHeaderFontSizePx = Math.max(8, Math.round(BASE_COL_HEADER_FONT_SIZE * scale));
+  const rowHeaderFontSizePx = Math.max(7, Math.round(BASE_ROW_HEADER_FONT_SIZE * scale));
   const cellPadX = Math.max(1, Math.round(5 * scale));
   const cellPadY = scale < 0.7 ? 0 : 1;
   const cellWrapPadY = Math.max(1, Math.round(3 * scale));
@@ -114,7 +114,7 @@ export const getScaledGridMetrics = (
     errorTrianglePx,
     commentTrianglePx,
     getCellFontSizePx: (baseFontSize = BASE_CELL_FONT_SIZE) =>
-      Math.max(4, Math.round(baseFontSize * scale)),
+      Math.max(6, Math.round(baseFontSize * scale)),
     getCellLineHeight: (wrapText = false) =>
       wrapText ? 1.25 : scale < 0.55 ? 1.05 : 1.18,
     getRightActionInsetPx: (hasAction: boolean) =>

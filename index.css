@@ -236,6 +236,9 @@ html, body, #root {
   container: none !important;
   container-type: normal !important;
   content-visibility: visible !important;
+  -webkit-overflow-scrolling: touch;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
 }
 
 .rdg.rdg-fill-container {

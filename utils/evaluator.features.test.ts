@@ -6,6 +6,7 @@ import {
   getCellValueFromHF,
   setSheetContextForEvaluator,
 } from './evaluator';
+import { validateFormulaFormat } from './formulaValidation';
 import type { CellData, CellId, PivotSummaryMeta } from '../types';
 
 const c = (id: string, raw: string, value?: string): CellData => ({
@@ -130,3 +131,37 @@ test('GETPIVOTDATA extracts registered pivot cross-tab summary cells and grand t
   assert.equal(getCellValueFromHF('F3', 'PivotSheet'), '500');
   assert.equal(getCellValueFromHF('F4', 'PivotSheet'), '#REF!');
 });
+
+test('FORECAST.ETS safely skips empty cells without Symbol conversion errors', () => {
+  const cells: Record<CellId, CellData> = {
+    A1: c('A1', '1'),
+    A2: c('A2', '2'),
+    A4: c('A4', '4'),
+    B1: c('B1', '100'),
+    B2: c('B2', '200'),
+    B4: c('B4', '400'),
+    D1: c('D1', '=FORECAST.ETS(5, B1:B4, A1:A4)'),
+    D2: c('D2', '=FORECAST.ETS.CONFINT(5, B1:B4, A1:A4)'),
+  };
+
+  setSheetContextForEvaluator('EtsSheet', { cells });
+  syncWorkbookToHyperFormula([{ name: 'EtsSheet', cells }], {
+    clearRemovedSheets: true,
+    clearSheetContents: true,
+  });
+
+  const forecast = Number(getCellValueFromHF('D1', 'EtsSheet'));
+  const confint = Number(getCellValueFromHF('D2', 'EtsSheet'));
+  assert.ok(Number.isFinite(forecast) && forecast > 200, `Expected numeric forecast > 200, got ${getCellValueFromHF('D1', 'EtsSheet')}`);
+  assert.ok(Number.isFinite(confint) && confint >= 0, `Expected numeric confint >= 0, got ${getCellValueFromHF('D2', 'EtsSheet')}`);
+});
+
+test('validateFormulaFormat permits variadic GETPIVOTDATA, LAMBDA, and MAP signatures', () => {
+  assert.equal(
+    validateFormulaFormat('=GETPIVOTDATA("Sales", A1, "Region", "North", "Category", "Cloud")').length,
+    0
+  );
+  assert.equal(validateFormulaFormat('=LAMBDA(x, y, x + y)').length, 0);
+  assert.equal(validateFormulaFormat('=MAP(A1:A3, B1:B3, LAMBDA(a, b, a + b))').length, 0);
+});
+

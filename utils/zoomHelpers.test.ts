@@ -45,7 +45,13 @@ test('getScaledGridMetrics produces integer-snapped, monotonically increasing si
   assert.ok(m60.getCellFontSizePx(13) - m59.getCellFontSizePx(13) <= 1);
   assert.ok(m25.getCellFontSizePx(13) <= m25.defaultRowHeightPx);
 
-  // Controls never exceed row height at 25% zoom
+  // Controls & low-zoom legible minimums at 25% zoom
+  assert.ok(m25.rowHeaderWidthPx >= 24);
+  assert.ok(m25.headerRowHeightPx >= 12);
+  assert.ok(m25.defaultRowHeightPx >= 9);
+  assert.ok(m25.colHeaderFontSizePx >= 8);
+  assert.ok(m25.rowHeaderFontSizePx >= 7);
+  assert.ok(m25.getCellFontSizePx(13) >= 6);
   assert.ok(m25.actionBtnSizePx <= m25.defaultRowHeightPx);
   assert.ok(m25.checkboxSizePx <= m25.defaultRowHeightPx);
   assert.ok(m25.errorTrianglePx <= m25.defaultRowHeightPx);

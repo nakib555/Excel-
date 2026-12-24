@@ -219,6 +219,89 @@ export interface ColumnFilterCriteria {
   };
 }
 
+export type ConditionalFormatRuleType =
+  | 'greaterThan'
+  | 'lessThan'
+  | 'between'
+  | 'equal'
+  | 'containsText'
+  | 'dateOccurring'
+  | 'topN'
+  | 'topPercent'
+  | 'bottomN'
+  | 'bottomPercent'
+  | 'aboveAverage'
+  | 'belowAverage'
+  | 'duplicate'
+  | 'unique'
+  | 'databar'
+  | 'colorscale'
+  | 'iconset';
+
+export type ConditionalFormatDatePreset =
+  | 'today'
+  | 'yesterday'
+  | 'tomorrow'
+  | 'last7Days'
+  | 'thisMonth'
+  | 'lastMonth';
+
+export type ConditionalFormatIconStyle =
+  | 'arrows'
+  | 'trafficLights'
+  | 'stars'
+  | 'signalDots';
+
+export interface ConditionalFormatRule {
+  id: string;
+  type: ConditionalFormatRuleType;
+  range: string;
+  enabled?: boolean;
+  priority?: number;
+  stopIfTrue?: boolean;
+  value1?: string;
+  value2?: string;
+  rank?: number;
+  datePreset?: ConditionalFormatDatePreset;
+  barColor?: string;
+  barGradient?: boolean;
+  scaleColors?: string[];
+  iconStyle?: ConditionalFormatIconStyle;
+  style?: {
+    bg?: string;
+    color?: string;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+  };
+}
+
+export type PivotAggregationType =
+  | 'SUM'
+  | 'COUNT'
+  | 'COUNTA'
+  | 'AVERAGE'
+  | 'MIN'
+  | 'MAX'
+  | 'COUNTDISTINCT';
+
+export interface PivotSummaryMeta {
+  id: string;
+  title: string;
+  sourceSheetName: string;
+  sourceRange: string;
+  targetRange: string;
+  rowFields: string[];
+  colField?: string;
+  valueField: string;
+  aggregation: PivotAggregationType;
+  rowKeys: string[];
+  colKeys: string[];
+  grandTotalRowLabel?: string;
+  grandTotalColLabel?: string;
+  cornerHeader?: string;
+}
+
 export interface Sheet {
   id: string;
   name: string;
@@ -236,6 +319,8 @@ export interface Sheet {
   hiddenRows?: number[];
   columnFilters?: Record<number, ColumnFilterCriteria>;
   sparklines?: Record<CellId, SparklineConfig>;
+  conditionalFormats?: ConditionalFormatRule[];
+  pivotMeta?: PivotSummaryMeta[];
   charts?: SheetChart[];
   tabColor?: string;
   isProtected?: boolean;

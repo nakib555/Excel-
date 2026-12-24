@@ -1,10 +1,23 @@
-import { defineConfig } from "vite";
+import { defineConfig, Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import fs from "fs";
 
 const ReactCompilerConfig = {
   target: '19' 
 };
+
+const pruneLargeAuditAssetsPlugin = (): Plugin => ({
+  name: 'prune-large-audit-assets',
+  closeBundle() {
+    for (const rel of ['dist/assets/aistudio', 'dist/.playwright-cli']) {
+      const target = path.resolve(rel);
+      if (fs.existsSync(target)) {
+        fs.rmSync(target, { recursive: true, force: true });
+      }
+    }
+  },
+});
 
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -18,7 +31,8 @@ export default defineConfig(({ command }) => ({
             },
           }
         : undefined
-    )
+    ),
+    pruneLargeAuditAssetsPlugin(),
   ],
   server: {
     host: '0.0.0.0',

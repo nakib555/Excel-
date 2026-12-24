@@ -40,18 +40,31 @@ export const parseImageCellValue = (val: string | undefined | null): ParsedImage
   return null;
 };
 
+const normalizeRangeValue = (v: unknown): unknown =>
+  v === undefined || typeof v === 'symbol' ? null : v;
+
 const toFlatValues = (arg: unknown): unknown[] => {
   if (arg instanceof SimpleRangeValue) {
-    return arg.valuesFromTopLeftCorner().flat();
+    return arg.valuesFromTopLeftCorner().flat().map(normalizeRangeValue);
   }
-  return [arg];
+  return [normalizeRangeValue(arg)];
 };
 
 const toMatrixValues = (arg: unknown): unknown[][] => {
   if (arg instanceof SimpleRangeValue) {
-    return arg.data.map((row) => row.map((v) => (v === undefined ? null : v)));
+    return arg.data.map((row) => row.map(normalizeRangeValue));
   }
-  return [[arg === undefined ? null : arg]];
+  return [[normalizeRangeValue(arg)]];
+};
+
+const toFiniteNumberOrNaN = (val: unknown): number => {
+  if (val === null || val === undefined || typeof val === 'symbol' || typeof val === 'object') {
+    return NaN;
+  }
+  if (typeof val === 'boolean') return val ? 1 : 0;
+  if (typeof val === 'string' && val.trim() === '') return NaN;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : NaN;
 };
 
 const toNumericFlat = (args: unknown[]): number[] =>
@@ -161,8 +174,8 @@ const evalCriteria = (cellVal: unknown, criteria: unknown): boolean => {
       const rhsRaw = match[2].trim();
       const rhsNum = Number(rhsRaw);
       const isRhsNum = rhsRaw !== '' && !Number.isNaN(rhsNum);
-      const lhsNum = typeof cellVal === 'number' ? cellVal : Number(cellVal);
-      const isLhsNum = cellVal !== '' && cellVal !== null && cellVal !== undefined && !Number.isNaN(lhsNum);
+      const lhsNum = typeof cellVal === 'number' ? cellVal : toFiniteNumberOrNaN(cellVal);
+      const isLhsNum = cellVal !== '' && cellVal !== null && cellVal !== undefined && typeof cellVal !== 'symbol' && !Number.isNaN(lhsNum);
 
       if (op === '=' && rhsRaw === '') return cellVal === null || cellVal === undefined || cellVal === '';
       if (op === '<>' && rhsRaw === '') return cellVal !== null && cellVal !== undefined && cellVal !== '';
@@ -602,8 +615,12 @@ const prepareEtsSeries = (
   }
   const buckets = new Map<number, number[]>();
   for (let i = 0; i < valuesRaw.length; i++) {
-    const t = Number(timelineRaw[i]);
-    const v = Number(valuesRaw[i]);
+    const rawT = timelineRaw[i];
+    const rawV = valuesRaw[i];
+    if (rawT instanceof CellError) return rawT;
+    if (rawV instanceof CellError) return rawV;
+    const t = toFiniteNumberOrNaN(rawT);
+    const v = toFiniteNumberOrNaN(rawV);
     if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
     const arr = buckets.get(t) || [];
     arr.push(v);

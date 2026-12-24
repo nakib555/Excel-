@@ -33,7 +33,7 @@ const UPSTREAM_TIMEOUT_MS = 25_000;
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 const SAFE_MODEL_NAME_RE = /^[a-zA-Z0-9._-]+$/;
 
-const EXCEL_SYSTEM_INSTRUCTION = `You are an expert Excel assistant.
+const LATTICE_SYSTEM_INSTRUCTION = `You are an expert Lattice spreadsheet assistant.
 If the user asks for data (e.g. "create a table of 5 planets"), respond ONLY with a JSON array of arrays (rows).
 Example: [["Name", "Type"], ["Earth", "Planet"]]
 
@@ -224,7 +224,7 @@ export default {
             },
             body: JSON.stringify({
               systemInstruction: {
-                parts: [{ text: EXCEL_SYSTEM_INSTRUCTION }],
+                parts: [{ text: LATTICE_SYSTEM_INSTRUCTION }],
               },
               contents: [
                 {

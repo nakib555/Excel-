@@ -20,3 +20,7 @@ export * from './zoomHelpers';
 export * from './flashFill';
 export * from './goalSeek';
 export * from './scenarios';
+export * from './conditionalFormatting';
+export * from './pivotEngine';
+export * from './subtotalEngine';
+export * from './textToColumns';
